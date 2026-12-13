@@ -339,6 +339,10 @@ def main():
                          "a pin through a bore in each joined planet")
     ap.add_argument("--pin", type=float, default=2.0,
                     help="pin diameter for --carrier pin, mm (bore is 0.2 mm over it)")
+    ap.add_argument("--lining", type=float, default=0.0,
+                    help="metal lining wall for --carrier pin, mm (0 = none): a tube in each "
+                         "planet bore, pin bore inside, plastic hole 2x this wider "
+                         "(the web page's Lining, mm); writes linings.stl")
     ap.add_argument("--sun2-pin", type=float, default=0.0,
                     help="sun 2 holder pin, mm (0 = none): fixed in sun 1, through a bore in "
                          "sun 2, to a cap 0.5 mm over sun 2 (the web page's Sun 2 pin row)")
@@ -476,10 +480,18 @@ def main():
         parts["sun2_cap"] = tube(cap_r, a.sun2_pin / 2.0, 0, 0, z3 + cl, z3 + cl + t)
         print("sun 2 holder: %.2f mm pin, bore %.2f mm, cap %.2f mm across" % (a.sun2_pin, 2 * sb, 2 * cap_r))
     axle_r = 0.8 * min(m1 * P1 / 2.0 - (1.25 - X["p1"]) * m1, m2 * P2 / 2.0 - (1.25 - X["p2"]) * m2)
-    bore = a.pin / 2.0 + 0.1 if a.carrier == "pin" else 0.0
+    pin_bore = a.pin / 2.0 + 0.1 if a.carrier == "pin" else 0.0
+    lin_t = a.lining if (a.carrier == "pin" and a.lining > 0) else 0.0
+    bore = pin_bore + lin_t                  # hole in the plastic
     if bore >= axle_r:
-        raise SystemExit("pin %.2f mm does not fit: the planet axle is %.2f mm across"
-                         % (a.pin, 2 * axle_r))
+        raise SystemExit("pin %.2f mm%s does not fit: the planet axle is %.2f mm across"
+                         % (a.pin, " with a %.2f mm lining" % lin_t if lin_t else "", 2 * axle_r))
+    if lin_t > 0:
+        linings = Mesh()
+        for i in range(N):
+            linings.add(tube(bore, pin_bore, cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i]), z0, z3))
+        parts["linings"] = linings
+        print("linings: %.2f mm bore, %.2f mm outside, %.2f mm long" % (2 * pin_bore, 2 * bore, z3 - z0))
     for i in range(N):
         cx, cy = cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i])
         pm = Mesh()

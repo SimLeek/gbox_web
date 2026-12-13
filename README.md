@@ -17,7 +17,7 @@ rotation offset between P1 and P2.
 | `lib/` | Shared code for other gearbox pages: `units.js` (values typed with units, no eval), `materials.js` (printed PLA, PETG, ABS, Nylon, PC; metal pins), `gear_strength.js` (Lewis bending, Hertz contact), `housing.js` (ring and housing wall stress), `gear_losses.js` (mesh efficiency, speed factor, VDI 2736 tooth heat), `profile_shift.js` (working angle, tip thickness, undercut). |
 | `split_ring/split_ring_calc.js` | Split ring loads, strength checks and sizing, used by the viewer and the tests. |
 | `tests/` | `node --test tests/*.test.js`. Hand cases, carrier bearing loads and pin sizes, Roark, Hertz, torque and planet balance for every drive, sizing, the Bilateral Drive Gear checks, and the page run without a browser. |
-| `derivations/` | `ring.py` derives the ring wall formulas (sympy); `ring_fe.py` checks them with a frame model (numpy). |
+| `derivations/` | `ring.py` derives the ring wall formulas (sympy); `ring_fe.py` checks them with a frame model (numpy); `bore_spread_fd.py` checks the bore hot spot series with a finite volume grid (numpy, scipy). |
 | `lean/` | Lean4 + Mathlib proofs of the ratio formulas and the assembly rule. `SplitRingLoads.lean` proves the torque and planet balance used for the loads. |
 | `bend/` | Bend2 proofs of the sun-in, ring-1-fixed ratio and the assembly rule. |
 
@@ -171,60 +171,97 @@ in, ring 1 fixed, ring 2 out (driven / back-driven):
 
 "None" leaves the planets unheld against twist (flagged), so it is not a build option.
 
-### Pin material
+### Materials: gear, pin, carrier
 
-Gear material and pin material are separate. Pin yield and thermal conductivity are the
-makeitfrom.com "Tensile Strength: Yield (Proof)" and "Thermal Conductivity" rows
+Three materials: the printed gears, the metal pins (carrier pins and the sun 2 pin), and
+the carrier end plates (printed like the gears, or a metal). A bore lining, if used, is a
+fourth metal. Metal values are the makeitfrom.com "Tensile Strength: Yield (Proof)",
+"Thermal Conductivity", "Elastic (Young's, Tensile) Modulus" and "Poisson's Ratio" rows
 (Ctrl+F those names on each page):
 
-| Pin material | Yield | Conductivity | Page |
-|---|---|---|---|
-| Steel S235 | "200 to 220 MPa" (200 used) | "49 W/m-K" | https://makeitfrom.com/material-properties/EN-1.0038-S235JR-Non-Alloy-Steel |
-| Stainless 304 | "230 MPa" | "16 W/m-K" | https://www.makeitfrom.com/material-properties/Annealed-304-Stainless-Steel |
-| Brass C360 | "140 MPa" | "120 W/m-K" | https://www.makeitfrom.com/material-properties/Half-Hard-H02-C36000-Brass |
-| Copper C110 | "260 MPa" | "390 W/m-K" | https://makeitfrom.com/material-properties/Half-Hard-H02-C11000-Copper |
-| Aluminum 6061-T6 | "270 MPa" | "170 W/m-K" | https://www.makeitfrom.com/material-properties/6061-T6-Aluminum |
+| Metal | Yield | Conductivity | E | Poisson | Page |
+|---|---|---|---|---|---|
+| Steel S235 | "200 to 220 MPa" (200 used) | "49 W/m-K" | "190 GPa" | "0.29" | https://makeitfrom.com/material-properties/EN-1.0038-S235JR-Non-Alloy-Steel |
+| Stainless 304 | "230 MPa" | "16 W/m-K" | "200 GPa" | "0.28" | https://www.makeitfrom.com/material-properties/Annealed-304-Stainless-Steel |
+| Brass C360 | "140 MPa" | "120 W/m-K" | "100 GPa" | "0.31" | https://www.makeitfrom.com/material-properties/Half-Hard-H02-C36000-Brass |
+| Copper C110 | "260 MPa" | "390 W/m-K" | "120 GPa" | "0.34" | https://makeitfrom.com/material-properties/Half-Hard-H02-C11000-Copper |
+| Aluminum 6061-T6 | "270 MPa" | "170 W/m-K" | "69 GPa" | "0.33" | https://www.makeitfrom.com/material-properties/6061-T6-Aluminum |
 
 Hardened dowel pins are much stronger: type their yield under Pin Material Overrides.
 Printed plastic conductivity (100% infill, about 22 deg C): PLA 0.182, PET-G 0.198, ABS
 0.172 W/mK, Table 5 of "Experimental Investigation of Thermal Conductivity of Selected
 3D-Printed Materials" (https://pmc.ncbi.nlm.nih.gov/articles/PMC12428860/). Nylon and PC
 were not in that study: 0.2 W/mK is assumed; override it under Gear Material Overrides.
+Carrier Material Overrides sets the plate conductivity.
+
+### Bore lining
+
+Lining = a metal tube pressed into each planet bore; the pin turns inside it (page:
+Lining and Lining, mm; model: `--lining`). The pin bore stays pin + 0.2 mm; the hole in
+the plastic grows by twice the wall. So the planet rim under the teeth (AGMA K_B), the
+planet tube between the stages and the largest pin that fits all use the plastic hole,
+and the pressure on the plastic is spread over the lining's outside (peak / (2 r_hole)).
+Friction (and so the heat made) stays at the pin radius.
 
 ### Pin hot spot
 
-The pin's rubbing heat (the carrier bearing loss / N) starts at each planet bore. Two
-ways out, solved together as two nodes (bore, planet tooth root) above the housing air
-(ambient + housing rise):
+The pin's rubbing heat (the carrier bearing loss / N) starts where the pin touches the
+bore: a line along the bore, as wide as the Hertz contact of a cylinder in a bore,
+a = sqrt(4 w R / (pi E*)), R = r_pin r_bore / (r_bore - r_pin), 1/E* = sum (1 - nu^2)/E,
+w = the peak line load. On printed plastic that line covers about 17 deg of the bore;
+on a metal lining about 3 deg. Two ways out, solved together as two nodes (bore, planet
+tooth root) above the housing air (ambient + housing rise):
 
 - Along the pin: uniform heating over the planet length H = 2b + gap, then a further
   a - H/2 to each plate's mid plane: R = (H/8 + (a - H/2)/2) / (k_pin A). Then through
-  the printed plate from the pin out to the plate rim around it,
+  the carrier plate from the pin out to the plate rim around it,
   ln(r_rim / r_pin) / (2 pi k_plate t), and off both plate faces (each pin's share of
   the plate area) at the housing cooling value (10 W/m^2K if 0). Two plates in parallel.
-- Through the planet: plastic from the bore out to the smaller planet root,
-  ln(r_root / r_bore) / (2 pi k_gear H), then off the teeth by VDI 2736, where the
-  planet's own mesh heat also goes.
+- Through the planet: from the contact line through the lining (if any) and the plastic
+  to the smaller planet root, held at one temperature. Exact 2D solution by Fourier modes
+  (boreSpread): mode n of the inflow, sin(n phi0)/(n phi0)/(pi r1), times that mode's
+  surface impedance, the plastic's r_L/(k_p n) (1 - rho^2n)/(1 + rho^2n), rho = r_L/r_root,
+  carried in through the lining. Then off the teeth by VDI 2736, where the planet's own
+  mesh heat also goes. `derivations/bore_spread_fd.py` checks the series against a polar
+  finite volume solve:
+
+| Case (bore 2.2 mm, root 20 mm across) | Grid | Series | Even spread |
+|---|---|---|---|
+| no lining, 11 deg contact, PETG | 6.994 | 6.975 | 1.756 K m/W |
+| 0.5 mm brass lining | 1.477 | 1.473 | 1.459 K m/W |
+| heat over the whole bore | 1.756 | 1.756 | 1.756 K m/W |
+
+So bare plastic under a line contact runs about 3 to 4 times hotter at the line than the
+even-spread formula said. A 0.5 mm lining spreads it round the bore to within 1% (brass,
+copper) to 8% (stainless) of even; a thicker wall helps a little more.
+
+Along the bore: the two stages load the pin unevenly, so the bearing pressure peaks at one
+end. With no lining the extra heat at the peak (peak / mean pressure) is taken to stay
+where it is made and leave through the planet; the pin's share is still taken out along
+the pin. A metal lining is taken to even it out along its length (its conductivity is
+80 to 2000 times the plastic's). Neither the axial spread in the lining nor in the plastic is
+solved in 3D.
 
 The check "Planet bore on pin heat" compares the bore temperature with the gear
 material's heat limit (heat deflection, else glass transition). TPU and other rubbers
 have no glass transition near room temperature: set their heat limit by hand. The row
-also shows how much of the pin heat leaves by the pin.
+shows how much heat leaves by the pin, the contact width and the lining.
 
-What it shows (19-37-23-38, OD 120, PETG, oiled, 4 planets, 5 Nm out, Ends + pins):
+What it shows (19-37-23-38, OD 120, PETG, oiled, 4 planets, 5 Nm out, Ends + pins, auto
+pin, 0.5 mm lining):
 
-| rpm | Pin | Bore temp | By the pin | Aluminum plates |
+| rpm | Pin | Plates | No lining | Brass lining |
 |---|---|---|---|---|
-| 1000 | steel 2 mm | 34.3 C | 37% | 31.6 C |
-| 1000 | copper 2 mm | 34.1 C | 39% | 31.1 C |
-| 10000 | steel 1.5 mm | 96.7 C | 34% | 77.8 C |
-| 10000 | copper 1.5 mm | 94.5 C | 36% | 71.5 C |
+| 1000 | steel 2 mm | printed | 49.2 C | 33.7 C |
+| 1000 | steel 2 mm | aluminum | 38.3 C | 31.4 C |
+| 10000 | steel 1.5 mm | printed | 232.5 C | 91.1 C |
+| 10000 | steel 1.5 mm | aluminum | 143.5 C | 75.2 C |
+| 10000 | copper 1.5 mm | aluminum | 120.9 C | 69.6 C |
 
-PETG's limit is 76.2 C. The printed plate around the pin (about 300 K/W) and the plate
-faces' cooling (about 160 K/W) block the pin path, so pin metal barely matters; metal
-plates (calc option plateK) help more. Not modelled: metal bore linings (they spread
-the heat along the bore but the plastic wall behind them stays), rolling bearings,
-air moved by the turning plates.
+PETG's limit is 76.2 C. Copper and brass linings give the same result (both spread it
+fully). 12-8-22-14 at 10000 rpm stays above 200 C in every case. Not modelled: rolling
+bearings, air moved by the turning plates, contact resistance between lining and plastic
+(a press fit with gaps would add to it).
 
 ### Sun 2 holder
 
@@ -302,7 +339,7 @@ Model script (needs numpy; matplotlib only for `--png`):
 ```
 python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --png
 python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --angle 90
-python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --carrier pin --pin 2 --sun2-pin 2
+python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --carrier pin --pin 2 --lining 0.5 --sun2-pin 2
 ```
 
 Lean4 proofs (first build compiles the needed parts of Mathlib, about 4 minutes

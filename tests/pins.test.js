@@ -40,7 +40,8 @@ test("pin hot spot: heat balance, metals and plates move it the right way", () =
   const r = SR.analyse(p), H = r.carrier.hot, c = r.checks.find(x => x.name === "Planet bore on pin heat");
   assert.ok(H && c && c.kind === "heat");
   /* the bore node: heat out by the pin + heat into the planet = the bearing heat */
-  const x = H.temp - 25 - r.housingRise, y = H.root - 25 - r.housingRise;
+  const x = H.even, y = H.root - 25 - r.housingRise;
+  assert.ok(H.temp - 25 - r.housingRise >= x, "the peak load's share only adds");
   close(x / H.Ra + (x - y) / H.Rg, H.Pb, 1e-9);
   close(H.Pb, r.carrier.lossFw / 4, 1e-12);
   assert.ok(H.temp > 25 + r.housingRise && H.pinShare > 0 && H.pinShare < 1);

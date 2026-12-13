@@ -36,6 +36,35 @@
   const carrierType = p => { const c = p && p.carrier; return c === true || c === "mid" ? "mid" : c === "pin" ? "pin" : "none"; };
   const gapOf = p => (carrierType(p) === "mid" ? CARRIER.t + 2 * CARRIER.clear : GAP_MM);
   const endsOf = p => (carrierType(p) === "pin" ? 2 * (CARRIER.t + CARRIER.clear) : 0);
+  /* bore lining: p.lining = {mat: {name, k, E, nu}, t: wall mm} or nothing. A metal
+   * sleeve in each planet bore; the pin turns in it, the plastic holds its outside. */
+  const liningOf = p => (p && p.lining && p.lining.t > 0 && p.lining.mat ? p.lining : null);
+  const linT = p => { const L = liningOf(p); return L ? L.t : 0; };
+  /* Hot spot under a line contact, per metre of bore, per W/m of heat (K m / W).
+   * The heat enters at radius r1 over an arc of half angle phi0 (the contact), crosses
+   * a lining r1..rL (conductivity kL; rL = r1 for none) and the plastic rL..r2 (kp),
+   * and leaves at r2 (the planet root, held at one temperature). Exact 2D solution by
+   * Fourier modes: mode n of the flux, (1/(pi r1)) sin(n phi0)/(n phi0) (n = 0:
+   * 1/(2 pi r1)), times that mode's surface impedance at r1. Outer layer impedance at
+   * rL: rL/(kp n) (1 - rho^2n)/(1 + rho^2n), rho = rL/r2; carried through the lining
+   * with g = that x kL n / rL and u = (r1/rL)^2n:
+   * Z(r1) = r1/(kL n) ((1 + g) + (g - 1) u) / ((1 + g) - (g - 1) u).
+   * Returns the temperature at the middle of the contact and the even-spread value. */
+  function boreSpread(r1, rL, r2, kL, kp, phi0) {
+    const even = (Math.log(rL / r1) / kL + Math.log(r2 / rL) / kp) / (2 * Math.PI);
+    const ph = Math.min(Math.PI, Math.max(1e-4, phi0)), nMax = Math.min(200000, Math.ceil(Math.max(2000, 400 / ph)));
+    let T = even;
+    for (let n = 1; n <= nMax; n++) {
+      const rho2 = Math.pow(rL / r2, 2 * n), Zo = rL / (kp * n) * (1 - rho2) / (1 + rho2);
+      const g = Zo * kL * n / rL, u = Math.pow(r1 / rL, 2 * n);
+      const Z = r1 / (kL * n) * ((1 + g) + (g - 1) * u) / ((1 + g) - (g - 1) * u);
+      T += Math.sin(n * ph) / (Math.PI * r1 * n * ph) * Z;
+    }
+    return {peak: T, even};
+  }
+  /* Hertz half width of a pin (radius r1) in a bore (radius r2 > r1) under w N/m:
+   * a = sqrt(4 w R / (pi E*)), R = r1 r2 / (r2 - r1), 1/E* = sum (1 - nu^2)/E. */
+  const contactHalf = (w, r1, r2, E1, nu1, E2, nu2) => Math.sqrt(4 * Math.abs(w) * (r1 * r2 / (r2 - r1)) / (Math.PI / ((1 - nu1 * nu1) / E1 + (1 - nu2 * nu2) / E2)));
   const PIN_SIZES = [1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30];
   /* AGMA 2001 rim thickness factor: K_B = 1.6 ln(2.242 / m_B) below m_B = 1.2, else 1.
    * m_B = rim under the tooth root / whole tooth depth. */
@@ -329,13 +358,15 @@
       /* everything at one pin diameter d (mm); d = 0 for the mid plate */
       const at = dmm => {
         const rb = ctype === "pin" ? (dmm + CARRIER.boreClear) / 2 : 0;          /* bore radius, mm */
+        const rbo = ctype === "pin" ? rb + linT(p) : 0;                           /* hole in the plastic, mm */
         const rf = (ctype === "pin" ? rb : cr0.axle) * mm;                        /* friction radius */
-        const Do = 2 * cr0.axle * mm, Di = 2 * rb * mm;
+        const Do = 2 * cr0.axle * mm, Di = 2 * rbo * mm;
         const I = Math.PI * (Math.pow(Do, 4) - Math.pow(Di, 4)) / 64, c = Do / 2;
         const sb = I > 0 ? bl.axleM * c / I : Infinity, tau = I > 0 ? Tax * c / (2 * I) : Infinity;
         const axleVm = Math.sqrt(sb * sb + 3 * tau * tau);
-        const press = bl.peak / (2 * rf);
-        const mB1 = (rootP1 - rb) / ht1, mB2 = (rootP2 - rb) / ht2;
+        /* pressure on the plastic: on the bore, or on the lining's outside */
+        const press = bl.peak / (2 * (ctype === "pin" ? rbo * mm : rf));
+        const mB1 = (rootP1 - rbo) / ht1, mB2 = (rootP2 - rbo) / ht2;
         const kb1 = ctype === "pin" ? rimFactor(mB1) : 1, kb2 = ctype === "pin" ? rimFactor(mB2) : 1;
         const pinS = ctype === "pin" ? 32 * bl.pinM / (Math.PI * Math.pow(dmm * mm, 3)) : 0;
         const sf = {rim1: sfP1 / kb1, rim2: sfP2 / kb2, axle: allowB / axleVm, press: allowB / press, pin: ctype === "pin" ? pinYield / pinS : Infinity};
@@ -344,13 +375,13 @@
          * meet it, and the tube between the stages meets it */
         const pinOk = Math.min(sf.pin, sf.press) >= target;
         const rimOk = (kb1 === 1 || sf.rim1 >= target) && (kb2 === 1 || sf.rim2 >= target) && sf.axle >= target;
-        return {d: dmm, rb, rf, axleVm, sb, tau, press, mB1, mB2, kb1, kb2, pinS, sf, pinOk, rimOk};
+        return {d: dmm, rb, rbo, rf, axleVm, sb, tau, press, mB1, mB2, kb1, kb2, pinS, sf, pinOk, rimOk};
       };
       let ch;
       if (ctype === "mid") ch = at(0);
       else if (p.pin > 0) ch = at(+p.pin);
       else {
-        const fit = PIN_SIZES.filter(dd => (dd + CARRIER.boreClear) / 2 < cr0.axle).map(at);
+        const fit = PIN_SIZES.filter(dd => (dd + CARRIER.boreClear) / 2 + linT(p) < cr0.axle).map(at);
         const pinMin = x => Math.min(x.sf.pin, x.sf.press);
         ch = fit.find(x => x.pinOk && x.rimOk) || fit.find(x => x.pinOk) || fit.reduce((u, x) => (!u || pinMin(x) > pinMin(u) ? x : u), null) || at(PIN_SIZES[0]);
         ch.auto = true;
@@ -360,7 +391,7 @@
         /* largest bore keeping the rim and the planet wall at the target, smallest pin
          * that keeps the pin and its bore pressure there (0.1 mm steps) */
         let maxD = 0, minD = null;
-        for (let dd = 0.5; (dd + CARRIER.boreClear) / 2 < cr0.axle; dd += 0.1) {
+        for (let dd = 0.5; (dd + CARRIER.boreClear) / 2 + linT(p) < cr0.axle; dd += 0.1) {
           const x = at(dd);
           if (x.rimOk) maxD = dd;
           if (minD === null && x.pinOk) minD = dd;
@@ -469,30 +500,44 @@
         const allow = lim - amb;
         checks.push({name: nm + " tooth root heat", kind: "heat", stress: tot, allow, sf: allow / tot, temp: amb + tot, limit: lim, ambient: amb});
       }
-      /* pin hot spot: the pin's rubbing heat starts at the planet bore. Two ways out:
+      /* pin hot spot: the pin's rubbing heat starts where the pin touches the bore (a
+       * line along the bore, Hertz contact width). Two ways out:
        * (a) along the metal pin (uniform heating over the planet length H, then a further
-       *     a - H/2 to each plate's mid plane), through the printed plate around the hole
-       *     (radial conduction out to the plate rim) and off the plate faces into the
-       *     housing air at h (the housing value, 10 W/m^2K if 0);
-       * (b) through the planet's plastic from the bore out to its tooth root, then off the
-       *     teeth as VDI 2736 has it, where the planet's own mesh heat also goes.
-       * Two nodes (bore, tooth root) above the housing air temperature, solved together. */
+       *     a - H/2 to each plate's mid plane), through the plate around the hole (radial
+       *     conduction out to the plate rim, plate material p.plateMat, else the gear
+       *     plastic) and off the plate faces into the housing air at h (the housing
+       *     value, 10 W/m^2K if 0);
+       * (b) into the planet: from the contact line through the lining (if any) and the
+       *     plastic out to the planet root (boreSpread), then off the teeth as VDI 2736
+       *     has it, where the planet's own mesh heat also goes.
+       * Two nodes (contact, tooth root) above the housing air temperature, solved
+       * together with the heat spread evenly along the bore. With no lining the heat
+       * stays where it is made, so the hottest point gets the peak load's share,
+       * peak / mean of the bearing pressure, through path (b); a metal lining is taken to
+       * even it out along its length. */
       if (ctype === "pin" && car.lossFw > 0 && planetCool > 0) {
         const Pb = car.lossFw / N, kp = (p.pinMat && p.pinMat.k) || CARRIER.pinK, kg = gear.k || CARRIER.plasticK;
-        const kPlate = p.plateK || kg, hIn = h > 0 ? h : 10;
+        const kPlate = (p.plateMat && p.plateMat.k) || p.plateK || kg, hIn = h > 0 ? h : 10;
         const rp = car.d / 2 * mm, A = Math.PI * rp * rp, H = (2 * b + gap) * mm, e = car.aPin * mm - H / 2;
         const Rpin = (H / 8 + e / 2) / (kp * A);
         const cp = carrierPlate(S1, P1, S2, P2, m1, sh, car.d);
         const Rcond = Math.log((cp.hole + CARRIER.rim) / cp.hole) / (2 * Math.PI * kPlate * cp.t * mm);
         const Aconv = 2 * Math.PI * (cp.rOut * cp.rOut - cp.rIn * cp.rIn) * mm * mm / N, Rconv = 1 / (hIn * Aconv);
         const Ra = Rpin + (Rcond + Rconv) / 2;
-        const rRoot = Math.min(m1 * (P1 / 2 - 1.25 + sh.x.p1), m2 * (P2 / 2 - 1.25 + sh.x.p2));
-        const Rg = Math.log(rRoot / car.rb) / (2 * Math.PI * kg * H), Rc = 1 / planetCool;
+        const lin = liningOf(p), pm = p.pinMat || {}, Ep = pm.E || 190e9, np = pm.nu || 0.29;
+        const Eb = lin ? (lin.mat.E || 190e9) : gear.E, nb = lin ? (lin.mat.nu || 0.3) : (gear.nu || 0.38);
+        const wPeak = car.peak, aC = contactHalf(wPeak, rp, car.rb * mm, Ep, np, Eb, nb), phi0 = aC / (car.rb * mm);
+        const rRoot = Math.min(m1 * (P1 / 2 - 1.25 + sh.x.p1), m2 * (P2 / 2 - 1.25 + sh.x.p2)) * mm;
+        const sp = boreSpread(car.rb * mm, car.rbo * mm, rRoot, lin ? lin.mat.k : kg, kg, phi0);
+        const Rg = sp.peak / H, Rc = 1 / planetCool;
         const a11 = 1 / Ra + 1 / Rg, a12 = -1 / Rg, a22 = 1 / Rg + 1 / Rc, det = a11 * a22 - a12 * a12;
-        const x = (Pb * a22 - a12 * planetMesh) / det, y = (a11 * planetMesh - a12 * Pb) / det;
+        const x0 = (Pb * a22 - a12 * planetMesh) / det, y = (a11 * planetMesh - a12 * Pb) / det;
+        const f = lin ? 1 : Math.max(1, car.peak * H / car.integ);
+        const x = x0 + (f - 1) * (Pb / H) * sp.peak * (1 - (x0 / Ra) / Pb);
         const tot = housingRise + x, allow = lim - amb;
-        car.hot = {temp: amb + tot, rise: x, root: amb + housingRise + y, pinShare: (x / Ra) / Pb, Pb, Ra, Rg, Rc, Rpin, Rcond, Rconv, kp, kg, kPlate};
-        checks.push({name: "Planet bore on pin heat", kind: "heat", stress: tot, allow, sf: allow / tot, temp: amb + tot, limit: lim, ambient: amb, pinShare: car.hot.pinShare});
+        car.hot = {temp: amb + tot, rise: x, even: x0, root: amb + housingRise + y, pinShare: (x0 / Ra) / Pb, Pb, Ra, Rg, Rc, Rpin, Rcond, Rconv, kp, kg, kPlate,
+                   contactDeg: 2 * phi0 * 180 / Math.PI, spread: sp.peak / sp.even, peakFactor: f, lining: lin ? lin.mat.name : null};
+        checks.push({name: "Planet bore on pin heat", kind: "heat", stress: tot, allow, sf: allow / tot, temp: amb + tot, limit: lim, ambient: amb, pinShare: car.hot.pinShare, contactDeg: car.hot.contactDeg, lining: car.hot.lining});
       }
     }
     /* ring walls: rim bending from the planet loads plus twist from the ring torque */
@@ -572,7 +617,7 @@
     return {params: q, result: r};
   }
 
-  const api = {kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, MIN_WALL_MM, GAP_MM, CARRIER, gapOf, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES,
+  const api = {boreSpread, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, MIN_WALL_MM, GAP_MM, CARRIER, gapOf, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;

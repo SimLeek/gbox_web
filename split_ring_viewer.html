@@ -166,6 +166,13 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
           <label><span class="tip" title="Thermal conductivity of the pin">Conductivity, W/mK</span><input id="pK" type="text"></label>
         </div>
       </details>
+      <label><span class="tip" title="Carrier end plates. Metal pulls pin heat out">Carrier material</span><select id="cmat"></select></label>
+      <details><summary>Carrier Material Overrides</summary>
+        <p class="note">Empty = data sheet value.</p>
+        <div class="row">
+          <label><span class="tip" title="Thermal conductivity of the carrier plates">Conductivity, W/mK</span><input id="cK" type="text"></label>
+        </div>
+      </details>
       <p class="note" id="sizemsg"></p>
     </fieldset>
     <fieldset><legend>Design</legend>
@@ -188,6 +195,10 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <div class="row">
         <label><span class="tip" title="Holds planets straight. Ends + pins: plates at both ends, a pin through each planet. Mid plate: one plate between stages. None: teeth hold them">Carrier</span><select id="carrier"><option value="pin" selected>Ends + pins</option><option value="mid">Mid plate</option><option value="none">None</option></select></label>
         <label><span class="tip" title="Pin diameter. Bore: +0.2 mm. Blank: smallest size meeting target SF">Pin, mm</span><input id="pin" type="text" value="" placeholder="auto" inputmode="decimal"></label>
+      </div>
+      <div class="row">
+        <label><span class="tip" title="Metal tube in each planet bore. Spreads pin heat and load">Lining</span><select id="lin"></select></label>
+        <label><span class="tip" title="Lining wall. Plastic hole: bore + 2x this">Lining, mm</span><input id="lint" type="text" value="0.5" inputmode="decimal"></label>
       </div>
     </fieldset>
     <fieldset id="drivefs"><legend>Drive</legend>
@@ -307,7 +318,7 @@ const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "wt",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2, sh) {
@@ -375,7 +386,8 @@ function design() {
   const s2r = phis[0] - (0.5 - ext(p2r[0], P2, phis[0] + Math.PI)) * TAU / S2;
   const carrier = ctype(), gap = SR.gapOf({carrier}), pin = STR && STR.result.carrier && STR.result.carrier.d > 0 ? STR.result.carrier.d : 0;
   const H = STR && STR.result.sunHold, sunPin = sun2 && H ? H.d : 0, sunCapR = H ? H.capR : 0, sunCapT = H ? H.capT : 0;
-  return {S1, P1, S2, P2, N, R1, R2, m1, m2, cd, h, t, sun2, carrier, pin, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r};
+  const C = STR && STR.result.carrier, rb = pin > 0 && C ? C.rb : 0, rbo = pin > 0 && C ? C.rbo : 0;
+  return {S1, P1, S2, P2, N, R1, R2, m1, m2, cd, h, t, sun2, carrier, pin, rb, rbo, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r};
 }
 
 /* pose every member for input angle th, fixed member held at 0 */
@@ -455,7 +467,7 @@ function build() {
   D.planets = D.phis.map((f, i) => {
     const grp = new THREE.Group();
     const base = new THREE.MeshStandardMaterial({color: hues[i % hues.length], metalness: 0.25, roughness: 0.5});
-    const bore = D.carrier === "pin" && D.pin > 0 ? D.pin / 2 + SR.CARRIER.boreClear / 2 : 0;
+    const bore = D.carrier === "pin" && D.pin > 0 ? D.rbo : 0;
     const a = gearMesh(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore), b = gearMesh(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore);
     a.userData.base = a.material.color.getHex(); b.userData.base = b.material.color.getHex();
     grp.add(a, b);
@@ -466,6 +478,12 @@ function build() {
       tube.translate(0, 0, -(GAP + 0.02) / 2);
       const ax = new THREE.Mesh(tube, mats.axle);
       ax.position.z = z1 + GAP / 2; grp.add(ax);
+    }
+    if (bore > D.rb + 1e-9) {
+      /* metal lining: a tube from the pin bore out to the hole in the plastic */
+      const ls = new THREE.Shape(); ls.absarc(0, 0, bore, 0, TAU, false);
+      const lh = new THREE.Path(); lh.absarc(0, 0, D.rb, 0, TAU, true); ls.holes.push(lh);
+      grp.add(new THREE.Mesh(new THREE.ExtrudeGeometry(ls, {depth: z3, bevelEnabled: false, curveSegments: 40}), mats.axle));
     }
     scene.add(grp); parts["planet" + i] = grp;
     return {grp, a, b};
@@ -569,7 +587,7 @@ let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
 const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain",
-              gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain"};
+              gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain"};
 const UNIT = {};
 function setLock(f, on) {
   LOCK[f] = on;
@@ -598,6 +616,22 @@ function fillMaterials() {
     $(id).innerHTML = names.map(n => '<option value="' + n + '">' + n + '</option>').join("");
     $(id).value = names.includes(cur) ? cur : def;
   }
+  /* carrier plates and bore linings: printed (or none), else one of the pin metals */
+  for (const [id, none] of [["cmat", "Printed (gear)"], ["lin", "None"]]) {
+    const cur = $(id).value;
+    $(id).innerHTML = '<option value="">' + none + '</option>' + Object.keys(MA.PIN_MATERIALS).map(n => '<option value="' + n + '">' + n + '</option>').join("");
+    $(id).value = cur in MA.PIN_MATERIALS ? cur : "";
+  }
+}
+function plateMaterial(gearMat) {
+  const n = $("cmat").value, base = n ? MA.resolvePin(n) : {name: "printed", k: gearMat.k};
+  $("cK").placeholder = String(base.k);
+  const k = val("cK");
+  return {name: base.name, k: k > 0 ? k : base.k};
+}
+function liningIn() {
+  const n = $("lin").value, t = parseFloat(String($("lint").value).replace(/[^0-9.]/g, ""));
+  return n && t > 0 ? {mat: MA.resolvePin(n), t} : null;
 }
 function pinMaterial() {
   const base = MA.resolvePin($("pmat").value);
@@ -622,7 +656,7 @@ function sizeDesign() {
   if ([S1, P1, S2, P2].some(v => !(v >= 3)) || !(N >= 2) || !driveOk(d)) return;
   const r = SR.ratioOf(SR.kOf(S1, P1, S2, P2), d);
   if (!isFinite(r) || r === 0) { msg.textContent = "This drive has no ratio."; return; }
-  const gearMat = material("gmat", "gE", "gB", "gC", "gH", "gK"), pinMat = pinMaterial();
+  const gearMat = material("gmat", "gE", "gB", "gC", "gH", "gK"), pinMat = pinMaterial(), plateMat = plateMaterial(gearMat), lining = liningIn();
   const rpm = val("rpm"), mu = val("mu"), amb = val("amb"), hc = val("hc");
   const target = val("tsf"), ks = val("ks"), m1 = val("m1"), od = val("od"), b = val("h"), t = val("t");
   const Tin = val("tin", LOCK.tin), Tout = val("tout", LOCK.tout);
@@ -631,7 +665,7 @@ function sizeDesign() {
   if (!good(T)) { msg.textContent = "Enter the " + (LOCK.tin ? "input" : "output") + " torque, like 5 Nm."; return; }
   if (!good(target) || !good(ks)) { msg.textContent = "Target SF and load sharing must be above 0."; return; }
   const shift = pickShift(S1, P1, S2, P2, N, d, good(mu) ? mu : 0, sun2), sh0 = SR.shiftSet(S1, P1, S2, P2, shift, sun2, N);
-  const p = {S1, P1, S2, P2, N, sun2, shift, carrier: ctype(), pin: pinMm(), target, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat, pinMat,
+  const p = {S1, P1, S2, P2, N, sun2, shift, carrier: ctype(), pin: pinMm(), target, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat, pinMat, plateMat, lining,
              m1: good(m1) ? m1 : 1, b: good(b) ? b : 8, t: good(t) ? t : 3,
              rpm: good(rpm) ? rpm : 0, mu: good(mu) ? mu : 0, ambient: isFinite(amb) ? amb : 25, heatLimit: gearMat.heat, housingH: good(hc) ? hc : 0};
   if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
@@ -679,6 +713,7 @@ function renderStrength() {
     const C = a.carrier;
     if (C && C.type === "pin") rows.push(['<span class="tip" title="Pin through each planet. Range: smallest pin that keeps the pin and its bore pressure at the target SF, to the largest that keeps the planet rim and tube at it">Pin</span>',
       UN.fmt(C.d, 3) + " mm" + (C.auto ? " (auto)" : "") + ", bore " + UN.fmt(2 * C.rb, 3) + " mm" +
+      (C.rbo > C.rb ? "<br><small>" + (C.hot && C.hot.lining ? C.hot.lining : "metal") + " lining, " + UN.fmt(C.rbo - C.rb, 3) + " mm wall, plastic hole " + UN.fmt(2 * C.rbo, 3) + " mm</small>" : "") +
       "<br><small>" + (C.minPin === null ? '<span class="bad">no pin meets the target</span>' : !(C.maxPin > 0) ? "from " + UN.fmt(C.minPin, 2) + ' mm, <span class="bad">any bore weakens teeth already under target</span>' :
         C.minPin <= C.maxPin ? "fits " + UN.fmt(C.minPin, 2) + " to " + UN.fmt(C.maxPin, 2) + " mm" : '<span class="bad">pin needs ' + UN.fmt(C.minPin, 2) + " mm, planet takes " + UN.fmt(C.maxPin, 2) + " mm</span>") + "</small>"]);
     const H = a.sunHold;
@@ -710,6 +745,7 @@ function renderStrength() {
     if (c.reversed) sub += "<br>limit = 70% of " + MPa(c.fullAllow) + ": teeth flex both ways";
     if (c.kb) sub += "<br>x" + UN.fmt(c.kb, 3) + ": bore leaves " + UN.fmt(c.mB, 3) + " tooth depths of rim (AGMA K<sub>B</sub>)";
     if (c.pinShare !== undefined) sub += "<br>" + pct(c.pinShare) + " of the pin's heat leaves by the pin, the rest through the planet";
+    if (c.contactDeg !== undefined) sub += "<br>pin touches " + UN.fmt(c.contactDeg, 2) + "&deg; of the bore" + (c.lining ? ", " + c.lining + " lining spreads it" : ": heat starts on that line");
     if (c.kind === "axle") sub += "<br>bending " + MPa(c.rim) + ", twist " + MPa(c.tau) + ", von Mises";
     if (c.kind === "wall") sub += "<br>bending " + MPa(c.rim) + ", twist " + MPa(c.tau) + ", combined by von Mises";
     rows.push([c.name + bar(used, k) + "<small>" + sub + "</small>", '<span class="' + k + '">SF ' + UN.fmt(c.sf, 3) + "</span>"]);
@@ -898,7 +934,7 @@ sizeDesign();
 D = design();
 renderChecks();
 renderStrength();
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK",
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });
