@@ -1,0 +1,111 @@
+/* node --test tests/ */
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const U = require("../lib/units.js");
+const M = require("../lib/materials.js");
+const GS = require("../lib/gear_strength.js");
+const HS = require("../lib/housing.js");
+const SR = require("../split_ring/split_ring_calc.js");
+
+const close = (a, b, rel, msg) => assert.ok(Math.abs(a - b) <= rel * Math.max(1e-12, Math.abs(b)), (msg || "") + " got " + a + " want " + b);
+const DRIVES = [];
+for (const inp of SR.MEMBERS) for (const fix of SR.MEMBERS) for (const out of SR.MEMBERS)
+  if (inp !== fix && fix !== out && inp !== out) DRIVES.push({inp, fix, out});
+const DESIGNS = [[8, 13, 15, 24], [12, 18, 10, 20], [20, 30, 21, 29], [9, 9, 9, 9 + 1]];
+
+test("units: parse expressions to base units", () => {
+  close(U.parse("5in", "length").value, 127, 1e-12);
+  close(U.parse("2*pi mm", "length").value, 2 * Math.PI, 1e-12);
+  close(U.parse("10 kg*cm", "torque").value, 0.980665, 1e-9);
+  close(U.parse("2 kN + 5n", "force").value, 2005, 1e-12);
+  close(U.parse("30", "pressure").value, 30e6, 1e-12);
+  close(U.parse("(1+2) in", "length").value, 76.2, 1e-12);
+  assert.throws(() => U.parse("3 +", "length"));
+});
+
+test("Lewis form factor matches the roymech 20 degree row", () => {
+  close(GS.lewisY(20, false, true).Y, 0.32, 1e-9);
+  close(GS.lewisY(20, false, false).Y, 0.544, 1e-9);
+  assert.ok(GS.lewisY(8, false, true).extrapolated);
+  assert.ok(GS.lewisY(40, true, true).Y >= GS.lewisY(1e6, false, true).Y - 1e-9);
+});
+
+test("contact stress equals the Hertz two-cylinder formula", () => {
+  const a = GS.ALPHA, mat = M.resolve("PLA (Ultimaker)"), Ft = 100, b = 0.01, m = 0.002, z1 = 15, z2 = 40;
+  const c = (z) => m * z / 2 * Math.sin(a);              /* radius of curvature at the pitch point */
+  const Es = 2 * (1 - mat.nu * mat.nu) / mat.E;
+  const hertz = (rho) => Math.sqrt((Ft / Math.cos(a)) * rho / (Math.PI * b * Es));
+  close(GS.contactStress(Ft, b, m, z1, z2, false, mat, mat), hertz(1 / c(z1) + 1 / c(z2)), 1e-9, "external");
+  close(GS.contactStress(Ft, b, m, z1, z2, true, mat, mat), hertz(1 / c(z1) - 1 / c(z2)), 1e-9, "internal");
+});
+
+test("ring rim moment matches Roark for two opposed radial loads", () => {
+  /* Roark: thin ring, two equal opposed radial loads W: M = W R / pi at the loads and
+   * -W R (1/2 - 1/pi) halfway. The formula covers one span, phi in [0, 2 pi / n]. */
+  const R = 0.05, W = 100;
+  let worst = 0;
+  for (let i = 0; i <= 3600; i++) worst = Math.max(worst, Math.abs(HS.rimMoment(i / 3600 * Math.PI, 2, R, W, 0)));
+  close(worst, W * R / Math.PI, 1e-6);
+  close(HS.rimMoment(Math.PI / 2, 2, R, W, 0), -W * R * (0.5 - 1 / Math.PI), 1e-9);
+});
+
+test("wall shear is T / (2 pi R^2 t)", () => {
+  close(HS.wallShear(10, 0.04, 0.003), 10 / (2 * Math.PI * 0.04 * 0.04 * 0.003), 1e-12);
+});
+
+test("torques balance: sum T = 0 and sum T k = 0, for every drive", () => {
+  for (const [S1, P1, S2, P2] of DESIGNS) {
+    const k = SR.kOf(S1, P1, S2, P2);
+    for (const d of DRIVES) {
+      const r = SR.ratioOf(k, d);
+      if (!isFinite(r) || r === 0) continue;
+      const T = SR.torques(k, d, 2.5);
+      let s = 0, sk = 0, mag = 0;
+      for (const m of SR.MEMBERS) { s += T[m]; sk += T[m] * k[m]; mag += Math.abs(T[m]); }
+      assert.ok(Math.abs(s) < 1e-9 * mag && Math.abs(sk) < 1e-9 * mag, JSON.stringify(d));
+      /* power in = power out: T_in w_in + T_out w_out = 0 */
+      assert.ok(Math.abs(T[d.inp] * 1 + T[d.out] * r) < 1e-9 * mag);
+    }
+  }
+});
+
+test("every planet is in force and moment balance under the mesh forces", () => {
+  const mat = M.resolve("PETG (Ultimaker)");
+  for (const [S1, P1, S2, P2] of DESIGNS) for (const d of DRIVES) {
+    const k = SR.kOf(S1, P1, S2, P2), r = SR.ratioOf(k, d);
+    if (!isFinite(r) || r === 0) continue;
+    const a = SR.analyse({S1, P1, S2, P2, N: 3, sun2: true, drive: d, Tin: 1, m1: 1, b: 5, t: 2, gearMat: mat, housingMat: mat});
+    const f = a.Fp, rp1 = a.m1 * P1 / 2, rp2 = a.m2 * P2 / 2, mag = Math.abs(f.s1) + Math.abs(f.r1) + Math.abs(f.s2) + Math.abs(f.r2);
+    assert.ok(Math.abs(f.s1 + f.r1 + f.s2 + f.r2 + a.tilt.Fc) < 1e-9 * mag, "force " + JSON.stringify(d));
+    assert.ok(Math.abs(rp1 * (f.r1 - f.s1) + rp2 * (f.r2 - f.s2)) < 1e-9 * mag * rp2, "moment " + JSON.stringify(d));
+  }
+});
+
+test("hand case: sun 1 bending, Lewis tip load", () => {
+  const mat = M.resolve("PLA (Ultimaker)");
+  const a = SR.analyse({S1: 20, P1: 20, S2: 20, P2: 20 + 1, N: 3, sun2: false, drive: {inp: "s1", fix: "r1", out: "r2"},
+                        Tin: 1, m1: 1, b: 10, t: 3, gearMat: mat, housingMat: mat});
+  const c = a.checks.find(x => x.name === "Sun 1 teeth");
+  close(c.stress, (1 / (3 * 0.010)) / (0.010 * 0.001 * 0.32), 1e-9);   /* 10.42 MPa */
+  close(c.allow, 0.66 * 49.5e6, 1e-9);
+});
+
+test("sizing lands on the target safety factor", () => {
+  const mat = M.resolve("PETG (Ultimaker)"), d = {inp: "s1", fix: "r1", out: "r2"};
+  const base = {S1: 12, P1: 18, S2: 10, P2: 20, N: 3, sun2: false, drive: d, Tin: 0.3, m1: 1, b: 8, t: 2, gearMat: mat, housingMat: mat};
+  for (const lock of [{m1: false, b: true, t: false}, {m1: true, b: false, t: false}]) {
+    const s = SR.size(base, lock, 2);
+    const teeth = s.result.checks.filter(c => c.kind !== "wall"), walls = s.result.checks.filter(c => c.kind === "wall");
+    close(Math.min(...teeth.map(c => c.sf)), 2, 1e-6, "teeth " + JSON.stringify(lock));
+    close(Math.min(...walls.map(c => c.sf)), 2, 1e-3, "walls " + JSON.stringify(lock));
+  }
+});
+
+test("output torque given instead of input gives the same design", () => {
+  const mat = M.resolve("PETG (Ultimaker)"), d = {inp: "s1", fix: "r1", out: "r2"};
+  const p = {S1: 12, P1: 18, S2: 10, P2: 20, N: 3, sun2: false, drive: d, m1: 1, b: 8, t: 2, gearMat: mat, housingMat: mat};
+  const a = SR.analyse(Object.assign({Tin: 0.3}, p));
+  const b = SR.analyse(Object.assign({Tout: a.T.r2}, p));
+  close(b.T.s1, 0.3, 1e-12);
+});
