@@ -86,7 +86,7 @@ test("hand case: sun 1 bending, Lewis tip load", () => {
   const mat = M.resolve("PLA (Ultimaker)");
   const a = SR.analyse({S1: 20, P1: 20, S2: 20, P2: 20 + 1, N: 3, sun2: false, drive: {inp: "s1", fix: "r1", out: "r2"},
                         Tin: 1, m1: 1, b: 10, t: 3, gearMat: mat, housingMat: mat});
-  const c = a.checks.find(x => x.name === "Sun 1 teeth");
+  const c = a.checks.find(x => x.name === "Sun 1 / P1 mesh: sun 1 bending");
   close(c.stress, (1 / (3 * 0.010)) / (0.010 * 0.001 * 0.32), 1e-9);   /* 10.42 MPa */
   close(c.allow, 0.66 * 49.5e6, 1e-9);
 });

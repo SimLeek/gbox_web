@@ -48,9 +48,9 @@
     function bend(name, Ftm, z, mod, internal, mat, reversed) {
       if (!(Ftm > 0)) return;
       const y = GS.lewisY(z, internal, nearTip);
-      if (y.extrapolated) flags.push(name + ": " + z + " teeth is below the form factor table, so its bending result is extrapolated");
+      if (y.extrapolated) flags.push(name.replace(/ bending$/, "") + " (" + z + "-tooth gear): below the Lewis table, bending is extrapolated");
       const s = GS.bendingStress(Ftm, bm, mod * mm, y.Y), allow = mat.bendAllow * (reversed ? REVERSED_BEND : 1);
-      checks.push({name, kind: "bend", stress: s, allow, sf: allow / s, exp: 1, Y: y.Y, reversed: !!reversed});
+      checks.push({name, kind: "bend", stress: s, allow, sf: allow / s, exp: 1, Y: y.Y, reversed: !!reversed, fullAllow: mat.bendAllow});
     }
     function contact(name, Ftm, z1, z2, mod, internal, mat1, mat2) {
       if (!(Ftm > 0)) return;
@@ -59,23 +59,23 @@
     }
     const rev1 = Fp.s1 !== 0 && Fp.r1 !== 0 && Math.sign(Fp.s1) === Math.sign(Fp.r1);
     const rev2 = Fp.s2 !== 0 && Fp.r2 !== 0 && Math.sign(Fp.s2) === Math.sign(Fp.r2);
-    bend("Sun 1 teeth", Ft.s1, S1, m1, false, gear);
-    bend("P1 teeth at sun 1", Ft.s1, P1, m1, false, gear, rev1);
-    contact("Sun 1 / P1 surface", Ft.s1, S1, P1, m1, false, gear, gear);
-    bend("P1 teeth at ring 1", Ft.r1, P1, m1, false, gear, rev1);
-    bend("Ring 1 teeth", Ft.r1, R1, m1, true, hous);
-    contact("P1 / ring 1 surface", Ft.r1, P1, R1, m1, true, gear, hous);
-    bend("P2 teeth at ring 2", Ft.r2, P2, m2, false, gear, rev2);
-    bend("Ring 2 teeth", Ft.r2, R2, m2, true, gear);
-    contact("P2 / ring 2 surface", Ft.r2, P2, R2, m2, true, gear, gear);
+    bend("Sun 1 / P1 mesh: sun 1 bending", Ft.s1, S1, m1, false, gear);
+    bend("Sun 1 / P1 mesh: P1 bending", Ft.s1, P1, m1, false, gear, rev1);
+    contact("Sun 1 / P1 mesh: surface", Ft.s1, S1, P1, m1, false, gear, gear);
+    bend("P1 / ring 1 mesh: P1 bending", Ft.r1, P1, m1, false, gear, rev1);
+    bend("P1 / ring 1 mesh: ring 1 bending", Ft.r1, R1, m1, true, hous);
+    contact("P1 / ring 1 mesh: surface", Ft.r1, P1, R1, m1, true, gear, hous);
+    bend("P2 / ring 2 mesh: P2 bending", Ft.r2, P2, m2, false, gear, rev2);
+    bend("P2 / ring 2 mesh: ring 2 bending", Ft.r2, R2, m2, true, gear);
+    contact("P2 / ring 2 mesh: surface", Ft.r2, P2, R2, m2, true, gear, gear);
     if (p.sun2) {
-      bend("Sun 2 teeth", Ft.s2, S2, m2, false, gear);
-      bend("P2 teeth at sun 2", Ft.s2, P2, m2, false, gear, rev2);
-      contact("Sun 2 / P2 surface", Ft.s2, S2, P2, m2, false, gear, gear);
+      bend("Sun 2 / P2 mesh: sun 2 bending", Ft.s2, S2, m2, false, gear);
+      bend("Sun 2 / P2 mesh: P2 bending", Ft.s2, P2, m2, false, gear, rev2);
+      contact("Sun 2 / P2 mesh: surface", Ft.s2, S2, P2, m2, false, gear, gear);
     }
     /* ring walls: ring 1 is part of the housing, ring 2 is a gear-material ring */
     const walls = [
-      {name: "Ring 1 and housing wall", ring: "r1", z: R1, mod: m1, mat: hous},
+      {name: "Ring 1 / housing wall", ring: "r1", z: R1, mod: m1, mat: hous},
       {name: "Ring 2 wall", ring: "r2", z: R2, mod: m2, mat: gear}
     ].filter(w => Ft[w.ring] > 0 || T[w.ring] !== 0).map(w => {
       const q = {n: N, rRoot: (w.mod * w.z / 2 + 1.25 * w.mod) * mm, Wr: Ft[w.ring] * Math.tan(a), Wt: Ft[w.ring], b: bm, T: T[w.ring]};

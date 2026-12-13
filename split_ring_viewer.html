@@ -58,7 +58,12 @@ ul.checks li span:last-child{text-align:right;font-weight:600}
 .good{color:var(--ok)}.bad{color:var(--bad)}.mid{color:light-dark(#8a6300,#ffd84a)}
 .lk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
 .lk button{width:auto;font-size:13px;padding:4px 8px}
-button.lock[aria-pressed=true]{background:var(--panel);border-color:var(--soft)}
+button.lock{font-size:18px;min-width:48px;background:#1f8a4c;border-color:#1f8a4c}
+button.lock[aria-pressed=true]{background:#c62f35;border-color:#c62f35}
+.bar{display:block;position:relative;height:8px;border-radius:4px;background:var(--line);margin:4px 0 2px;overflow:hidden}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
+.bar i.good{background:var(--ok)}.bar i.mid{background:#d9a400}.bar i.bad{background:var(--bad)}
+.bar b{position:absolute;top:0;bottom:0;width:2px;background:var(--ink)}
 input.badin{border-color:var(--bad)}
 details{font-size:14px}details summary{cursor:pointer;color:var(--soft);min-height:32px}
 ul.checks li small{display:block;color:var(--soft);font-weight:400}
@@ -74,7 +79,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <header class="band"><div class="wrap">
   <div>
     <h1>Split ring gearbox</h1>
-    <p class="sub">Sun 1 drives planet gear P1 inside fixed ring 1. Each P2 is joined to its P1 by an axle, with its own offset, and turns ring 2. Drag to orbit, scroll or pinch to zoom.</p>
+    <p class="sub">Sun 1 drives P1 in ring 1. P2 shares P1's axle and drives ring 2. Drag to orbit, scroll to zoom.</p>
   </div>
   <div class="slab"><b id="bigratio">1 : 1433.25</b><span id="bigsub">ring 2 turns per sun 1 turn</span></div>
 </div></header>
@@ -111,39 +116,39 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <label>Input speed, turns per second <input id="spd" type="range" min="0.05" max="3" step="0.05" value="0.5"></label>
     </fieldset>
     <fieldset><legend>Size and strength</legend>
-      <p class="note">Type values with units, like 2 in or 50 kg*cm. Locked values are kept and Auto values are sized to the target safety factor.</p>
+      <p class="note">Units OK: 2 in, 50 kg*cm. &#x1F512; kept, &#x1F513; sized to target.</p>
       <div class="row">
-        <label>Input torque<span class="lk"><input id="tin" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="tin" aria-pressed="false">Auto</button></span></label>
-        <label>Output torque<span class="lk"><input id="tout" type="text" value="5 Nm" inputmode="decimal"><button type="button" class="lock" data-f="tout" aria-pressed="true">Locked</button></span></label>
+        <label>Input torque<span class="lk"><input id="tin" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="tin" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
+        <label>Output torque<span class="lk"><input id="tout" type="text" value="5 Nm" inputmode="decimal"><button type="button" class="lock" data-f="tout" aria-pressed="true" aria-label="Locked" title="Locked">&#x1F512;</button></span></label>
       </div>
       <div class="row">
-        <label>Module 1<span class="lk"><input id="m1" type="text" value="1 mm" inputmode="decimal"><button type="button" class="lock" data-f="m1" aria-pressed="false">Auto</button></span></label>
-        <label>Outer diameter<span class="lk"><input id="od" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="od" aria-pressed="false">Auto</button></span></label>
+        <label>Module 1<span class="lk"><input id="m1" type="text" value="1 mm" inputmode="decimal"><button type="button" class="lock" data-f="m1" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
+        <label>Outer diameter<span class="lk"><input id="od" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="od" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
       </div>
       <div class="row">
-        <label>Face width<span class="lk"><input id="h" type="text" value="8 mm" inputmode="decimal"><button type="button" class="lock" data-f="h" aria-pressed="true">Locked</button></span></label>
-        <label>Wall<span class="lk"><input id="t" type="text" value="3 mm" inputmode="decimal"><button type="button" class="lock" data-f="t" aria-pressed="false">Auto</button></span></label>
+        <label>Face width<span class="lk"><input id="h" type="text" value="8 mm" inputmode="decimal"><button type="button" class="lock" data-f="h" aria-pressed="true" aria-label="Locked" title="Locked">&#x1F512;</button></span></label>
+        <label>Wall<span class="lk"><input id="t" type="text" value="3 mm" inputmode="decimal"><button type="button" class="lock" data-f="t" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
       </div>
       <div class="row">
-        <label>Target safety factor<input id="tsf" type="text" value="1.5" inputmode="decimal"></label>
-        <label>Load sharing factor<input id="ks" type="text" value="1" inputmode="decimal"></label>
+        <label>Target SF<input id="tsf" type="text" value="1.5" inputmode="decimal"></label>
+        <label>Load sharing, x<input id="ks" type="text" value="1" inputmode="decimal"></label>
       </div>
       <label>Gear material<select id="gmat"></select></label>
-      <label>Ring 1 and housing material<select id="hmat"></select></label>
-      <details><summary>Change material values</summary>
-        <p class="note">Leave a box empty to use the data sheet value shown in it.</p>
+      <label>Ring 1 / housing material<select id="hmat"></select></label>
+      <details><summary>Material overrides</summary>
+        <p class="note">Empty = data sheet value.</p>
         <div class="row">
-          <label>Gear stiffness<input id="gE" type="text"></label>
-          <label>Gear bending limit<input id="gB" type="text"></label>
+          <label>Gear E<input id="gE" type="text"></label>
+          <label>Gear bend limit<input id="gB" type="text"></label>
           <label>Gear surface limit<input id="gC" type="text"></label>
         </div>
         <div class="row">
-          <label>Housing stiffness<input id="hE" type="text"></label>
-          <label>Housing bending limit<input id="hB" type="text"></label>
+          <label>Housing E<input id="hE" type="text"></label>
+          <label>Housing bend limit<input id="hB" type="text"></label>
           <label>Housing surface limit<input id="hC" type="text"></label>
         </div>
       </details>
-      <label class="chk"><input id="tip" type="checkbox" checked> Bending load at the tooth tip (safer)</label>
+      <label class="chk"><input id="tip" type="checkbox" checked> Bend load at tooth tip (safer)</label>
       <p class="note" id="sizemsg"></p>
     </fieldset>
     <fieldset><legend>View</legend>
@@ -156,7 +161,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <section class="band"><div class="lower">
   <div>
     <h2>Find a design by ratio</h2>
-    <p class="sub">Type a reduction like 500, or a ratio like 1/500, and pick the planet count. The search keeps designs whose planets fit side by side with a quarter module to spare and whose stages assemble with free planet offsets, using the drive set above. Pick a row to load it with that planet count.</p>
+    <p class="sub">Type 500 or 1/500. Lists designs that fit and assemble with the drive above. Click a row to load it.</p>
     <form id="sform" class="search">
       <label>Target<input id="tgt" type="text" value="500" inputmode="decimal"></label>
       <label>Teeth from<input id="lo" type="number" min="3" step="1" value="8"></label>
@@ -171,10 +176,10 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
   <div>
     <h2>Checks for this design</h2>
     <ul class="checks" id="checks"></ul>
-    <p class="note" style="margin-top:10px">Gears are drawn as standard 20 degree involutes with no profile shift, so undercut on small gears does not show. Red gears fail a check.</p>
+    <p class="note" style="margin-top:10px">Plain 20&deg; involutes, undercut not shown. Red gear = failed check.</p>
     <h2 style="margin-top:28px">Strength</h2>
     <ul class="checks" id="strength"></ul>
-    <p class="note" style="margin-top:10px">Safety factor is the allowed stress over the working stress: red under 1, yellow under 1.5. Bending uses Lewis with a 20 degree full depth form factor, surface stress uses Hertz contact (ISO 6336 form), and the housing wall is checked for ring bending from the planet loads plus twist from the held torque. Not covered yet: efficiency, impact or speed factors, bolts and bearings, and layer strength, so print gears and housing flat.</p>
+    <p class="note" style="margin-top:10px">SF = limit / stress. Bar = % of limit used; black tick = target. Red: SF &lt; 1, yellow: &lt; 1.5. Bending: Lewis. Surface: Hertz. Wall: ring bending + twist.<br>Not yet: efficiency, impact, bolts, bearings, layer strength (print flat).</p>
   </div>
 </div></section>
 
@@ -437,7 +442,8 @@ const UNIT = {};
 function setLock(f, on) {
   LOCK[f] = on;
   const b = document.querySelector('button.lock[data-f="' + f + '"]');
-  b.setAttribute("aria-pressed", on ? "true" : "false"); b.textContent = on ? "Locked" : "Auto";
+  b.setAttribute("aria-pressed", on ? "true" : "false"); b.setAttribute("aria-label", on ? "Locked" : "Auto");
+  b.title = on ? "Locked" : "Auto: sized to target"; b.textContent = on ? "\u{1F512}" : "\u{1F513}";
   if (on && PAIRS[f]) setLock(PAIRS[f], false);
   if (!on && (f === "tin" || f === "tout") && !LOCK[PAIRS[f]]) setLock(PAIRS[f], true);
 }
@@ -476,25 +482,25 @@ function sizeDesign() {
   const msg = $("sizemsg"); msg.textContent = "";
   if ([S1, P1, S2, P2].some(v => !(v >= 3)) || !(N >= 2) || !driveOk(d)) return;
   const r = SR.ratioOf(SR.kOf(S1, P1, S2, P2), d);
-  if (!isFinite(r) || r === 0) { msg.textContent = "This drive has no ratio, so there is nothing to size."; return; }
+  if (!isFinite(r) || r === 0) { msg.textContent = "This drive has no ratio."; return; }
   const gearMat = material("gmat", "gE", "gB", "gC"), housingMat = material("hmat", "hE", "hB", "hC");
   const target = val("tsf"), ks = val("ks"), m1 = val("m1"), od = val("od"), b = val("h"), t = val("t");
   const Tin = val("tin", LOCK.tin), Tout = val("tout", LOCK.tout);
   const good = x => x > 0;
   const T = LOCK.tin ? Tin : Tout;
-  if (!good(T)) { msg.textContent = "Type the " + (LOCK.tin ? "input" : "output") + " torque, like 5 Nm."; return; }
-  if (!good(target) || !good(ks)) { msg.textContent = "The target safety factor and load sharing factor must be above 0."; return; }
+  if (!good(T)) { msg.textContent = "Enter the " + (LOCK.tin ? "input" : "output") + " torque, like 5 Nm."; return; }
+  if (!good(target) || !good(ks)) { msg.textContent = "Target SF and load sharing must be above 0."; return; }
   const p = {S1, P1, S2, P2, N, sun2, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat, housingMat,
              m1: good(m1) ? m1 : 1, b: good(b) ? b : 8, t: good(t) ? t : 3};
   if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
   const lock = {m1: LOCK.m1 || LOCK.od, b: LOCK.h, t: LOCK.t};
   let s;
   if (LOCK.od) {
-    if (!good(od)) { msg.textContent = "Type the outer diameter, or set it to Auto."; return; }
+    if (!good(od)) { msg.textContent = "Enter the outer diameter, or unlock it."; return; }
     const c = (S1 + P1) / (S2 + P2), K = 2 * Math.max((2 * P1 + S1) / 2 + 1.25, c * ((2 * P2 + S2) / 2 + 1.25));
     for (let i = 0; i < 30; i++) {
       p.m1 = (od - 2 * p.t) / K;
-      if (!(p.m1 > 0)) { msg.textContent = "The wall takes up the whole outer diameter. Make it bigger or lock a thinner wall."; return; }
+      if (!(p.m1 > 0)) { msg.textContent = "Wall fills the whole diameter. Raise the diameter or lock a thinner wall."; return; }
       s = SR.size(p, lock, target);
       if (Math.abs(s.params.t - p.t) < 1e-6) break;
       p.t = s.params.t;
@@ -508,27 +514,32 @@ function sizeDesign() {
   if (!LOCK.t) show("t", q.t);
   if (!LOCK.tin) show("tin", Math.abs(a.T[d.inp]));
   if (!LOCK.tout) show("tout", Math.abs(a.T[d.out]));
-  if (a.wallUnreachable) msg.textContent = "No wall thickness reaches the target. The ring teeth carry too much load for this material, so lower the torque or raise the module.";
-  else if (lock.m1 && lock.b && a.worst && a.worst.kind !== "wall" && a.worst.sf < target) msg.textContent = "Module and face width are both locked, so the teeth are below the target. Set one to Auto to size it.";
+  if (a.wallUnreachable) msg.textContent = "No wall reaches the target. Lower the torque or raise the module.";
+  else if (lock.m1 && lock.b && a.worst && a.worst.kind !== "wall" && a.worst.sf < target) msg.textContent = "Teeth below target, and module and face are both locked. Unlock one.";
 }
 function renderStrength() {
   const ul = $("strength");
-  if (!STR) { ul.innerHTML = "<li><span>" + ($("sizemsg").textContent || "Set a valid design, drive and torque to see the strength checks.") + "</span><span></span></li>"; return; }
-  const a = STR.result, d = drive(), MPa = v => UN.fmt(v / 1e6, 3), Nm = v => UN.format(Math.abs(v), "torque", UNIT.tout || UNIT.tin, 4);
+  if (!STR) { ul.innerHTML = "<li><span>" + ($("sizemsg").textContent || "Needs a valid design, drive and torque.") + "</span><span></span></li>"; return; }
+  const a = STR.result, d = drive(), tgt = val("tsf") || 1.5;
+  const MPa = v => UN.fmt(v / 1e6, 3) + " MPa", Nm = v => UN.format(Math.abs(v), "torque", UNIT.tout || UNIT.tin, 4);
   const cls = sf => ({red: "bad", yellow: "mid", ok: "good"})[MA.rate(sf)];
+  const pct = x => UN.fmt(100 * x, 3) + "%";
+  const bar = (used, c) => '<span class="bar"><i class="' + c + '" style="width:' + Math.min(100, 100 * used).toFixed(1) + '%"></i>' +
+    '<b style="left:' + Math.min(99, 100 / tgt).toFixed(1) + '%"></b></span>';
   const rows = [];
-  rows.push(["Input and output torque", Nm(a.T[d.inp]) + " in, " + Nm(a.T[d.out]) + " out"]);
-  rows.push(["Torque the fixed " + NAMES[d.fix] + " passes to the housing", Nm(a.housingTorque)]);
-  if (d.fix === "r1") rows.push(["Each planet pushes on ring 1", UN.fmt(a.ringLoad.Ft, 4) + " N around, " + UN.fmt(a.ringLoad.Fr, 4) + " N outward"]);
-  rows.push(["Tilting moment on each planet, carried by its supports", UN.fmt(a.tilt.couple, 3) + " Nm"]);
+  rows.push(["Torque in / out", Nm(a.T[d.inp]) + " / " + Nm(a.T[d.out])]);
+  rows.push(["Housing holds (" + NAMES[d.fix] + ")", Nm(a.housingTorque)]);
+  if (d.fix === "r1") rows.push(["Push on ring 1, per planet", UN.fmt(a.ringLoad.Ft, 3) + " N around, " + UN.fmt(a.ringLoad.Fr, 3) + " N out"]);
+  rows.push(["Planet tilt moment", UN.fmt(a.tilt.couple, 3) + " Nm"]);
   rows.push(["Outer diameter", UN.format(a.outerDiameter, "length", UNIT.od, 4)]);
   for (const c of a.checks) {
-    const sub = (c.kind === "bend" ? "bending, Y " + UN.fmt(c.Y, 3) + (c.reversed ? ", loaded both ways so 70% limit" : "") :
-                 c.kind === "contact" ? "surface (pitting)" : "ring bending " + MPa(c.rim) + " MPa, twist " + MPa(c.tau) + " MPa");
-    rows.push([c.name + "<small>" + MPa(c.stress) + " of " + MPa(c.allow) + " MPa, " + sub + "</small>",
-               '<span class="' + cls(c.sf) + '">' + UN.fmt(c.sf, 3) + "</span>"]);
+    const used = c.stress / c.allow, k = cls(c.sf);
+    let sub = MPa(c.stress) + " of " + MPa(c.allow) + " limit (" + pct(used) + ")";
+    if (c.reversed) sub += "<br>limit = 70% of " + MPa(c.fullAllow) + ": teeth flex both ways";
+    if (c.kind === "wall") sub += "<br>bending " + MPa(c.rim) + ", twist " + MPa(c.tau) + ", combined by von Mises";
+    rows.push([c.name + bar(used, k) + "<small>" + sub + "</small>", '<span class="' + k + '">SF ' + UN.fmt(c.sf, 3) + "</span>"]);
   }
-  if (a.worst) rows.push(["Weakest point", '<span class="' + cls(a.worst.sf) + '">' + a.worst.name + "</span>"]);
+  if (a.worst) rows.push(["Weakest", '<span class="' + cls(a.worst.sf) + '">' + a.worst.name + "</span>"]);
   for (const f of a.flags) rows.push(['<span class="mid">' + f + "</span>", ""]);
   ul.innerHTML = rows.map(([l, v]) => "<li><span>" + l + "</span><span>" + v + "</span></li>").join("");
 }
