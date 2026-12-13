@@ -7,12 +7,20 @@
  * net work for any (wc, q), sum(T*k) = 0. With torque only on input, fixed and
  * output: T_out = -T_in / ratio and T_fix = -T_in - T_out. Lean proves these, and
  * that the mesh forces below then hold every planet in force and moment balance.
- * Mesh force per planet: Ft = |T| / (N * r_pitch) * load sharing factor. */
+ * Mesh force per planet: Ft = |T| / (N * r_pitch) * load sharing factor.
+ *
+ * Losses (when mu > 0): each mesh passes power at efficiency eta = 1 - mu H_V (Ohlendorf,
+ * lib/gear_losses.js) in the carrier frame. With the planet as the junction, the work
+ * equation sum(T k) = 0 becomes sum(f(T_m k_m)) = 0 with f(x) = eta x when member m drives
+ * its mesh (x > 0) and x / eta when the planet drives it. Together with sum(T) = 0 this
+ * gives the real torques, forward and back-driven. Planet bearing and churning losses
+ * are not counted. */
 (function (root) {
   "use strict";
   const U = root.gbox || {};
   const GS = typeof module !== "undefined" ? require("../lib/gear_strength.js") : U.gearStrength;
   const HS = typeof module !== "undefined" ? require("../lib/housing.js") : U.housing;
+  const GL = typeof module !== "undefined" ? require("../lib/gear_losses.js") : U.gearLosses;
   const MEMBERS = ["s1", "r1", "s2", "r2", "c"];
   const GAP_MM = 1;            /* axial gap between the stages, as drawn */
   const REVERSED_BEND = 0.7;   /* teeth bent both ways each turn (idler-like planets) */
@@ -30,48 +38,127 @@
     return T;
   }
 
+  const MESHED = ["s1", "r1", "s2", "r2"];
+  /* mesh efficiency of each member's mesh with its planet */
+  function meshEtas(S1, P1, S2, P2, mu) {
+    if (!(mu > 0)) return {s1: 1, r1: 1, s2: 1, r2: 1};
+    return {s1: GL.meshEfficiency(mu, S1, P1, false), r1: GL.meshEfficiency(mu, P1, 2 * P1 + S1, true),
+            s2: GL.meshEfficiency(mu, S2, P2, false), r2: GL.meshEfficiency(mu, P2, 2 * P2 + S2, true)};
+  }
+  /* torques per unit input torque with mesh losses, and the efficiency, for drive d.
+   * Tries each direction of power at the output and fixed meshes and keeps the
+   * consistent one. eff <= 0 means the drive locks (cannot turn this way). */
+  function flow(k, d, eta) {
+    const q = 1 / (k[d.inp] - k[d.fix]), w = m => (k[m] - k[d.fix]) * q;
+    const x = m => (MESHED.includes(m) ? k[m] * q : 0);   /* rolling power per unit torque */
+    const fac = (m, dir) => (!MESHED.includes(m) ? 1 : dir > 0 ? eta[m] : 1 / eta[m]);
+    const fin = fac(d.inp, x(d.inp)), cands = [];
+    for (const so of [1, -1]) for (const sf of [1, -1]) {
+      const a = fac(d.out, so) * x(d.out), c = fac(d.fix, sf) * x(d.fix), det = a - c;
+      if (det === 0) continue;
+      /* T_out + T_fix = -1 ; a T_out + c T_fix = -fin x_in */
+      const Tout = (c - fin * x(d.inp)) / det, Tfix = -1 - Tout;
+      const okO = !MESHED.includes(d.out) || Math.sign(Tout * x(d.out)) !== -so;
+      const okF = !MESHED.includes(d.fix) || Math.sign(Tfix * x(d.fix)) !== -sf;
+      if (okO && okF) cands.push({Tout, Tfix, eff: -Tout * w(d.out) / w(d.inp)});
+    }
+    cands.sort((u, v) => v.eff - u.eff);
+    const b = cands[0] || {Tout: 0, Tfix: -1, eff: 0};
+    const T = {s1: 0, r1: 0, s2: 0, r2: 0, c: 0};
+    T[d.inp] = 1; T[d.out] = b.Tout; T[d.fix] = b.Tfix;
+    return {T, eff: b.eff};
+  }
+  /* power lost in each mesh (W, all planets) from torques T at input speed win (rad/s) */
+  function meshLosses(k, d, T, eta, win) {
+    const q = win / (k[d.inp] - k[d.fix]), L = {};
+    for (const m of MESHED) {
+      const xp = T[m] * k[m] * q;
+      L[m] = xp > 0 ? (1 - eta[m]) * xp : xp < 0 ? -xp * (1 / eta[m] - 1) : 0;
+    }
+    return L;
+  }
+
   /* full analysis at module m1 (mm), face width b (mm), wall t (mm) */
   function analyse(p) {
     const {S1, P1, S2, P2, N} = p, R1 = 2 * P1 + S1, R2 = 2 * P2 + S2;
     const m1 = p.m1, m2 = m1 * (S1 + P1) / (S2 + P2), b = p.b, t = p.t;
     const Ks = p.loadShare || 1, nearTip = p.nearTip !== false, a = GS.ALPHA;
     const k = kOf(S1, P1, S2, P2), d = p.drive, ratio = ratioOf(k, d);
-    const T = torques(k, d, p.Tin, p.Tout);
+    const mu = p.mu || 0, eta = meshEtas(S1, P1, S2, P2, mu);
+    const fw = flow(k, d, eta), bk = flow(k, {inp: d.out, out: d.inp, fix: d.fix}, eta);
+    const sc = p.Tout !== undefined && p.Tout !== null ? (fw.T[d.out] !== 0 ? p.Tout / fw.T[d.out] : 0) : p.Tin;
+    const T = {}; for (const m of MEMBERS) T[m] = fw.T[m] * sc;
+    /* the same torques with the input power positive, for losses and heat */
+    const Tp = {}; for (const m of MEMBERS) Tp[m] = fw.T[m] * Math.abs(sc);
+    /* speeds: input rpm -> pitch line speed of each mesh in the carrier frame (m/s) */
+    const win = (p.rpm || 0) * Math.PI / 30, qw = win / (k[d.inp] - k[d.fix]);
     const mm = 1e-3, rp = {s1: m1 * S1 / 2 * mm, r1: m1 * R1 / 2 * mm, s2: m2 * S2 / 2 * mm, r2: m2 * R2 / 2 * mm};
     const cd = m1 * (S1 + P1) / 2 * mm;
     /* signed tangential force each member puts on one planet (planet frame y) */
     const Fp = {}; for (const m of ["s1", "r1", "s2", "r2"]) Fp[m] = T[m] / (N * rp[m]);
     const Fc = T.c / (N * cd);
     const Ft = {}; for (const m in Fp) Ft[m] = Math.abs(Fp[m]) * Ks;
+    const v = {}, Kv = {}; for (const m of MESHED) { v[m] = Math.abs(rp[m] * k[m] * qw); Kv[m] = GL.speedFactor(v[m]); }
     const gear = p.gearMat, bm = b * mm;
     const checks = [], flags = [];
-    function bend(name, Ftm, z, mod, internal, mat, reversed) {
+    function bend(name, mem, z, mod, internal, mat, reversed) {
+      const Ftm = Ft[mem] * Kv[mem];
       if (!(Ftm > 0)) return;
       const y = GS.lewisY(z, internal, nearTip);
       if (y.extrapolated) flags.push(name.replace(/ bending$/, "") + " (" + z + "-tooth gear): below the Lewis table, bending is extrapolated");
       const s = GS.bendingStress(Ftm, bm, mod * mm, y.Y), allow = mat.bendAllow * (reversed ? REVERSED_BEND : 1);
-      checks.push({name, kind: "bend", stress: s, allow, sf: allow / s, exp: 1, Y: y.Y, reversed: !!reversed, fullAllow: mat.bendAllow});
+      checks.push({name, kind: "bend", stress: s, allow, sf: allow / s, exp: 1, Y: y.Y, reversed: !!reversed, fullAllow: mat.bendAllow, Kv: Kv[mem], v: v[mem]});
     }
-    function contact(name, Ftm, z1, z2, mod, internal, mat1, mat2) {
+    function contact(name, mem, z1, z2, mod, internal, mat1, mat2) {
+      const Ftm = Ft[mem] * Kv[mem];
       if (!(Ftm > 0)) return;
       const s = GS.contactStress(Ftm, bm, mod * mm, z1, z2, internal, mat1, mat2), allow = Math.min(mat1.contactAllow, mat2.contactAllow);
-      checks.push({name, kind: "contact", stress: s, allow, sf: allow / s, exp: 2});
+      checks.push({name, kind: "contact", stress: s, allow, sf: allow / s, exp: 2, Kv: Kv[mem], v: v[mem]});
     }
     const rev1 = Fp.s1 !== 0 && Fp.r1 !== 0 && Math.sign(Fp.s1) === Math.sign(Fp.r1);
     const rev2 = Fp.s2 !== 0 && Fp.r2 !== 0 && Math.sign(Fp.s2) === Math.sign(Fp.r2);
-    bend("Sun 1 / P1 mesh: sun 1 bending", Ft.s1, S1, m1, false, gear);
-    bend("Sun 1 / P1 mesh: P1 bending", Ft.s1, P1, m1, false, gear, rev1);
-    contact("Sun 1 / P1 mesh: surface", Ft.s1, S1, P1, m1, false, gear, gear);
-    bend("P1 / ring 1 mesh: P1 bending", Ft.r1, P1, m1, false, gear, rev1);
-    bend("P1 / ring 1 mesh: ring 1 bending", Ft.r1, R1, m1, true, gear);
-    contact("P1 / ring 1 mesh: surface", Ft.r1, P1, R1, m1, true, gear, gear);
-    bend("P2 / ring 2 mesh: P2 bending", Ft.r2, P2, m2, false, gear, rev2);
-    bend("P2 / ring 2 mesh: ring 2 bending", Ft.r2, R2, m2, true, gear);
-    contact("P2 / ring 2 mesh: surface", Ft.r2, P2, R2, m2, true, gear, gear);
+    bend("Sun 1 / P1 mesh: sun 1 bending", "s1", S1, m1, false, gear);
+    bend("Sun 1 / P1 mesh: P1 bending", "s1", P1, m1, false, gear, rev1);
+    contact("Sun 1 / P1 mesh: surface", "s1", S1, P1, m1, false, gear, gear);
+    bend("P1 / ring 1 mesh: P1 bending", "r1", P1, m1, false, gear, rev1);
+    bend("P1 / ring 1 mesh: ring 1 bending", "r1", R1, m1, true, gear);
+    contact("P1 / ring 1 mesh: surface", "r1", P1, R1, m1, true, gear, gear);
+    bend("P2 / ring 2 mesh: P2 bending", "r2", P2, m2, false, gear, rev2);
+    bend("P2 / ring 2 mesh: ring 2 bending", "r2", R2, m2, true, gear);
+    contact("P2 / ring 2 mesh: surface", "r2", P2, R2, m2, true, gear, gear);
     if (p.sun2) {
-      bend("Sun 2 / P2 mesh: sun 2 bending", Ft.s2, S2, m2, false, gear);
-      bend("Sun 2 / P2 mesh: P2 bending", Ft.s2, P2, m2, false, gear, rev2);
-      contact("Sun 2 / P2 mesh: surface", Ft.s2, S2, P2, m2, false, gear, gear);
+      bend("Sun 2 / P2 mesh: sun 2 bending", "s2", S2, m2, false, gear);
+      bend("Sun 2 / P2 mesh: P2 bending", "s2", P2, m2, false, gear, rev2);
+      contact("Sun 2 / P2 mesh: surface", "s2", S2, P2, m2, false, gear, gear);
+    }
+    /* mesh heat: VDI 2736 root temperature of each gear. The guideline's housing term
+     * R_lambda,G / A_G is taken as 1 / (h A): all the loss leaves through the housing skin
+     * (a closed cylinder, outer diameter by both stages plus end walls) at h W/m^2K.
+     * h = 0 means open gears (no housing term). */
+    const loss = meshLosses(k, d, Tp, eta, win), heat = [];
+    const rOutM = (Math.max(m1 * R1 / 2 + 1.25 * m1, m2 * R2 / 2 + 1.25 * m2) + t) * mm;
+    const lenM = (2 * b + GAP_MM + 2 * t) * mm, areaM2 = 2 * Math.PI * rOutM * lenM + 2 * Math.PI * rOutM * rOutM;
+    let housingRise = 0;
+    if (mu > 0 && win > 0) {
+      const amb = p.ambient === undefined ? 25 : p.ambient, lim = p.heatLimit === undefined ? Infinity : p.heatLimit;
+      const totalLoss = MESHED.reduce((acc, m) => acc + loss[m], 0), h = p.housingH || 0;
+      if (h > 0 && totalLoss > 0) {
+        housingRise = totalLoss / (h * areaM2);
+        checks.push({name: "Housing heat", kind: "heat", stress: housingRise, allow: lim - amb, sf: (lim - amb) / housingRise, temp: amb + housingRise, limit: lim, ambient: amb});
+      }
+      const gearsHot = [
+        ["Sun 1", [["s1", 1]], S1, m1, "s1"], ["P1", [["s1", N], ["r1", N]], P1, m1, "r1"], ["Ring 1", [["r1", 1]], R1, m1, "r1"],
+        ["P2", [["r2", N], ["s2", N]], P2, m2, "r2"], ["Ring 2", [["r2", 1]], R2, m2, "r2"]];
+      if (p.sun2) gearsHot.push(["Sun 2", [["s2", 1]], S2, m2, "s2"]);
+      for (const [nm, parts, z, mod, vm] of gearsHot) {
+        let rise = 0;
+        for (const [m, div] of parts) rise += GL.rootTempRise(loss[m] / div, b, z, v[m], mod);
+        if (!(rise > 0)) continue;
+        rise += housingRise;
+        heat.push({gear: nm, rise, temp: amb + rise});
+        const allow = lim - amb;
+        checks.push({name: nm + " tooth root heat", kind: "heat", stress: rise, allow, sf: allow / rise, temp: amb + rise, limit: lim, ambient: amb});
+      }
     }
     /* ring walls: rim bending from the planet loads plus twist from the ring torque */
     const walls = [
@@ -92,36 +179,50 @@
     const rOut = Math.max(m1 * R1 / 2 + 1.25 * m1, m2 * R2 / 2 + 1.25 * m2) + t;
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
     return {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
-            housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(a)}, outerDiameter: 2 * rOut};
+            housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(a)}, outerDiameter: 2 * rOut,
+            eta, eff: {forward: fw.eff, back: bk.eff, locks: !(bk.eff > 0)}, v, Kv, loss, heat,
+            lossW: MESHED.reduce((acc, m) => acc + loss[m], 0), powerIn: Tp[d.inp] * win, housingRise, housingArea: areaM2};
   }
 
-  /* sizes what is unlocked. lock: {m1, b, t} booleans. All stresses scale with
-   * m1^2 * b (bending as 1/(m1^2 b), contact as 1/sqrt(m1^2 b)), so one step is exact. */
+  /* sizes what is unlocked. lock: {m1, b, t} booleans. Every gear check (bending,
+   * surface, heat) gets safer as the module or face width grows, so the smallest value
+   * that meets the target is found by bisection (on a log scale). */
   function size(p, lock, target) {
     let q = Object.assign({}, p);
     let r = analyse(q);
-    const gearChecks = r.checks.filter(c => c.kind !== "wall");
-    if (!(lock.m1 && lock.b) && gearChecks.length) {
-      let f = 0;
-      for (const c of gearChecks) f = Math.max(f, Math.pow(target / c.sf, c.exp));
-      const K = q.m1 * q.m1 * q.b * f;
-      if (!lock.m1) q.m1 = Math.sqrt(K / q.b); else q.b = K / (q.m1 * q.m1);
-      r = analyse(q);
-    }
-    if (!lock.t) {
-      let need = MIN_WALL_MM, ok = true;
-      for (const w of r.walls) {
-        const t = HS.sizeWall(w.q, w.allow, target, MIN_WALL_MM * 1e-3, 1);
-        if (t === null) ok = false; else need = Math.max(need, t * 1e3);
+    const gearSf = x => { let m = Infinity; for (const c of x.checks) if (c.kind !== "wall") m = Math.min(m, c.sf); return m; };
+    const key = !lock.m1 ? "m1" : !lock.b ? "b" : null;
+    /* gear size and wall depend on each other (the wall sets the housing skin that sheds
+     * heat), so size both a few times until they settle */
+    for (let pass = 0; pass < 4; pass++) {
+      const before = [q.m1, q.b, q.t].join();
+      if (key && isFinite(gearSf(r))) {
+        let lo = Math.log(key === "m1" ? 0.02 : 0.05), hi = Math.log(key === "m1" ? 500 : 5000);
+        const at = x => { q[key] = Math.exp(x); return gearSf(analyse(q)); };
+        if (at(hi) < target) { q[key] = Math.exp(hi); r = analyse(q); r.gearUnreachable = true; }
+        else {
+          for (let i = 0; i < 80; i++) { const mid = (lo + hi) / 2; if (at(mid) >= target) hi = mid; else lo = mid; }
+          q[key] = Math.exp(hi); r = analyse(q);
+        }
       }
-      q.t = ok ? need : 1000;
-      r = analyse(q);
-      r.wallUnreachable = !ok;
+      if (!lock.t) {
+        let need = MIN_WALL_MM, ok = true;
+        for (const w of r.walls) {
+          const t = HS.sizeWall(w.q, w.allow, target, MIN_WALL_MM * 1e-3, 1);
+          if (t === null) ok = false; else need = Math.max(need, t * 1e3);
+        }
+        q.t = ok ? need : 1000;
+        const gu = r.gearUnreachable;
+        r = analyse(q);
+        r.wallUnreachable = !ok;
+        if (gu) r.gearUnreachable = true;
+      }
+      if ([q.m1, q.b, q.t].join() === before || !key || lock.t) break;
     }
     return {params: q, result: r};
   }
 
-  const api = {kOf, ratioOf, torques, analyse, size, MEMBERS, REVERSED_BEND, MIN_WALL_MM, GAP_MM};
+  const api = {kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, MIN_WALL_MM, GAP_MM};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;
   if (typeof module !== "undefined") module.exports = api;

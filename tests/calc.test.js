@@ -109,3 +109,54 @@ test("output torque given instead of input gives the same design", () => {
   const b = SR.analyse(Object.assign({Tout: a.T.r2}, p));
   close(b.T.s1, 0.3, 1e-12);
 });
+
+/* ---- efficiency, tooth speed and heat ---- */
+const GL = require("../lib/gear_losses.js");
+const ONE = {s1: 1, r1: 1, s2: 1, r2: 1};
+
+test("gear losses: contact ratio, loss factor and Barth speed factor", () => {
+  close(GL.contactRatios(20, 20, false).ea, 1.557, 1e-3);   /* standard 20 deg, full depth */
+  close(GL.speedFactor(4), 2.311, 1e-3);                    /* Shigley 14-6a, cast profile, 4 m/s */
+  assert.equal(GL.speedFactor(0), 1);
+  assert.ok(GL.meshEfficiency(0.06, 20, 60, true) > GL.meshEfficiency(0.06, 20, 20, false));
+});
+
+test("flow with no friction matches the ideal torques for every drive", () => {
+  for (const [S1, P1, S2, P2] of DESIGNS) {
+    const k = SR.kOf(S1, P1, S2, P2);
+    for (const d of DRIVES) {
+      const f = SR.flow(k, d, ONE), T = SR.torques(k, d, 1);
+      for (const m of SR.MEMBERS) assert.ok(Math.abs(f.T[m] - T[m]) < 1e-9, m);
+      close(f.eff, 1, 1e-9);
+    }
+  }
+});
+
+test("flow matches the closed form for a plain planetary, sun in, ring fixed", () => {
+  const S1 = 20, P1 = 20, k = SR.kOf(S1, P1, 15, 25), eta = SR.meshEtas(S1, P1, 15, 25, 0.1);
+  const i0 = (2 * P1 + S1) / S1, e0 = eta.s1 * eta.r1;
+  close(SR.flow(k, {inp: "s1", fix: "r1", out: "c"}, eta).eff, (1 + e0 * i0) / (1 + i0), 1e-9);
+  close(SR.flow(k, {inp: "c", fix: "r1", out: "s1"}, eta).eff, (1 + i0) / (1 + i0 / e0), 1e-9);
+});
+
+test("Wolfrom case of Arnaudov and Karaivanov: about 70.8% at 90.9:1", () => {
+  /* z 18 sun, 22 planet, 60 fixed ring, 63 output ring; eta0 0.97 sun-ring-60 and 0.98 ring-ring */
+  const k = {s1: -22 / 18, r1: 22 / 60, s2: 0, r2: 22 / 63, c: 0}, er = Math.sqrt(0.98);
+  const d = {inp: "s1", fix: "r1", out: "r2"};
+  close(1 / SR.ratioOf(k, d), 91.0, 2e-3);
+  const f = SR.flow(k, d, {s1: 0.97 / er, r1: er, s2: 1, r2: er});
+  assert.ok(Math.abs(f.eff - 0.7076) < 0.02, "eff " + f.eff);
+});
+
+test("losses balance the power, and a high ratio locks when back-driven", () => {
+  const p = {S1: 8, P1: 13, S2: 15, P2: 24, N: 3, sun2: true, drive: {inp: "s1", fix: "r1", out: "r2"},
+    m1: 2.7, b: 8, t: 3, Tin: 0.01, rpm: 1000, mu: 0.3, ambient: 25, heatLimit: 76.2,
+    gearMat: M.resolve("PETG")};
+  const r = SR.analyse(p);
+  close(r.lossW, r.powerIn * (1 - r.eff.forward), 1e-6);
+  assert.ok(r.eff.locks && r.eff.back <= 0);
+  assert.ok(r.checks.some(c => c.kind === "heat"));
+  const r0 = SR.analyse(Object.assign({}, p, {mu: 0}));
+  close(r0.eff.forward, 1, 1e-9);
+  assert.ok(!r0.checks.some(c => c.kind === "heat"));
+});

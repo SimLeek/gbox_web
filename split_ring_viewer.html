@@ -136,6 +136,12 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label><span class="tip" title="Safety factor = limit / stress. 1.5 = 50% margin">Target SF</span><input id="tsf" type="text" value="1.5" inputmode="decimal"></label>
         <label><span class="tip" title="Worst planet's load vs an even share. 1 = even">Load sharing, x</span><input id="ks" type="text" value="1" inputmode="decimal"></label>
       </div>
+      <div class="row">
+        <label><span class="tip" title="Input shaft speed under load. Sets tooth speed, losses and heat. 0 = off">Motor speed</span><input id="rpm" type="text" value="1000 rpm" inputmode="decimal"></label>
+        <label><span class="tip" title="Tooth sliding friction. Dry plastic on plastic: 0.28 to 0.40 (VDI 2736). Oiled: about 0.04">Friction, &mu;</span><input id="mu" type="text" value="0.3" inputmode="decimal"></label>
+        <label><span class="tip" title="Air around the gears">Ambient, &deg;C</span><input id="amb" type="text" value="25" inputmode="decimal"></label>
+        <label><span class="tip" title="Heat the housing skin sheds, per m&sup2; per K. Still air: about 10. 0 = open gears">Housing cooling, W/m&sup2;K</span><input id="hc" type="text" value="10" inputmode="decimal"></label>
+      </div>
       <label>Material<select id="gmat"></select></label>
       <details><summary>Material overrides</summary>
         <p class="note">Empty = data sheet value.</p>
@@ -143,6 +149,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
           <label><span class="tip" title="Stiffness (Young's modulus)">E</span><input id="gE" type="text"></label>
           <label><span class="tip" title="Allowed bending stress, 0.66 x yield">Bend limit</span><input id="gB" type="text"></label>
           <label><span class="tip" title="Allowed contact stress, 0.5 x tensile (pitting)">Surface limit</span><input id="gC" type="text"></label>
+          <label><span class="tip" title="Hottest a tooth root may get: heat deflection temp, else glass transition">Heat limit, &deg;C</span><input id="gH" type="text"></label>
         </div>
       </details>
       <label class="chk"><input id="tip" type="checkbox" checked> <span class="tip" title="On: tooth load at the tip (worst case). Off: mid-tooth, about 40% less bending stress.">Tip load</span></label>
@@ -190,6 +197,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/materials.js"></script>
 <script src="lib/gear_strength.js"></script>
 <script src="lib/housing.js"></script>
+<script src="lib/gear_losses.js"></script>
 <script src="split_ring/split_ring_calc.js"></script>
 <script>
 {
@@ -257,7 +265,7 @@ const ringErr = (rr, R, pr, P, f) => wrap(ext(pr, P, f) - intl(rr, R, f) - 0.5);
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "gmat", "gE", "gB", "gC", "tip"];
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "rpm", "mu", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "tip"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2) {
   const sn = Math.sin(Math.PI / N), why = [];
@@ -464,7 +472,7 @@ let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
 const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain",
-              gE: "pressure", gB: "pressure", gC: "pressure"};
+              gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", rpm: "speed", mu: "plain", amb: "temp", hc: "plain"};
 const UNIT = {};
 function setLock(f, on) {
   LOCK[f] = on;
@@ -495,12 +503,13 @@ function fillMaterials() {
     $(id).value = names.includes(cur) ? cur : def;
   }
 }
-function material(sel, e, b, c) {
+function material(sel, e, b, c, h) {
   const base = MA.resolve($(sel).value);
   $(e).placeholder = UN.format(base.E, "pressure", "GPa", 4);
   $(b).placeholder = UN.format(base.bendAllow, "pressure", "MPa", 3);
   $(c).placeholder = UN.format(base.contactAllow, "pressure", "MPa", 3);
-  return MA.resolve($(sel).value, {E: val(e), bendAllow: val(b), contactAllow: val(c)});
+  $(h).placeholder = String(base.heat);
+  return MA.resolve($(sel).value, {E: val(e), bendAllow: val(b), contactAllow: val(c), heat: val(h)});
 }
 function sizeDesign() {
   STR = null;
@@ -510,7 +519,8 @@ function sizeDesign() {
   if ([S1, P1, S2, P2].some(v => !(v >= 3)) || !(N >= 2) || !driveOk(d)) return;
   const r = SR.ratioOf(SR.kOf(S1, P1, S2, P2), d);
   if (!isFinite(r) || r === 0) { msg.textContent = "This drive has no ratio."; return; }
-  const gearMat = material("gmat", "gE", "gB", "gC");
+  const gearMat = material("gmat", "gE", "gB", "gC", "gH");
+  const rpm = val("rpm"), mu = val("mu"), amb = val("amb"), hc = val("hc");
   const target = val("tsf"), ks = val("ks"), m1 = val("m1"), od = val("od"), b = val("h"), t = val("t");
   const Tin = val("tin", LOCK.tin), Tout = val("tout", LOCK.tout);
   const good = x => x > 0;
@@ -518,7 +528,8 @@ function sizeDesign() {
   if (!good(T)) { msg.textContent = "Enter the " + (LOCK.tin ? "input" : "output") + " torque, like 5 Nm."; return; }
   if (!good(target) || !good(ks)) { msg.textContent = "Target SF and load sharing must be above 0."; return; }
   const p = {S1, P1, S2, P2, N, sun2, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat,
-             m1: good(m1) ? m1 : 1, b: good(b) ? b : 8, t: good(t) ? t : 3};
+             m1: good(m1) ? m1 : 1, b: good(b) ? b : 8, t: good(t) ? t : 3,
+             rpm: good(rpm) ? rpm : 0, mu: good(mu) ? mu : 0, ambient: isFinite(amb) ? amb : 25, heatLimit: gearMat.heat, housingH: good(hc) ? hc : 0};
   if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
   const lock = {m1: LOCK.m1 || LOCK.od, b: LOCK.h, t: LOCK.t};
   let s;
@@ -541,7 +552,8 @@ function sizeDesign() {
   if (!LOCK.t) show("t", q.t);
   if (!LOCK.tin) show("tin", Math.abs(a.T[d.inp]));
   if (!LOCK.tout) show("tout", Math.abs(a.T[d.out]));
-  if (a.wallUnreachable) msg.textContent = "No wall reaches the target. Lower the torque or raise the module.";
+  if (a.gearUnreachable) msg.textContent = "No size reaches the target. Lower the speed, torque or friction.";
+  else if (a.wallUnreachable) msg.textContent = "No wall reaches the target. Lower the torque or raise the module.";
   else if (lock.m1 && lock.b && a.worst && a.worst.kind !== "wall" && a.worst.sf < target) msg.textContent = "Teeth below target, and module and face are both locked. Unlock one.";
 }
 function renderStrength() {
@@ -559,9 +571,17 @@ function renderStrength() {
   rows.push(['<span class="tip" title="Tooth force each planet puts on ring 1">Push on ring 1, per planet</span>', UN.fmt(a.ringLoad.Ft, 3) + " N around, " + UN.fmt(a.ringLoad.Fr, 3) + " N out"]);
   rows.push(['<span class="tip" title="Stages push each planet opposite ways; its bearings carry this">Planet tilt moment</span>', UN.fmt(a.tilt.couple, 3) + " Nm"]);
   rows.push(["Outer diameter", UN.format(a.outerDiameter, "length", UNIT.od, 4)]);
+  if (a.eff.forward < 1) {
+    const e = a.eff, bk = e.locks ? '<span class="mid">locks</span>' : pct(e.back);
+    rows.push(['<span class="tip" title="Output power / input power. Back-driven: output turned by the load. Locks = it cannot be back-driven">Efficiency</span>',
+               pct(e.forward) + " driven, " + bk + " back-driven"]);
+    if (a.powerIn > 0) rows.push(['<span class="tip" title="Tooth friction loss, turned into heat">Heat made</span>', UN.fmt(a.lossW, 3) + " W of " + UN.fmt(a.powerIn, 3) + " W in"]);
+  }
   for (const c of a.checks) {
     const used = c.stress / c.allow, k = cls(c.sf);
-    let sub = MPa(c.stress) + " of " + MPa(c.allow) + " limit (" + pct(used) + ")";
+    let sub = c.kind === "heat" ? UN.fmt(c.temp, 3) + " \u00b0C of " + UN.fmt(c.limit, 3) + " \u00b0C limit (" + pct(used) + " of the " + UN.fmt(c.allow, 3) + " K margin)"
+      : MPa(c.stress) + " of " + MPa(c.allow) + " limit (" + pct(used) + ")";
+    if (c.Kv > 1.005) sub += "<br>x" + UN.fmt(c.Kv, 3) + " for tooth speed " + UN.fmt(c.v, 3) + " m/s";
     if (c.reversed) sub += "<br>limit = 70% of " + MPa(c.fullAllow) + ": teeth flex both ways";
     if (c.kind === "wall") sub += "<br>bending " + MPa(c.rim) + ", twist " + MPa(c.tau) + ", combined by von Mises";
     rows.push([c.name + bar(used, k) + "<small>" + sub + "</small>", '<span class="' + k + '">SF ' + UN.fmt(c.sf, 3) + "</span>"]);
@@ -721,7 +741,7 @@ sizeDesign();
 D = design();
 renderChecks();
 renderStrength();
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "gmat", "gE", "gB", "gC", "tip"].forEach(i => $(i).addEventListener("change", refresh));
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "rpm", "mu", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "tip"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });
   document.querySelector('button.lock[data-f="' + f + '"]').onclick = () => { setLock(f, !LOCK[f]); refresh(); };

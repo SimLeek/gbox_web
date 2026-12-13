@@ -14,7 +14,7 @@ rotation offset between P1 and P2.
 | `model_example/` | Output of the model script for S1=8, P1=13, S2=15, P2=24, 3 planets. |
 | `ratio.py` | Exact ratio for any input, fixed and output member, from the gear speed equations. |
 | `check.py`, `best.py`, `sun2.py` | Scripts used to check the original SEAMuscle selector against these rules. |
-| `lib/` | Shared code for other gearbox pages: `units.js` (values typed with units, no eval), `materials.js` (printed PLA, PETG, ABS, Nylon, PC), `gear_strength.js` (Lewis bending, Hertz contact), `housing.js` (ring and housing wall stress). |
+| `lib/` | Shared code for other gearbox pages: `units.js` (values typed with units, no eval), `materials.js` (printed PLA, PETG, ABS, Nylon, PC), `gear_strength.js` (Lewis bending, Hertz contact), `housing.js` (ring and housing wall stress), `gear_losses.js` (mesh efficiency, speed factor, VDI 2736 tooth heat). |
 | `split_ring/split_ring_calc.js` | Split ring loads, strength checks and sizing, used by the viewer and the tests. |
 | `tests/` | `node --test tests/*.test.js`. Hand cases, Roark, Hertz, torque and planet balance for every drive, sizing, and the page run without a browser. |
 | `derivations/` | `ring.py` derives the ring wall formulas (sympy); `ring_fe.py` checks them with a frame model (numpy). |
@@ -35,16 +35,42 @@ so both stages share the planet center distance:
 
 ## Strength rules
 
-All loads are lossless and static, spur gears at 20 degrees.
+Spur gears at 20 degrees. Loads include mesh friction when the friction value is above 0 (see Efficiency and heat).
 
-- Torques: sum T = 0 and sum T*k = 0, so T_out = -T_in / ratio and T_fix = -T_in - T_out. T_fix is what the housing holds.
-- Mesh force per planet: Ft = |T| / (N * r_pitch) * load sharing factor.
+- Torques with no friction: sum T = 0 and sum T*k = 0, so T_out = -T_in / ratio and T_fix = -T_in - T_out. T_fix is what the housing holds.
+- Mesh force per planet: Ft = |T| / (N * r_pitch) * load sharing factor * Kv, the speed factor below.
 - Tooth bending (Lewis): stress = Ft / (b m Y). Y from the roymech 20 degree full depth table, load at the tip by default (safer for printed gears) or near the middle. Ring teeth use the rack value. Planet teeth loaded on both flanks get 70% of the limit.
 - Surface (Hertz, ISO 6336 form): stress = ZE ZH sqrt(Ft / (b d1) * (u +- 1) / u), + for outside meshes and - for ring meshes.
 - Limits, as in freecad.actuators: bending 0.66 * yield, surface 0.5 * tensile strength. Red under 1, yellow under 1.5.
 - Each ring wall is checked for ring bending from N planet loads (radial Ft tan 20 and tangential Ft) plus twist T / (2 pi R^2 t), as von Mises, against the bending limit. All gears use one material for now. The housing holds the fixed member's torque.
-- Sizing: tooth stresses scale with 1 / (m1^2 b), so an Auto module or face width is solved directly; an Auto wall is found by bisection.
-- Not covered yet: efficiency, impact and speed factors, bolts and bearings, minimum printable module, and layer (Z) strength, so print gears and housing flat.
+- Sizing: an Auto module or face width is found by bisection on every tooth and heat check, then an Auto wall by bisection; the two repeat until they settle, since the wall sets the housing skin that sheds heat.
+- Not covered yet: impact (application) factors, bolts and bearings, bearing and churning losses, undercut below 17 teeth, minimum printable module, and layer (Z) strength, so print gears and housing flat.
+
+## Efficiency and heat
+
+- Mesh efficiency: eta = 1 - mu * H_V, with Ohlendorf's loss factor
+  H_V = pi (u+1) / (z1 u) * (1 - e_a + e_1^2 + e_2^2), u = z2/z1 (negative for a ring).
+  Contact ratios assume standard full-depth teeth. Source: FVA Workbench power loss
+  page (P_VZP = H_V * mu * P, eq. 75).
+- Power flow: the planet is the junction. In the carrier frame, sum T = 0 and
+  sum f(T k q) = 0, where f(x) = eta*x when a member drives its mesh and x/eta when
+  it is driven. This counts power circulating through the planets, so a high ratio
+  can come out far below the mesh efficiencies. Back-drive swaps input and output;
+  0% or less means it locks. A free sun 2 carries no torque, so it changes nothing;
+  it only matters when it is the input, output or fixed member.
+- Checked against Arnaudov and Karaivanov, "Torque method investigation of Wolfrom
+  gear trains" (z 18/22/60/63, eta0 0.97 and 0.98): 69.8% here vs 70.8% published,
+  and against the closed form for a plain planetary (tests).
+- Tooth speed: v = r_pitch * |k q| in the carrier frame. Speed factor Kv =
+  (3.05 + v) / 3.05, v in m/s (Barth, cast profile, Shigley 14-6a), for printed teeth.
+- Heat: VDI 2736 root temperature, T = T_amb + P mu H_V (k / (b z (v m)^0.75) ED^0.64
+  + R/A), k = 2100 (the guideline's POM/PA value), ED = 1. The housing term R/A is taken
+  as 1 / (h A): all loss leaves through the housing skin (outer cylinder plus ends) at h
+  W/m^2K. Still air is about 10; 0 means open gears. Sun and ring take the loss of all N
+  meshes, a planet the loss of one.
+- Heat limit: heat deflection temperature at 0.455 MPa where the datasheet gives it,
+  else glass transition (PETG 76.2 C, Nylon 89.2 C, PC 104.5 C, PLA 60 C, ABS 97 C).
+- Friction: VDI 2736 dry values are 0.28 (POM/POM) to 0.40 (PA/PA); oiled about 0.04.
 
 ## Running
 

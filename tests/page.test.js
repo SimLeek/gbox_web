@@ -16,7 +16,7 @@ test("page sizes the default design to the target and lists the checks", () => {
   /* every check row shows its stress, its limit with units and a labeled SF */
   const rows = els.strength.innerHTML.split("<li>").filter(r => /class="bar"/.test(r));
   assert.equal(rows.length, S.result.checks.length);
-  for (const r of rows) assert.match(r, /MPa of [0-9.]+ MPa limit \([0-9.]+%\).*SF [0-9.]+/);
+  for (const r of rows) assert.match(r, /(MPa of [0-9.]+ MPa limit|\u00b0C of [0-9.]+ \u00b0C limit) \([0-9.]+%.*SF [0-9.]+/);
   assert.equal(els["lock-h"].textContent, "\u{1F512}");
   assert.equal(els["lock-m1"].textContent, "\u{1F513}");
   const D = ctx.splitRing.design();
