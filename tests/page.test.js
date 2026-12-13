@@ -62,7 +62,7 @@ test("500, 500:1 and 1/500 are the same target", () => {
 
 test("search covers every drive and loading a row sets the drive", () => {
   const {ctx, els} = load(PAGE);
-  els.tgt.value = "28.54"; els.sun2.checked = true; els.sn.value = "3"; els.cnt.value = "40"; els.neg.checked = true;
+  els.tgt.value = "28.54"; els.sun2.checked = true; els.sn.value = "3"; els.cnt.value = "40"; els.neg.checked = true; els.wt.value = "0";
   const best = ctx.splitRing.search();
   const drives = new Set(best.map(b => b.d.inp + b.d.fix + b.d.out));
   assert.ok(drives.size >= 2, "drives " + [...drives]);
@@ -95,6 +95,22 @@ test("search keeps direction and sign", () => {
   assert.ok(run("-500", false).every(b => b.r < 0), "a leading - gives backwards only");
   assert.equal(run("500", false).length, 20);
   assert.match(els.res.innerHTML, /<option value="0">[0-9.]+ : 1, [0-9.]+% off, \d+-\d+-\d+-\d+, (S1|R1)\/[A-Z0-9]+\/(S2|R2)(, \d+% eff|, no good shift)?<\/option>/);
+});
+
+test("rank slider: left is closest ratio, right is most eff%, between is the weighted score", () => {
+  const {ctx, els} = load(PAGE);
+  assert.equal(els.wt.value, "50");
+  els.tgt.value = "100"; els.sn.value = "3"; els.sun2.checked = false; els.cnt.value = "8"; els.lo.value = "8"; els.hi.value = "30"; els.mu.value = "0.1";
+  const run = w => { els.wt.value = String(w); return ctx.splitRing.search(); };
+  const r0 = run(0);
+  for (let i = 1; i < r0.length; i++) assert.ok(r0[i].err >= r0[i - 1].err, "closest first");
+  const r1 = run(100), eff = b => b.eff === null ? -1 : b.eff;
+  assert.ok(r1.every(b => b.err <= 0.02), "within 2%");
+  for (let i = 1; i < r1.length; i++) assert.ok(eff(r1[i]) <= eff(r1[i - 1]) + 1e-12, "most efficient first");
+  const r5 = run(50), sc = b => 0.5 * b.err + 0.5 * (1 - b.eff);
+  for (let i = 1; i < r5.length; i++) assert.ok(sc(r5[i]) >= sc(r5[i - 1]) - 1e-12, "weighted score");
+  assert.ok(eff(r5[0]) > eff(r0[0]), "weighting eff finds a more efficient top pick");
+  assert.match(els.msg.textContent, /ranked 50% ratio, 50% eff, within 2%/);
 });
 
 test("input speed takes 0.5, 500:1 and 1:500", () => {

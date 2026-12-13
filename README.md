@@ -121,9 +121,11 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
   design used). Only positive shifts, so the unshifted Lewis and Hertz checks stay on
   the safe side. A 2D check of the shifted STL outlines (planet inside the ring hole, no
   overlap with the sun) finds the same backlash as unshifted teeth.
-- Search: Most eff% lists the most efficient designs within 2% of the target (best
-  shift, friction from Size and strength). Without it, the first 30 rows still show
-  their efficiency.
+- Search: the Rank by slider weighs ratio error against efficiency, w from 0 to 100%.
+  Left (0%) lists the closest ratios, with eff% on the first 30 rows. Anything above 0
+  ranks every design within 2% of the target by (1 - w) x ratio error + w x efficiency
+  lost (best shift, friction from Size and strength), so at 50% a 1% ratio error costs
+  the same as 1% efficiency. Default 50%.
 
 ## Checked against the Bilateral Drive Gear
 

@@ -62,7 +62,8 @@ button.lock[aria-pressed=true]{background:color-mix(in srgb,#c62f35 22%,var(--bg
 .tip{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
 .err{padding:8px 10px;border-radius:4px;background:color-mix(in srgb,var(--bad) 16%,var(--bg));color:var(--ink);font-size:14px}
 .err[hidden]{display:none}
-label.wide{display:block}label.wide select{width:100%;font-variant-numeric:tabular-nums}
+label.wide{display:block}label.wt{grid-column:1/-1}.wtrow{display:flex;align-items:center;gap:6px}.wtrow input{flex:1}.wtrow output{min-width:3em;text-align:right;font-variant-numeric:tabular-nums}
+label.wide select{width:100%;font-variant-numeric:tabular-nums}
 .bar{display:block;position:relative;height:8px;border-radius:4px;background:var(--line);margin:4px 0 2px;overflow:hidden}
 .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
 .bar i.good{background:var(--ok)}.bar i.mid{background:#d9a400}.bar i.bad{background:var(--bad)}
@@ -113,7 +114,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label>Sun 1 =<input id="fs1" type="number" min="3" step="1" placeholder="any"></label>
         <label><span class="tip" title="How many closest designs to list">Show</span><input id="cnt" type="number" min="1" max="200" step="1" value="10"></label>
         <label class="chk"><input id="neg" type="checkbox"><span class="tip" title="Also list outputs that turn backwards">Negatives OK</span></label>
-        <label class="chk"><input id="beff" type="checkbox"><span class="tip" title="Among designs within 2% of the target, list the most efficient first (best shift, friction from Size and strength)">Most eff%</span></label>
+        <label class="wt"><span class="tip" title="Left: closest ratio. Right: best eff% within 2%. Between: ranks by (1 - w) x % off + w x % lost. Eff% uses best shift and the friction under Size and strength">Rank by</span><span class="wtrow">Ratio<input id="wt" type="range" min="0" max="100" step="5" value="50">Eff%<output id="wtv">50%</output></span></label>
         <button class="go" type="submit">Search</button>
       </form>
       <div id="msg" class="note"></div>
@@ -294,7 +295,7 @@ function pickShift(S1, P1, S2, P2, N, d, mu, sun2) {
 const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
-const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "beff",
+const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "wt",
   "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "rpm", "mu", "oil", "carrier", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "tip",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
@@ -737,9 +738,11 @@ function search(ev) {
   if (!(lo >= 3 && hi >= lo) || !(N >= 2)) { msg.textContent = "Check teeth range and planets."; return; }
   /* direction counts: 500:1 finds reductions, 1:500 finds speed-ups. Backwards outputs
    * only with Negatives OK, or only them when the target starts with - */
-  const want = Math.abs(t.v), neg = $("neg").checked, beff = $("beff").checked;
+  const want = Math.abs(t.v), neg = $("neg").checked;
+  /* weight of efficiency against ratio error: 0 closest ratio, 1 most efficient */
+  const w = Math.min(1, Math.max(0, (+$("wt").value || 0) / 100)), beff = w > 0;
   const SHOW = Math.min(200, Math.max(1, Math.round(+$("cnt").value) || 10));
-  /* efficiency ranking keeps every design within 2% of the target, then ranks them */
+  /* with any weight on efficiency, every design within 2% of the target is ranked */
   const KEEP = SHOW, WITHIN = 0.02, muS = +($("mu").value) > 0 ? +$("mu").value : 0.1;
   const sn = Math.sin(Math.PI / N), drives = allDrives(sun2);
   const st1 = [], st2 = [];
@@ -781,12 +784,14 @@ function search(ev) {
   /* driven efficiency with the best shift (a few ms each, so only for what is listed) */
   const effOf = b => { const bs = SR.bestShifts(b.S1, b.P1, b.S2, b.P2, b.d, muS, sun2, N); return bs ? bs.fw : null; };
   if (beff) {
-    /* rank by unshifted efficiency first (fast), then shift the leaders */
+    /* score = (1 - w) x ratio error + w x efficiency lost. Rank by unshifted efficiency
+     * first (fast), then work out the best shift for the leaders and rank again */
+    const score = (b, e) => e === null ? Infinity : (1 - w) * b.err + w * (1 - e);
     for (const b of best) b.e0 = SR.flow(SR.kOf(b.S1, b.P1, b.S2, b.P2), b.d, SR.meshEtas(b.S1, b.P1, b.S2, b.P2, muS)).eff;
-    best.sort((a, b) => b.e0 - a.e0);
+    best.sort((a, b) => score(a, a.e0) - score(b, b.e0));
     best = best.slice(0, 3 * SHOW);
     for (const b of best) b.eff = effOf(b);
-    best.sort((a, b) => (b.eff === null ? -1 : b.eff) - (a.eff === null ? -1 : a.eff) || a.err - b.err);
+    best.sort((a, b) => score(a, a.eff) - score(b, b.eff) || a.err - b.err);
     best = best.slice(0, SHOW);
   } else {
     best = best.slice(0, SHOW);
@@ -794,7 +799,7 @@ function search(ev) {
   }
   LAST = best; LASTN = N;
   const ms = (performance.now() - t0).toFixed(0);
-  msg.textContent = best.length ? count.toLocaleString() + " designs x drives checked in " + ms + " ms" + (beff ? ", most efficient within 2%." : ".") : "None fit with " + N + " planets. Widen the teeth range.";
+  msg.textContent = best.length ? count.toLocaleString() + " designs x drives checked in " + ms + " ms" + (beff ? ", ranked " + Math.round(100 * (1 - w)) + "% ratio, " + Math.round(100 * w) + "% eff, within 2%." : ".") : "None fit with " + N + " planets. Widen the teeth range.";
   body.innerHTML = '<option value="">' + (best.length ? "Pick 1 of " + best.length : "None") + "</option>" + best.map((b, i) => '<option value="' + i + '">' + fmtRatio(b.r) + ", " + UNITS_PCT(b.err) + " off, " + b.S1 + "-" + b.P1 + "-" + b.S2 + "-" + b.P2 + ", " + SHORT[b.d.inp] + "/" + SHORT[b.d.fix] + "/" + SHORT[b.d.out] + (b.eff === undefined ? "" : b.eff === null ? ", no good shift" : ", " + (100 * b.eff).toFixed(0) + "% eff") + "</option>").join("");
   body.value = "";
   return best;
@@ -812,6 +817,7 @@ function restore() {
     if (s.locks) for (const f in LOCK) if (s.locks[f] !== undefined) LOCK[f] = !!s.locks[f];
     for (const f in LOCK) setLock(f, LOCK[f]);
     if (s.units) Object.assign(UNIT, s.units);
+    $("wtv").textContent = $("wt").value + "%";
   } catch (e) { fillSelects(); fillMaterials(); }
 }
 function refresh() { sizeDesign(); D = design(); if (renderer) build(); renderChecks(); renderStrength(); save(); }
@@ -838,6 +844,8 @@ $("ang").addEventListener("input", () => { theta = +$("ang").value * Math.PI / 1
 $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; renderChecks(); };
 $("reset").onclick = () => { theta = 0; $("ang").value = 0; renderChecks(); };
 $("sform").addEventListener("submit", e => { search(e); save(); });
+$("wt").addEventListener("input", () => { $("wtv").textContent = $("wt").value + "%"; });
+$("wt").addEventListener("change", () => { $("wtv").textContent = $("wt").value + "%"; search(); save(); });
 $("res").addEventListener("change", () => { if ($("res").value !== "") loadResult(+$("res").value); });
 search();
 window.splitRing = {pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
