@@ -58,3 +58,11 @@ bun /path/to/bend/bend2/main.ts bend/SplitRing.bend --verdict
 The Bend file covers only whole-number arithmetic, the sun-in ring-1-fixed
 ratio and the assembly rule. The general ratio is proved in Lean only, and
 planet spacing is in neither proof yet.
+
+## Viewing in the browser
+
+GitHub Pages serves main at https://simleek.github.io/gbox_web/ and each open
+pull request at https://simleek.github.io/gbox_web/pr-preview/pr-N/ (the link is
+also posted as a comment on the PR). Both are built by the workflows in
+.github/workflows and published to the gh-pages branch. A preview is removed
+when its PR closes.
