@@ -118,7 +118,7 @@ test("page: carrier select, pin input, rows", () => {
   assert.equal(S.result.carrier.type, "pin");
   assert.match(els.strength.innerHTML, /Pin<\/span>.*[0-9.]+ mm \(auto\), bore [0-9.]+ mm/);
   assert.match(els.strength.innerHTML, /Free tilt/);
-  assert.match(els.strength.innerHTML, /Carrier pin bending \(steel\)/);
+  assert.match(els.strength.innerHTML, /Carrier pin bending \(Steel S235\)/);
   els.pin.value = "3"; els.pin.fire("change");
   S = ctx.splitRing.strength();
   assert.equal(S.result.carrier.d, 3); assert.ok(!S.result.carrier.auto);

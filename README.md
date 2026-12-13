@@ -10,11 +10,11 @@ rotation offset between P1 and P2.
 | File | What it is |
 | --- | --- |
 | `split_ring_viewer.html` | Interactive 3D viewer. Turns the gears at their exact speeds, checks assembly, planet spacing and tooth phase, and searches tooth counts and drives for a target ratio at a chosen planet count. Input is on stage 1 (sun 1 or ring 1), output on stage 2 (sun 2 or ring 2), and any other member can be fixed. Ratios show as input turns : output turns. |
-| `split_ring_model.py` | Builds STL files of a design (both stages, joined planets, rings, suns, optional mid-plate or end-plate carrier with pins, optional profile shift) and prints the same checks. |
+| `split_ring_model.py` | Builds STL files of a design (both stages, joined planets, rings, suns, optional mid-plate or end-plate carrier with pins, optional sun 2 holder pin and cap, optional profile shift) and prints the same checks. |
 | `model_example/` | Output of the model script for S1=8, P1=13, S2=15, P2=24, 3 planets. |
 | `ratio.py` | Exact ratio for any input, fixed and output member, from the gear speed equations. |
 | `check.py`, `best.py`, `sun2.py` | Scripts used to check the original SEAMuscle selector against these rules. |
-| `lib/` | Shared code for other gearbox pages: `units.js` (values typed with units, no eval), `materials.js` (printed PLA, PETG, ABS, Nylon, PC), `gear_strength.js` (Lewis bending, Hertz contact), `housing.js` (ring and housing wall stress), `gear_losses.js` (mesh efficiency, speed factor, VDI 2736 tooth heat), `profile_shift.js` (working angle, tip thickness, undercut). |
+| `lib/` | Shared code for other gearbox pages: `units.js` (values typed with units, no eval), `materials.js` (printed PLA, PETG, ABS, Nylon, PC; metal pins), `gear_strength.js` (Lewis bending, Hertz contact), `housing.js` (ring and housing wall stress), `gear_losses.js` (mesh efficiency, speed factor, VDI 2736 tooth heat), `profile_shift.js` (working angle, tip thickness, undercut). |
 | `split_ring/split_ring_calc.js` | Split ring loads, strength checks and sizing, used by the viewer and the tests. |
 | `tests/` | `node --test tests/*.test.js`. Hand cases, carrier bearing loads and pin sizes, Roark, Hertz, torque and planet balance for every drive, sizing, the Bilateral Drive Gear checks, and the page run without a browser. |
 | `derivations/` | `ring.py` derives the ring wall formulas (sympy); `ring_fe.py` checks them with a frame model (numpy). |
@@ -109,7 +109,7 @@ and mesh efficiency unchanged. They differ in how they hold each joined planet.
   radius), 2 mm of plate round it. The gap grows to 4 mm. To fit it, split the
   planet at the axle or print in place.
 - Ends + pins: a 3 mm plate under stage 1 and one over stage 2 (0.5 mm clear), a
-  steel pin through a bore in each joined planet, bore 0.2 mm over the pin. The gap
+  metal pin through a bore in each joined planet, bore 0.2 mm over the pin. The gap
   stays 1 mm; the plates add 2 x 3.5 mm to the housing length. Blank pin = the
   smallest common size (1.5 to 30 mm) that meets the target SF.
 
@@ -134,8 +134,8 @@ Checks on the page:
 - Planet axle / tube between the stages: bending (from the load distribution) and the
   torque the planet passes from stage 1 to stage 2, r_P2 x |F_r2 - F_s2|, by von Mises.
   Tube = axle with the bore removed.
-- Pin bending (pins): pin held at the plates' mid planes, 32 M / (pi d^3) against S235
-  yield, 235 MPa. Steel pin assumed.
+- Pin bending (pins): pin held at the plates' mid planes, 32 M / (pi d^3) against the
+  pin material's yield (Pin material, below).
 - Rim under the planet teeth (pins): AGMA 2001 rim thickness factor
   K_B = 1.6 ln(2.242 / m_B) for m_B < 1.2, else 1; m_B = (root radius - bore radius) /
   whole tooth depth. P1 and P2 bending stress are multiplied by K_B. Background: Bibel,
@@ -167,9 +167,76 @@ in, ring 1 fixed, ring 2 out (driven / back-driven):
 | 19-37-23-38 | 1000 | 79.4% / 77.9% | locks | 83.2% / 82.1% (2 mm pin) |
 | 19-37-23-38 | 10000 | 90.7% / 90.1% | locks | 86.4% / 85.5% |
 | 12-8-22-14 | 1000 | 23.6% / locks | locks | 48.9% / 23.5% (2 mm pin) |
-| 12-8-22-14 | 10000 | 0.2% / locks | locks | 43.3% / 15.2% |
+| 12-8-22-14 | 10000 | 0.2% / locks | locks | 38.1% / 7.4% (2.5 mm pin) |
 
 "None" leaves the planets unheld against twist (flagged), so it is not a build option.
+
+### Pin material
+
+Gear material and pin material are separate. Pin yield and thermal conductivity are the
+makeitfrom.com "Tensile Strength: Yield (Proof)" and "Thermal Conductivity" rows
+(Ctrl+F those names on each page):
+
+| Pin material | Yield | Conductivity | Page |
+|---|---|---|---|
+| Steel S235 | "200 to 220 MPa" (200 used) | "49 W/m-K" | https://makeitfrom.com/material-properties/EN-1.0038-S235JR-Non-Alloy-Steel |
+| Stainless 304 | "230 MPa" | "16 W/m-K" | https://www.makeitfrom.com/material-properties/Annealed-304-Stainless-Steel |
+| Brass C360 | "140 MPa" | "120 W/m-K" | https://www.makeitfrom.com/material-properties/Half-Hard-H02-C36000-Brass |
+| Copper C110 | "260 MPa" | "390 W/m-K" | https://makeitfrom.com/material-properties/Half-Hard-H02-C11000-Copper |
+| Aluminum 6061-T6 | "270 MPa" | "170 W/m-K" | https://www.makeitfrom.com/material-properties/6061-T6-Aluminum |
+
+Hardened dowel pins are much stronger: type their yield under Pin Material Overrides.
+Printed plastic conductivity (100% infill, about 22 deg C): PLA 0.182, PET-G 0.198, ABS
+0.172 W/mK, Table 5 of "Experimental Investigation of Thermal Conductivity of Selected
+3D-Printed Materials" (https://pmc.ncbi.nlm.nih.gov/articles/PMC12428860/). Nylon and PC
+were not in that study: 0.2 W/mK is assumed; override it under Gear Material Overrides.
+
+### Pin hot spot
+
+The pin's rubbing heat (the carrier bearing loss / N) starts at each planet bore. Two
+ways out, solved together as two nodes (bore, planet tooth root) above the housing air
+(ambient + housing rise):
+
+- Along the pin: uniform heating over the planet length H = 2b + gap, then a further
+  a - H/2 to each plate's mid plane: R = (H/8 + (a - H/2)/2) / (k_pin A). Then through
+  the printed plate from the pin out to the plate rim around it,
+  ln(r_rim / r_pin) / (2 pi k_plate t), and off both plate faces (each pin's share of
+  the plate area) at the housing cooling value (10 W/m^2K if 0). Two plates in parallel.
+- Through the planet: plastic from the bore out to the smaller planet root,
+  ln(r_root / r_bore) / (2 pi k_gear H), then off the teeth by VDI 2736, where the
+  planet's own mesh heat also goes.
+
+The check "Planet bore on pin heat" compares the bore temperature with the gear
+material's heat limit (heat deflection, else glass transition). TPU and other rubbers
+have no glass transition near room temperature: set their heat limit by hand. The row
+also shows how much of the pin heat leaves by the pin.
+
+What it shows (19-37-23-38, OD 120, PETG, oiled, 4 planets, 5 Nm out, Ends + pins):
+
+| rpm | Pin | Bore temp | By the pin | Aluminum plates |
+|---|---|---|---|---|
+| 1000 | steel 2 mm | 34.3 C | 37% | 31.6 C |
+| 1000 | copper 2 mm | 34.1 C | 39% | 31.1 C |
+| 10000 | steel 1.5 mm | 96.7 C | 34% | 77.8 C |
+| 10000 | copper 1.5 mm | 94.5 C | 36% | 71.5 C |
+
+PETG's limit is 76.2 C. The printed plate around the pin (about 300 K/W) and the plate
+faces' cooling (about 160 K/W) block the pin path, so pin metal barely matters; metal
+plates (calc option plateK) help more. Not modelled: metal bore linings (they spread
+the heat along the bore but the plastic wall behind them stays), rolling bearings,
+air moved by the turning plates.
+
+### Sun 2 holder
+
+Sun 2 meshes only with P2 and nothing else touches it, so it slides out. A pin fixed in
+sun 1 runs through a bore in sun 2 to a cap 0.5 mm over sun 2; sun 1's end face stops
+sun 2 the other way. The planets centre sun 2, so the pin carries almost no side load
+and no loss is counted. Sun 2 turns on the pin at (k_s2 - k_s1) q, shown on the page.
+Pin size: the carrier pin size (3 mm with no pins) or the largest common size below it
+that keeps both suns' bending at the target with the bore (AGMA K_B as above). Cap
+radius: pin + 3 mm, at most sun 2's root - 0.5 mm; flagged if it reaches the top carrier
+plate. Not modelled: the bevel or fillet that cuts the end face contact down to the
+pin.
 
 ## Profile shift
 
@@ -235,7 +302,7 @@ Model script (needs numpy; matplotlib only for `--png`):
 ```
 python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --png
 python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --angle 90
-python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --carrier pin --pin 2
+python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --carrier pin --pin 2 --sun2-pin 2
 ```
 
 Lean4 proofs (first build compiles the needed parts of Mathlib, about 4 minutes

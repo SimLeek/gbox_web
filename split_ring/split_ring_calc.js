@@ -27,11 +27,11 @@
   /* the carrier: a free plate in the gap with a bearing hole on each joined planet's
    * axle. 3 mm thick, 0.5 mm clear of each gear face, holes 0.25 mm over the axle,
    * 2 mm of plate around each hole. With it the gap is 4 mm. */
-  const CARRIER = {t: 3, clear: 0.5, holeClear: 0.25, rim: 2, boreClear: 0.2, pinYield: 235e6};
+  const CARRIER = {t: 3, clear: 0.5, holeClear: 0.25, rim: 2, boreClear: 0.2, pinYield: 200e6, pinK: 49, plasticK: 0.2, capRim: 3};
   /* carrier types: "none"; "mid" (the plate above, true also means it); "pin": two plates,
    * one under stage 1 and one over stage 2, joined by a pin through a bore in each joined
-   * planet. The planet turns on its pin along its whole length. Pin: steel (S235, 235 MPa
-   * yield), bore 0.2 mm over the pin. The stages keep the 1 mm gap; the plates add
+   * planet. The planet turns on its pin along its whole length. Pin: p.pinMat {name, yield,
+   * k}, default steel S235 (200 MPa yield, 49 W/mK), bore 0.2 mm over the pin. The stages keep the 1 mm gap; the plates add
    * 2 (t + clear) to the housing length. */
   const carrierType = p => { const c = p && p.carrier; return c === true || c === "mid" ? "mid" : c === "pin" ? "pin" : "none"; };
   const gapOf = p => (carrierType(p) === "mid" ? CARRIER.t + 2 * CARRIER.clear : GAP_MM);
@@ -313,7 +313,7 @@
      * length (2 b + gap), the pin held at the end plates' mid planes. */
     const cr0 = carrierPlate(S1, P1, S2, P2, m1, sh), car = {type: ctype, lossFw: 0, lossBk: 0};
     if (ctype !== "none") {
-      const target = p.target || 1.5, pinYield = CARRIER.pinYield, allowB = gear.bendAllow;
+      const target = p.target || 1.5, pinYield = (p.pinMat && p.pinMat.yield) || CARRIER.pinYield, allowB = gear.bendAllow;
       const stageV = (F, Rq) => [[Rq.q1, F.s1 + F.r1], [Rq.q2, F.s2 + F.r2]];
       const rq = F => ({q1: Math.tan(aw) * (Math.abs(F.s1) - Math.abs(F.r1)) + spin(m1, P1), q2: Math.tan(aw) * (Math.abs(F.s2) - Math.abs(F.r2)) + spin(m2, P2)});
       const vf = stageV(Fp, rq(Fp)), vb = stageV(Fpb0, rq(Fpb0));
@@ -355,7 +355,7 @@
         ch = fit.find(x => x.pinOk && x.rimOk) || fit.find(x => x.pinOk) || fit.reduce((u, x) => (!u || pinMin(x) > pinMin(u) ? x : u), null) || at(PIN_SIZES[0]);
         ch.auto = true;
       }
-      Object.assign(car, ch, {Lb: Lb / mm, axleR: cr0.axle, Tax, F: bl.F, M: bl.M, pinM: bl.pinM, axleM: bl.axleM, pinR: bl.R, integ: bl.integ, peak: bl.peak});
+      Object.assign(car, ch, {aPin: aPin / mm, Lb: Lb / mm, axleR: cr0.axle, Tax, F: bl.F, M: bl.M, pinM: bl.pinM, axleM: bl.axleM, pinR: bl.R, integ: bl.integ, peak: bl.peak});
       if (ctype === "pin") {
         /* largest bore keeping the rim and the planet wall at the target, smallest pin
          * that keeps the pin and its bore pressure there (0.1 mm steps) */
@@ -371,7 +371,7 @@
           const kb = c.name.indexOf("P1") >= 0 ? ch.kb1 : ch.kb2, mB = c.name.indexOf("P1") >= 0 ? ch.mB1 : ch.mB2;
           if (kb > 1) { c.stress *= kb; c.sf = c.allow / c.stress; c.kb = kb; c.mB = mB; }
         }
-        checks.push({name: "Carrier pin bending (steel)", kind: "pin", stress: ch.pinS, allow: pinYield, sf: ch.sf.pin, exp: 1});
+        checks.push({name: "Carrier pin bending (" + ((p.pinMat && p.pinMat.name) || "Steel S235") + ")", kind: "pin", stress: ch.pinS, allow: pinYield, sf: ch.sf.pin, exp: 1});
       }
       checks.push({name: ctype === "pin" ? "Planet on pin: bearing pressure" : "Planet axle in plate: bearing pressure", kind: "bearing", stress: ch.press, allow: allowB, sf: ch.sf.press, exp: 1});
       checks.push({name: ctype === "pin" ? "Planet tube between stages" : "Planet axle between stages", kind: "axle", stress: ch.axleVm, allow: allowB, sf: ch.sf.axle, exp: 1, rim: ch.sb, tau: ch.tau});
@@ -385,6 +385,44 @@
         const bb2 = bearingLoads(vb[0], vb[1], bb, g, Lb, zAx, 0);
         car.lossFw = N * mu * ch.rf * Math.abs(qw) * bl.integ;
         car.lossBk = N * mu * ch.rf * Math.abs(qw) * bb2.integ;
+      }
+    }
+    /* sun 2 holder: sun 2 floats between the planets (no carrier touches it), so it would
+     * slide out. A pin fixed in sun 1 runs through a bore in sun 2 to a cap above it; sun
+     * 1's end face stops it the other way. The planets centre sun 2, so the pin carries
+     * almost no side load (no loss counted). The two suns turn at different speeds, so
+     * sun 2 turns on the pin at (k_s2 - k_s1) q. Pin: the carrier pin size where both
+     * suns keep their bending at the target with the bore (AGMA K_B), else the largest
+     * size that does. The cap clears sun 2's teeth (radius up to its root - 0.5 mm). */
+    let sunHold = null;
+    const UN_mm = d => +d.toFixed(2) + " mm";
+    if (p.sun2) {
+      const target = p.target || 1.5;
+      const rootS1 = m1 * (S1 / 2 - 1.25 + sh.x.s1), rootS2 = m2 * (S2 / 2 - 1.25 + sh.x.s2);
+      const htS1 = m1 * (sh.ha.s1 + 1.25), htS2 = m2 * (sh.ha.s2 + 1.25);
+      const sunSf = nm => checks.filter(c => c.name.indexOf(nm) >= 0 && c.kind === "bend").reduce((x, c) => Math.min(x, c.sf), Infinity);
+      const sf1 = sunSf(": sun 1 bending"), sf2 = sunSf(": sun 2 bending");
+      const at = dd => {
+        const rb = (dd + CARRIER.boreClear) / 2, mB1 = (rootS1 - rb) / htS1, mB2 = (rootS2 - rb) / htS2;
+        const kb1 = rimFactor(mB1), kb2 = rimFactor(mB2);
+        return {d: dd, rb, mB1, mB2, kb1, kb2, ok: (kb1 === 1 || sf1 / kb1 >= target) && (kb2 === 1 || sf2 / kb2 >= target)};
+      };
+      const cap = ctype === "pin" && car.d > 0 ? car.d : 3;
+      const fit = PIN_SIZES.filter(dd => dd <= cap && (dd + CARRIER.boreClear) / 2 + 0.5 < Math.min(rootS1, rootS2)).map(at);
+      const okd = fit.filter(x => x.ok);
+      const ch = okd.length ? okd[okd.length - 1] : fit.length ? fit[0] : at(PIN_SIZES[0]);
+      const capR = Math.max(ch.rb + 0.5, Math.min(rootS2 - 0.5, ch.d / 2 + CARRIER.capRim));
+      sunHold = Object.assign({}, ch, {capR, capT: CARRIER.t, relRpm: (k.s2 - k.s1) * qw * 30 / Math.PI});
+      if (!fit.length || capR > rootS2 - 0.5) flags.push("Sun 2 is too small for a " + UN_mm(ch.d) + " pin and cap: hold it another way.");
+      else if (!ch.ok) flags.push("A " + UN_mm(ch.d) + " pin bore drops the suns' teeth under the target: hold sun 2 another way, or widen the suns.");
+      if (ctype === "pin") {
+        const cp = carrierPlate(S1, P1, S2, P2, m1, sh, car.d);
+        sunHold.plateRin = cp.rIn;
+        if (cp.rIn > 0 && capR > cp.rIn - 0.5) flags.push("Sun 2's cap reaches the top carrier plate: open the plate or shrink the cap.");
+      }
+      for (const c of checks) if (c.kind === "bend" && (c.name.indexOf(": sun 1 bending") >= 0 || c.name.indexOf(": sun 2 bending") >= 0)) {
+        const one = c.name.indexOf("sun 1") >= 0, kb = one ? ch.kb1 : ch.kb2;
+        if (kb > 1) { c.stress *= kb; c.sf = c.allow / c.stress; c.kb = kb; c.mB = one ? ch.mB1 : ch.mB2; }
       }
     }
     /* mesh heat: VDI 2736 root temperature of each gear. The guideline's housing term
@@ -419,16 +457,42 @@
         ["Planet (P1 + P2)", [["s1", N], ["r1", N], ["s2", N], ["r2", N]], [[P1, m1, "r1"], [P2, m2, "r2"]]],
         ["Ring 2", [["r2", 1]], [[R2, m2, "r2"]]]];
       if (p.sun2) gearsHot.push(["Sun 2", [["s2", 1]], [[S2, m2, "s2"]]]);
+      let planetMesh = 0, planetCool = 0;
       for (const [nm, parts, cools] of gearsHot) {
         let P = 0; for (const [m, div] of parts) if (v[m] > 0) P += loss[m] / div;
-        if (nm.indexOf("Planet") === 0) P += car.lossFw / N;
         let cool = 0; for (const [z, mod, vm] of cools) if (v[vm] > 0) cool += 1 / GL.rootTempRise(1, b, z, v[vm], mod);
+        if (nm.indexOf("Planet") === 0) { planetMesh = P; planetCool = cool; P += car.lossFw / N; }
         const rise = cool > 0 ? P / cool : 0;
         if (!(rise > 0)) continue;
         const tot = rise + housingRise;
         heat.push({gear: nm, rise: tot, temp: amb + tot});
         const allow = lim - amb;
         checks.push({name: nm + " tooth root heat", kind: "heat", stress: tot, allow, sf: allow / tot, temp: amb + tot, limit: lim, ambient: amb});
+      }
+      /* pin hot spot: the pin's rubbing heat starts at the planet bore. Two ways out:
+       * (a) along the metal pin (uniform heating over the planet length H, then a further
+       *     a - H/2 to each plate's mid plane), through the printed plate around the hole
+       *     (radial conduction out to the plate rim) and off the plate faces into the
+       *     housing air at h (the housing value, 10 W/m^2K if 0);
+       * (b) through the planet's plastic from the bore out to its tooth root, then off the
+       *     teeth as VDI 2736 has it, where the planet's own mesh heat also goes.
+       * Two nodes (bore, tooth root) above the housing air temperature, solved together. */
+      if (ctype === "pin" && car.lossFw > 0 && planetCool > 0) {
+        const Pb = car.lossFw / N, kp = (p.pinMat && p.pinMat.k) || CARRIER.pinK, kg = gear.k || CARRIER.plasticK;
+        const kPlate = p.plateK || kg, hIn = h > 0 ? h : 10;
+        const rp = car.d / 2 * mm, A = Math.PI * rp * rp, H = (2 * b + gap) * mm, e = car.aPin * mm - H / 2;
+        const Rpin = (H / 8 + e / 2) / (kp * A);
+        const cp = carrierPlate(S1, P1, S2, P2, m1, sh, car.d);
+        const Rcond = Math.log((cp.hole + CARRIER.rim) / cp.hole) / (2 * Math.PI * kPlate * cp.t * mm);
+        const Aconv = 2 * Math.PI * (cp.rOut * cp.rOut - cp.rIn * cp.rIn) * mm * mm / N, Rconv = 1 / (hIn * Aconv);
+        const Ra = Rpin + (Rcond + Rconv) / 2;
+        const rRoot = Math.min(m1 * (P1 / 2 - 1.25 + sh.x.p1), m2 * (P2 / 2 - 1.25 + sh.x.p2));
+        const Rg = Math.log(rRoot / car.rb) / (2 * Math.PI * kg * H), Rc = 1 / planetCool;
+        const a11 = 1 / Ra + 1 / Rg, a12 = -1 / Rg, a22 = 1 / Rg + 1 / Rc, det = a11 * a22 - a12 * a12;
+        const x = (Pb * a22 - a12 * planetMesh) / det, y = (a11 * planetMesh - a12 * Pb) / det;
+        const tot = housingRise + x, allow = lim - amb;
+        car.hot = {temp: amb + tot, rise: x, root: amb + housingRise + y, pinShare: (x / Ra) / Pb, Pb, Ra, Rg, Rc, Rpin, Rcond, Rconv, kp, kg, kPlate};
+        checks.push({name: "Planet bore on pin heat", kind: "heat", stress: tot, allow, sf: allow / tot, temp: amb + tot, limit: lim, ambient: amb, pinShare: car.hot.pinShare});
       }
     }
     /* ring walls: rim bending from the planet loads plus twist from the ring torque */
@@ -458,7 +522,7 @@
     return {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
             housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(aw)}, outerDiameter: 2 * rOut, shift: sh,
             eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), meshForward: fw.eff, meshBack: bk.eff},
-            support: {carrier: carrierHolds, R: Rp, holder, Fsup, lossW: lossSupFw, spinRpm: wc * 30 / Math.PI}, carrier: car, v, Kv, loss, heat,
+            support: {carrier: carrierHolds, R: Rp, holder, Fsup, lossW: lossSupFw, spinRpm: wc * 30 / Math.PI}, carrier: car, sunHold, v, Kv, loss, heat,
             lossW: MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw, powerIn: Tp[d.inp] * win, housingRise, housingArea: areaM2};
   }
 

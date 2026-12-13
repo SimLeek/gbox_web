@@ -339,6 +339,9 @@ def main():
                          "a pin through a bore in each joined planet")
     ap.add_argument("--pin", type=float, default=2.0,
                     help="pin diameter for --carrier pin, mm (bore is 0.2 mm over it)")
+    ap.add_argument("--sun2-pin", type=float, default=0.0,
+                    help="sun 2 holder pin, mm (0 = none): fixed in sun 1, through a bore in "
+                         "sun 2, to a cap 0.5 mm over sun 2 (the web page's Sun 2 pin row)")
     ap.add_argument("--wall", type=float, default=3.0, help="ring wall past the root, mm")
     ap.add_argument("--alpha", type=float, default=20.0, help="pressure angle, deg")
     ap.add_argument("--backlash", type=float, default=0.1,
@@ -445,8 +448,15 @@ def main():
     z0, z1 = 0.0, a.h1
     z2, z3 = a.h1 + a.gap, a.h1 + a.gap + a.h2
     parts = {}
-    parts["sun1"] = extrude_star(gear_outline(S1, m1, alpha, bl1, False, X["s1"], HA["s1"]),
-                                 sun1_rot, 0, 0, z0, z1)
+    sb = a.sun2_pin / 2.0 + 0.1 if (sun2 and a.sun2_pin > 0) else 0.0
+    root_s1 = m1 * (S1 / 2.0 - 1.25 + X["s1"])
+    root_s2 = m2 * (S2 / 2.0 - 1.25 + X["s2"]) if sun2 else 0.0
+    if sb > 0 and sb + 0.5 >= min(root_s1, root_s2):
+        raise SystemExit("sun 2 pin %.2f mm does not fit: sun roots are %.2f and %.2f mm across"
+                         % (a.sun2_pin, 2 * root_s1, 2 * root_s2))
+    g_s1 = gear_outline(S1, m1, alpha, bl1, False, X["s1"], HA["s1"])
+    parts["sun1"] = (extrude_bored(g_s1, sun1_rot, 0, 0, z0, z1, sb) if sb > 0
+                     else extrude_star(g_s1, sun1_rot, 0, 0, z0, z1))
     r1_root = m1 * R1 / 2.0 + (1.25 + X["r1"]) * m1
     r2_root = m2 * R2 / 2.0 + (1.25 + X["r2"]) * m2
     parts["ring1"] = extrude_ring(gear_outline(R1, m1, alpha, bl1, True, X["r1"]), ring1_rot,
@@ -454,8 +464,17 @@ def main():
     parts["ring2"] = extrude_ring(gear_outline(R2, m2, alpha, bl2, True, X["r2"]), ring2_rot,
                                   r2_root + a.wall, z2, z3)
     if sun2:
-        parts["sun2"] = extrude_star(gear_outline(S2, m2, alpha, bl2, False, X["s2"], HA["s2"]),
-                                     sun2_rot, 0, 0, z2, z3)
+        g_s2 = gear_outline(S2, m2, alpha, bl2, False, X["s2"], HA["s2"])
+        parts["sun2"] = (extrude_bored(g_s2, sun2_rot, 0, 0, z2, z3, sb) if sb > 0
+                         else extrude_star(g_s2, sun2_rot, 0, 0, z2, z3))
+    if sb > 0:
+        # sun 2 holder, as split_ring_calc.js sunHold: the pin is pressed into sun 1 (half
+        # its face) and the cap, sun 1's end face stops sun 2 from below, the cap from above
+        cl, t = 0.5, 3.0
+        cap_r = max(sb + 0.5, min(root_s2 - 0.5, a.sun2_pin / 2.0 + 3.0))
+        parts["sun2_pin"] = cylinder(a.sun2_pin / 2.0, 0, 0, z1 / 2.0, z3 + cl + t)
+        parts["sun2_cap"] = tube(cap_r, a.sun2_pin / 2.0, 0, 0, z3 + cl, z3 + cl + t)
+        print("sun 2 holder: %.2f mm pin, bore %.2f mm, cap %.2f mm across" % (a.sun2_pin, 2 * sb, 2 * cap_r))
     axle_r = 0.8 * min(m1 * P1 / 2.0 - (1.25 - X["p1"]) * m1, m2 * P2 / 2.0 - (1.25 - X["p2"]) * m2)
     bore = a.pin / 2.0 + 0.1 if a.carrier == "pin" else 0.0
     if bore >= axle_r:

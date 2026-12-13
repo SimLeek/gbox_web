@@ -110,7 +110,7 @@ test("rank slider: left is closest ratio, right is most eff%, between is the wei
   const r5 = run(50), sc = b => 0.5 * b.err + 0.5 * (1 - b.eff);
   for (let i = 1; i < r5.length; i++) assert.ok(sc(r5[i]) >= sc(r5[i - 1]) - 1e-12, "weighted score");
   assert.ok(eff(r5[0]) > eff(r0[0]), "weighting eff finds a more efficient top pick");
-  assert.match(els.msg.textContent, /ranked 50% ratio, 50% eff, within 2%/);
+  assert.match(els.msg.textContent, /^[0-9,]+ gearboxes checked in [0-9]+ ms\.$/);
 });
 
 test("input speed takes 0.5, 500:1 and 1:500", () => {
