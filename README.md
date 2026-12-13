@@ -188,8 +188,7 @@ fourth metal. Metal values are the makeitfrom.com "Tensile Strength: Yield (Proo
 | Aluminum 6061-T6 | "270 MPa" | "170 W/m-K" | "69 GPa" | "0.33" | https://www.makeitfrom.com/material-properties/6061-T6-Aluminum |
 
 Every metal part (pin, carrier plates, lining) defaults to brass: corrosion resistant,
-and galvanically close to the other metals it touches, where copper or aluminum against
-steel would corrode. The calc also falls back to brass for a pin with no material given.
+and with every metal part brass there is no galvanic pair between them. The calc also falls back to brass for a pin with no material given.
 Hardened dowel pins are much stronger: type their yield under Pin Material Overrides.
 Printed plastic conductivity (100% infill, about 22 deg C): PLA 0.182, PET-G 0.198, ABS
 0.172 W/mK, Table 5 of "Experimental Investigation of Thermal Conductivity of Selected
