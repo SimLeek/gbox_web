@@ -21,6 +21,7 @@
   const GS = typeof module !== "undefined" ? require("../lib/gear_strength.js") : U.gearStrength;
   const HS = typeof module !== "undefined" ? require("../lib/housing.js") : U.housing;
   const GL = typeof module !== "undefined" ? require("../lib/gear_losses.js") : U.gearLosses;
+  const PS = typeof module !== "undefined" ? require("../lib/profile_shift.js") : U.profileShift;
   const MEMBERS = ["s1", "r1", "s2", "r2", "c"];
   const GAP_MM = 1;            /* axial gap between the stages, as drawn */
   /* the carrier: a free plate in the gap with a bearing hole on each joined planet's
@@ -29,9 +30,10 @@
   const CARRIER = {t: 3, clear: 0.5, holeClear: 0.25, rim: 2};
   const gapOf = p => (p && p.carrier ? CARRIER.t + 2 * CARRIER.clear : GAP_MM);
   /* carrier plate size (mm) for a design: axle radius as drawn, hole, inner and outer radius */
-  function carrierPlate(S1, P1, S2, P2, m1) {
-    const m2 = m1 * (S1 + P1) / (S2 + P2), cd = m1 * (S1 + P1) / 2;
-    const axle = 0.8 * Math.min(m1 * P1 / 2 - 1.25 * m1, m2 * P2 / 2 - 1.25 * m2);
+  function carrierPlate(S1, P1, S2, P2, m1, sh) {
+    sh = sh || shiftSet(S1, P1, S2, P2);
+    const m2 = m1 * (S1 + P1) / (S2 + P2), cd = m1 * (S1 + P1) / 2 * sh.cdRatio;
+    const axle = 0.8 * Math.min(m1 * (P1 / 2 - 1.25 + sh.x.p1), m2 * (P2 / 2 - 1.25 + sh.x.p2));
     const hole = axle + CARRIER.holeClear, w = hole + CARRIER.rim;
     return {cd, axle, hole, rIn: Math.max(0, cd - w), rOut: cd + w, t: CARRIER.t, z: CARRIER.clear};
   }
@@ -51,11 +53,82 @@
   }
 
   const MESHED = ["s1", "r1", "s2", "r2"];
+  /* Profile shift. Free shifts: sun 1, P1, P2 (module units). Every mesh must run at the
+   * same working center distance, and the reference center distances already match
+   * (R = 2P + S, m2 set by the stages), so every mesh needs the same working pressure
+   * angle, which fixes the rest:
+   *   ring 1: x_r1 = x_s1 + 2 x_p1;  sun 2: x_s2 = w (S2 + P2) - x_p2;  ring 2: x_r2 = x_s2 + 2 x_p2
+   * with w = (x_s1 + x_p1) / (S1 + P1). Sun 2 is virtual when there is none (it only sets
+   * ring 2). Positive shifts push the center distance out less than the shift sum, so the
+   * sun/planet tips are shortened by k = (x_s + x_p) - y (y = center distance growth) to
+   * keep the 0.25 m root clearance. */
+  const MIN_CONTACT = 1.1;     /* contact ratio floor: printed teeth with backlash need margin */
+  const MAX_SHIFT = 2;         /* shift limit, modules, as in the Bilateral Drive Gear design */
+  const MIN_TIP = 0.25;        /* tip thickness floor, in modules (pointed teeth) */
+  function shiftSet(S1, P1, S2, P2, xin, sun2, N) {
+    xin = xin || {};
+    const xs1 = +xin.s1 || 0, xp1 = +xin.p1 || 0, xp2 = +xin.p2 || 0;
+    const R1 = 2 * P1 + S1, R2 = 2 * P2 + S2, w = (xs1 + xp1) / (S1 + P1);
+    const aw = PS.workingAngle(w), cdRatio = Math.cos(PS.ALPHA) / Math.cos(aw);
+    const x = {s1: xs1, p1: xp1, r1: xs1 + 2 * xp1, p2: xp2, s2: w * (S2 + P2) - xp2};
+    x.r2 = x.s2 + 2 * xp2;
+    const k1 = Math.max(0, (xs1 + xp1) - (S1 + P1) / 2 * (cdRatio - 1));
+    const k2 = sun2 ? Math.max(0, (x.s2 + xp2) - (S2 + P2) / 2 * (cdRatio - 1)) : 0;
+    const ha = {s1: 1 - k1, p1: 1 - k1, s2: 1 - k2, p2: 1 - k2, r1: 1, r2: 1};
+    const g = {
+      s1: {x1: x.s1, x2: x.p1, aw, ha1: ha.s1, ha2: ha.p1}, r1: {x1: x.p1, x2: x.r1, aw, ha1: ha.p1, ha2: 1},
+      s2: {x1: x.s2, x2: x.p2, aw, ha1: ha.s2, ha2: ha.p2}, r2: {x1: x.p2, x2: x.r2, aw, ha1: ha.p2, ha2: 1}};
+    const eps = {s1: GL.contactRatios(S1, P1, false, g.s1).ea, r1: GL.contactRatios(P1, R1, true, g.r1).ea,
+                 s2: GL.contactRatios(S2, P2, false, g.s2).ea, r2: GL.contactRatios(P2, R2, true, g.r2).ea};
+    const problems = [];
+    const gears = [["Sun 1", S1, "s1", false], ["P1", P1, "p1", false], ["Ring 1", R1, "r1", true],
+                   ["P2", P2, "p2", false], ["Ring 2", R2, "r2", true]];
+    if (sun2) gears.push(["Sun 2", S2, "s2", false]);
+    for (const [nm, z, key, internal] of gears) {
+      if (!internal && x[key] < PS.undercutX(z) - 1e-9)
+        problems.push({kind: "undercut", text: nm + " (" + z + " teeth) is undercut at shift " + x[key].toFixed(2) + ": it needs " + PS.undercutX(z).toFixed(2) + " or more"});
+      const sa = PS.tipThickness(z, x[key], ha[key], internal);
+      if (sa < MIN_TIP) problems.push({kind: "tip", text: nm + " teeth come to a point (tip " + sa.toFixed(2) + " modules thick, need " + MIN_TIP + ")"});
+    }
+    /* same range the Bilateral Drive Gear design allowed (Matsuki 2019: -2 <= x <= 2);
+     * past it the ring cutter and tip interference this model leaves out get likely */
+    for (const [nm, , key] of gears)
+      if (Math.abs(x[key]) > MAX_SHIFT + 1e-9) problems.push({kind: "range", text: nm + " shift " + x[key].toFixed(2) + " is past " + MAX_SHIFT + " modules"});
+    const meshes = [["Sun 1 / P1", "s1"], ["P1 / ring 1", "r1"], ["P2 / ring 2", "r2"]];
+    if (sun2) meshes.push(["Sun 2 / P2", "s2"]);
+    for (const [nm, key] of meshes)
+      if (eps[key] < MIN_CONTACT) problems.push({kind: "contact", text: nm + " contact ratio " + eps[key].toFixed(2) + ", under " + MIN_CONTACT + ": teeth may lose contact"});
+    /* neighbouring planets: a quarter module between tips (shifted tips are bigger, but
+     * the center distance grows too) */
+    if (N >= 2) {
+      const sn = Math.sin(Math.PI / N);
+      if ((S1 + P1) * cdRatio * sn <= P1 + 2 * (ha.p1 + x.p1) + 0.25) problems.push({kind: "fit", text: "Stage 1 planet tips under a quarter module apart"});
+      if ((S2 + P2) * cdRatio * sn <= P2 + 2 * (ha.p2 + x.p2) + 0.25) problems.push({kind: "fit", text: "Stage 2 planet tips under a quarter module apart"});
+    }
+    return {x, aw, awDeg: aw * 180 / Math.PI, cdRatio, ha, g, eps, problems};
+  }
   /* mesh efficiency of each member's mesh with its planet */
-  function meshEtas(S1, P1, S2, P2, mu) {
+  function meshEtas(S1, P1, S2, P2, mu, sh) {
     if (!(mu > 0)) return {s1: 1, r1: 1, s2: 1, r2: 1};
-    return {s1: GL.meshEfficiency(mu, S1, P1, false), r1: GL.meshEfficiency(mu, P1, 2 * P1 + S1, true),
-            s2: GL.meshEfficiency(mu, S2, P2, false), r2: GL.meshEfficiency(mu, P2, 2 * P2 + S2, true)};
+    const g = (sh || shiftSet(S1, P1, S2, P2)).g;
+    return {s1: GL.meshEfficiency(mu, S1, P1, false, g.s1), r1: GL.meshEfficiency(mu, P1, 2 * P1 + S1, true, g.r1),
+            s2: GL.meshEfficiency(mu, S2, P2, false, g.s2), r2: GL.meshEfficiency(mu, P2, 2 * P2 + S2, true, g.r2)};
+  }
+  /* shifts that give the best driven efficiency (then back-driven) with no undercut,
+   * pointed tips or low contact ratio. Shifts 0..1 in steps of 0.1: positive shifts only,
+   * so the unshifted Lewis and contact stress formulas stay on the safe side. With no
+   * friction given, ranks at mu = 0.1. Returns null when no shift in range is valid. */
+  function bestShifts(S1, P1, S2, P2, d, mu, sun2, N) {
+    const k = kOf(S1, P1, S2, P2), m = mu > 0 ? mu : 0.1, back = {inp: d.out, out: d.inp, fix: d.fix};
+    let best = null;
+    for (let a = 0; a <= 10; a++) for (let b = 0; b <= 10; b++) for (let c = 0; c <= 10; c++) {
+      const x = {s1: a / 10, p1: b / 10, p2: c / 10}, sh = shiftSet(S1, P1, S2, P2, x, sun2, N);
+      if (sh.problems.length || (sun2 && sh.x.s2 < -1e-9)) continue;
+      const eta = meshEtas(S1, P1, S2, P2, m, sh);
+      const f = flow(k, d, eta).eff, bk = flow(k, back, eta).eff;
+      if (!best || f > best.fw + 1e-12 || (Math.abs(f - best.fw) <= 1e-12 && bk > best.bk)) best = {x, fw: f, bk};
+    }
+    return best;
   }
   /* torques per unit input torque with mesh losses, and the efficiency, for drive d.
    * Tries each direction of power at the output and fixed meshes and keeps the
@@ -96,7 +169,8 @@
     const m1 = p.m1, m2 = m1 * (S1 + P1) / (S2 + P2), b = p.b, t = p.t;
     const Ks = p.loadShare || 1, nearTip = p.nearTip !== false, a = GS.ALPHA;
     const k = kOf(S1, P1, S2, P2), d = p.drive, ratio = ratioOf(k, d);
-    const mu = p.mu || 0, eta = meshEtas(S1, P1, S2, P2, mu);
+    const sh = shiftSet(S1, P1, S2, P2, p.shift, p.sun2), aw = sh.aw;
+    const mu = p.mu || 0, eta = meshEtas(S1, P1, S2, P2, mu, sh);
     const fw = flow(k, d, eta), bk = flow(k, {inp: d.out, out: d.inp, fix: d.fix}, eta);
     const sc = p.Tout !== undefined && p.Tout !== null ? (fw.T[d.out] !== 0 ? p.Tout / fw.T[d.out] : 0) : p.Tin;
     const T = {}; for (const m of MEMBERS) T[m] = fw.T[m] * sc;
@@ -104,8 +178,10 @@
     const Tp = {}; for (const m of MEMBERS) Tp[m] = fw.T[m] * Math.abs(sc);
     /* speeds: input rpm -> pitch line speed of each mesh in the carrier frame (m/s) */
     const win = (p.rpm || 0) * Math.PI / 30, qw = win / (k[d.inp] - k[d.fix]);
-    const mm = 1e-3, rp = {s1: m1 * S1 / 2 * mm, r1: m1 * R1 / 2 * mm, s2: m2 * S2 / 2 * mm, r2: m2 * R2 / 2 * mm};
-    const cd = m1 * (S1 + P1) / 2 * mm;
+    /* working pitch radii (profile shift moves the pitch point out by a_w / a) */
+    const mm = 1e-3, cr = sh.cdRatio;
+    const rp = {s1: m1 * S1 / 2 * cr * mm, r1: m1 * R1 / 2 * cr * mm, s2: m2 * S2 / 2 * cr * mm, r2: m2 * R2 / 2 * cr * mm};
+    const cd = m1 * (S1 + P1) / 2 * cr * mm;
     /* signed tangential force each member puts on one planet (planet frame y) */
     const Fp = {}; for (const m of ["s1", "r1", "s2", "r2"]) Fp[m] = T[m] / (N * rp[m]);
     const Fc = T.c / (N * cd);
@@ -127,8 +203,8 @@
      * equations (force, moment), two unknown plane reactions: solved below. */
     const gap = gapOf(p), Lp = (b + gap) * mm, z1 = -Lp / 2, z2 = Lp / 2;
     const radial = F => {
-      const q1 = Math.tan(a) * (Math.abs(F.s1) - Math.abs(F.r1)) + spin(m1, P1);
-      const q2 = Math.tan(a) * (Math.abs(F.s2) - Math.abs(F.r2)) + spin(m2, P2);
+      const q1 = Math.tan(aw) * (Math.abs(F.s1) - Math.abs(F.r1)) + spin(m1, P1);
+      const q2 = Math.tan(aw) * (Math.abs(F.s2) - Math.abs(F.r2)) + spin(m2, P2);
       const Fn = q1 + q2, M = q1 * z1 + q2 * z2;         /* body force and moment */
       const S2 = (Fn * z1 - M) / (z2 - z1), S1 = -Fn - S2; /* plane reactions */
       return {1: -S1, 2: -S2, force: Fn, moment: M};       /* push each plane must hold */
@@ -142,7 +218,7 @@
       if (R < 0 && st === 2 && !p.sun2) {
         holder[st] = null;
         flags.push("Stage 2 planets pushed in " + (-R).toFixed(1) + " N each with nothing to hold them in mesh. Add sun 2.");
-      } else Fsup[holder[st]] = Math.abs(R) / (2 * Math.tan(a));
+      } else Fsup[holder[st]] = Math.abs(R) / (2 * Math.tan(aw));
     }
     function bend(name, mem, z, mod, internal, mat, reversed) {
       const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem];
@@ -181,7 +257,7 @@
     const loss = meshLosses(k, d, Tp, eta, win), heat = [];
     /* rubbing of the members that hold the planets in place (both flanks, so 2 Fsup) */
     const supLoss = (F, sup) => { let L = 0; for (const m of MESHED) L += N * (1 - eta[m]) * 2 * sup[m] * (v[m] || 0); return L; };
-    const supF = R => { const f = {s1: 0, r1: 0, s2: 0, r2: 0}; for (const st of carrierHolds ? [] : [1, 2]) { const h = R[st] < 0 ? "s" + st : "r" + st; if (st === 2 && R[st] < 0 && !p.sun2) continue; f[h] = Math.abs(R[st]) / (2 * Math.tan(a)); } return f; };
+    const supF = R => { const f = {s1: 0, r1: 0, s2: 0, r2: 0}; for (const st of carrierHolds ? [] : [1, 2]) { const h = R[st] < 0 ? "s" + st : "r" + st; if (st === 2 && R[st] < 0 && !p.sun2) continue; f[h] = Math.abs(R[st]) / (2 * Math.tan(aw)); } return f; };
     const supFw = {}; for (const m of MESHED) { supFw[m] = N * (1 - eta[m]) * 2 * Fsup[m] * (v[m] || 0); loss[m] += supFw[m]; }
     const lossSupFw = MESHED.reduce((acc, m) => acc + supFw[m], 0);
     /* back-drive carrying the same output torque */
@@ -190,7 +266,8 @@
     const lossSupBk = supLoss(null, supF(radial(Fpb)));
     const pInFw = Tp[d.inp] * win, pInBk = Math.abs(T[d.out] * (k[d.out] - k[d.fix]) * qw);
     const effFw = fw.eff - (pInFw > 0 ? lossSupFw / pInFw : 0), effBk = bk.eff - (pInBk > 0 ? lossSupBk / pInBk : 0);
-    const rOutM = (Math.max(m1 * R1 / 2 + 1.25 * m1, m2 * R2 / 2 + 1.25 * m2) + t) * mm;
+    const rootR1 = m1 * (R1 / 2 + 1.25 + sh.x.r1), rootR2 = m2 * (R2 / 2 + 1.25 + sh.x.r2);
+    const rOutM = (Math.max(rootR1, rootR2) + t) * mm;
     const lenM = (2 * b + gapOf(p) + 2 * t) * mm, areaM2 = 2 * Math.PI * rOutM * lenM + 2 * Math.PI * rOutM * rOutM;
     let housingRise = 0;
     if (mu > 0 && win > 0 && !(effFw > 0)) flags.push("Locks when driven: friction beats the input. Add a carrier, oil it or lower the ratio.");
@@ -220,10 +297,10 @@
     }
     /* ring walls: rim bending from the planet loads plus twist from the ring torque */
     const walls = [
-      {name: "Ring 1 wall", ring: "r1", z: R1, mod: m1, mat: gear},
-      {name: "Ring 2 wall", ring: "r2", z: R2, mod: m2, mat: gear}
+      {name: "Ring 1 wall", ring: "r1", z: R1, mod: m1, mat: gear, root: rootR1},
+      {name: "Ring 2 wall", ring: "r2", z: R2, mod: m2, mat: gear, root: rootR2}
     ].filter(w => Ft[w.ring] > 0 || T[w.ring] !== 0).map(w => {
-      const q = {n: N, rRoot: (w.mod * w.z / 2 + 1.25 * w.mod) * mm, Wr: Ft[w.ring] * Math.tan(a) + 2 * Fsup[w.ring] * Math.tan(a), Wt: Ft[w.ring], b: bm, T: T[w.ring]};
+      const q = {n: N, rRoot: w.root * mm, Wr: Ft[w.ring] * Math.tan(aw) + 2 * Fsup[w.ring] * Math.tan(aw), Wt: Ft[w.ring], b: bm, T: T[w.ring]};
       const r = HS.ringWall(Object.assign({t: t * mm}, q));
       const allow = w.mat.bendAllow;
       checks.push({name: w.name, kind: "wall", stress: r.vm, allow, sf: allow / r.vm, exp: 0, rim: r.rim.sigma, tau: r.tau});
@@ -239,10 +316,11 @@
      * stage's force at most b/2, less than the L/2 needed */
     if (!carrierHolds && tilt.couple > 1e-9 && Math.abs(F1 - F2) > 1e-9)
       flags.push("Each planet is twisted " + tilt.couple.toFixed(2) + " Nm by its two stages, and spur teeth alone cannot hold it straight. Add a carrier or support rings at both stages.");
-    const rOut = Math.max(m1 * R1 / 2 + 1.25 * m1, m2 * R2 / 2 + 1.25 * m2) + t;
+    const rOut = Math.max(rootR1, rootR2) + t;
+    for (const pr of sh.problems) flags.push(pr.text + ".");
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
     return {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
-            housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(a)}, outerDiameter: 2 * rOut,
+            housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(aw)}, outerDiameter: 2 * rOut, shift: sh,
             eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), meshForward: fw.eff, meshBack: bk.eff},
             support: {carrier: carrierHolds, R: Rp, holder, Fsup, lossW: lossSupFw, spinRpm: wc * 30 / Math.PI}, v, Kv, loss, heat,
             lossW: MESHED.reduce((acc, m) => acc + loss[m], 0), powerIn: Tp[d.inp] * win, housingRise, housingArea: areaM2};
@@ -294,7 +372,8 @@
     return {params: q, result: r};
   }
 
-  const api = {kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, MIN_WALL_MM, GAP_MM, CARRIER, gapOf, carrierPlate};
+  const api = {kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, MIN_WALL_MM, GAP_MM, CARRIER, gapOf, carrierPlate,
+    shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;
   if (typeof module !== "undefined") module.exports = api;

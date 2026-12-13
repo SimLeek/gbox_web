@@ -18,6 +18,13 @@ stage 2 always meshes; the script prints each offset.
 Both stages share the planet center distance, so module 2 is set by
   m2 = m1 * (S1 + P1) / (S2 + P2).
 
+Profile shift (--xs1 --xp1 --xp2, in modules, as the web page's Best shift shows):
+every mesh must run at the same working center distance, so the other shifts follow
+  ring 1: x_r1 = x_s1 + 2 x_p1   sun 2: x_s2 = w (S2 + P2) - x_p2   ring 2: x_r2 = x_s2 + 2 x_p2
+with w = (x_s1 + x_p1) / (S1 + P1), working angle inv aw = inv a + 2 tan a w, and the
+center distance a cos a / cos aw. Sun and planet tips are cut back to keep 0.25 m root
+clearance. A ring shift moves the ring teeth outward (ISO 21771 with its sign flipped).
+
 Checks printed on every run:
   * ratio from the gear speed equations (sun in, ring 1 fixed, ring 2 out)
   * the same ratio measured from the posed model (--angle)
@@ -51,19 +58,47 @@ def half_angle(r, rb, rp, alpha, s):
     return s / (2.0 * rp) + inv(alpha) - inv(ar)
 
 
-def gear_outline(z, m, alpha, backlash, internal, n_inv=12, n_arc=4):
+def inv_inv(v):
+    """Angle whose involute is v (Newton)."""
+    a = max(0.3, (3.0 * v) ** (1.0 / 3.0))
+    for _ in range(40):
+        t = math.tan(a)
+        f = t - a - v
+        a -= f / (t * t)
+        if abs(f) < 1e-15:
+            break
+    return a
+
+
+def shift_set(S1, P1, S2, P2, xs1, xp1, xp2, alpha, sun2):
+    """Shifts of every gear, working angle, center distance factor and tip heights
+    (same as shiftSet in split_ring/split_ring_calc.js)."""
+    w = (xs1 + xp1) / float(S1 + P1)
+    aw = inv_inv(inv(alpha) + 2.0 * math.tan(alpha) * w)
+    cdr = math.cos(alpha) / math.cos(aw)
+    x = {"s1": xs1, "p1": xp1, "r1": xs1 + 2.0 * xp1, "p2": xp2, "s2": w * (S2 + P2) - xp2}
+    x["r2"] = x["s2"] + 2.0 * xp2
+    k1 = max(0.0, (xs1 + xp1) - (S1 + P1) / 2.0 * (cdr - 1.0))
+    k2 = max(0.0, (x["s2"] + xp2) - (S2 + P2) / 2.0 * (cdr - 1.0)) if sun2 else 0.0
+    ha = {"s1": 1 - k1, "p1": 1 - k1, "s2": 1 - k2, "p2": 1 - k2, "r1": 1.0, "r2": 1.0}
+    return x, aw, cdr, ha
+
+
+def gear_outline(z, m, alpha, backlash, internal, x=0.0, ha=1.0, n_inv=12, n_arc=4):
     """Closed outline as (angle, radius) pairs, angle increasing CCW.
     Tooth i (external) or space i (internal) is centered at 2*pi*i/z.
     External: outline of the gear itself.
-    Internal: inner boundary of the ring (material lies outside it)."""
+    Internal: inner boundary of the ring (material lies outside it).
+    x: profile shift in modules; ha: tip height in modules."""
     rp = m * z / 2.0
     rb = rp * math.cos(alpha)
+    sh = 2.0 * x * m * math.tan(alpha)
     if internal:
-        r_lo, r_hi = rp - m, rp + 1.25 * m        # ring tip .. ring root
-        s = math.pi * m / 2.0 + backlash / 2.0    # space width at pitch
+        r_lo, r_hi = rp - (ha - x) * m, rp + (1.25 + x) * m   # ring tip .. ring root
+        s = math.pi * m / 2.0 + sh + backlash / 2.0            # space width at pitch
     else:
-        r_lo, r_hi = rp - 1.25 * m, rp + m        # root .. tip
-        s = math.pi * m / 2.0 - backlash / 2.0    # tooth width at pitch
+        r_lo, r_hi = rp - (1.25 - x) * m, rp + (ha + x) * m   # root .. tip
+        s = math.pi * m / 2.0 + sh - backlash / 2.0            # tooth width at pitch
     radii = np.linspace(r_lo, r_hi, n_inv)
     pts = []
     step = 2.0 * math.pi / z
@@ -282,6 +317,9 @@ def main():
     ap.add_argument("--backlash", type=float, default=0.1,
                     help="backlash at the pitch circle, in modules")
     ap.add_argument("--no-sun2", action="store_true", help="leave out sun 2")
+    ap.add_argument("--xs1", type=float, default=0.0, help="sun 1 profile shift, modules")
+    ap.add_argument("--xp1", type=float, default=0.0, help="planet gear 1 profile shift, modules")
+    ap.add_argument("--xp2", type=float, default=0.0, help="planet gear 2 profile shift, modules")
     ap.add_argument("--angle", type=float, default=0.0,
                     help="rotate the input sun by this many degrees and pose "
                          "every part from the gear speed equations")
@@ -294,13 +332,17 @@ def main():
     m1 = a.m1
     m2 = m1 * (S1 + P1) / float(S2 + P2)
     alpha = math.radians(a.alpha)
-    cd = m1 * (S1 + P1) / 2.0
     sun2 = not a.no_sun2
+    X, aw, cdr, HA = shift_set(S1, P1, S2, P2, a.xs1, a.xp1, a.xp2, alpha, sun2)
+    cd = m1 * (S1 + P1) / 2.0 * cdr
 
     print("teeth: S1=%d P1=%d R1=%d | S2=%d P2=%d R2=%d | planets=%d"
           % (S1, P1, R1, S2, P2, R2, N))
     print("module: m1=%.4f mm  m2=%.4f mm  (m2/m1=%.4f)  center distance=%.4f mm"
           % (m1, m2, m2 / m1, cd))
+    print("shift (modules): sun1 %.3f P1 %.3f ring1 %.3f | sun2 %.3f P2 %.3f ring2 %.3f | "
+          "working angle %.3f deg, tips sun/P1 %.3f, P2/sun2 %.3f"
+          % (X["s1"], X["p1"], X["r1"], X["s2"], X["p2"], X["r2"], math.degrees(aw), HA["p1"], HA["p2"]))
 
     # gear speed equations: w = wc + k*q (sun -P/S, ring P/R, carrier 0)
     k = {"s1": -P1 / float(S1), "r1": P1 / float(R1),
@@ -309,8 +351,8 @@ def main():
     print("ratio ring2/sun1 = %.8f  (1/%.2f)" % (ratio, 1.0 / ratio if ratio else float("inf")))
 
     # planet tip clearance (positive is clear), each stage
-    for tag, s, p, m in (("stage 1", S1, P1, m1), ("stage 2", S2, P2, m2)):
-        gap = 2.0 * cd * math.sin(math.pi / N) - m * (p + 2)
+    for tag, s, p, m, key in (("stage 1", S1, P1, m1, "p1"), ("stage 2", S2, P2, m2, "p2")):
+        gap = 2.0 * cd * math.sin(math.pi / N) - m * (p + 2.0 * (HA[key] + X[key]))
         print("%s planet tip gap: %.3f mm%s" % (tag, gap, "" if gap > 0 else "  <-- PLANETS COLLIDE"))
 
     # pose: sun 1 turned by theta, ring 1 held at 0
@@ -376,23 +418,27 @@ def main():
     z0, z1 = 0.0, a.h1
     z2, z3 = a.h1 + a.gap, a.h1 + a.gap + a.h2
     parts = {}
-    parts["sun1"] = extrude_star(gear_outline(S1, m1, alpha, bl1, False), sun1_rot, 0, 0, z0, z1)
-    r1_root = m1 * R1 / 2.0 + 1.25 * m1
-    r2_root = m2 * R2 / 2.0 + 1.25 * m2
-    parts["ring1"] = extrude_ring(gear_outline(R1, m1, alpha, bl1, True), ring1_rot,
+    parts["sun1"] = extrude_star(gear_outline(S1, m1, alpha, bl1, False, X["s1"], HA["s1"]),
+                                 sun1_rot, 0, 0, z0, z1)
+    r1_root = m1 * R1 / 2.0 + (1.25 + X["r1"]) * m1
+    r2_root = m2 * R2 / 2.0 + (1.25 + X["r2"]) * m2
+    parts["ring1"] = extrude_ring(gear_outline(R1, m1, alpha, bl1, True, X["r1"]), ring1_rot,
                                   r1_root + a.wall, z0, z1)
-    parts["ring2"] = extrude_ring(gear_outline(R2, m2, alpha, bl2, True), ring2_rot,
+    parts["ring2"] = extrude_ring(gear_outline(R2, m2, alpha, bl2, True, X["r2"]), ring2_rot,
                                   r2_root + a.wall, z2, z3)
     if sun2:
-        parts["sun2"] = extrude_star(gear_outline(S2, m2, alpha, bl2, False), sun2_rot, 0, 0, z2, z3)
-    axle_r = 0.8 * min(m1 * P1 / 2.0 - 1.25 * m1, m2 * P2 / 2.0 - 1.25 * m2)
+        parts["sun2"] = extrude_star(gear_outline(S2, m2, alpha, bl2, False, X["s2"], HA["s2"]),
+                                     sun2_rot, 0, 0, z2, z3)
+    axle_r = 0.8 * min(m1 * P1 / 2.0 - (1.25 - X["p1"]) * m1, m2 * P2 / 2.0 - (1.25 - X["p2"]) * m2)
     for i in range(N):
         cx, cy = cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i])
         pm = Mesh()
-        pm.add(extrude_star(gear_outline(P1, m1, alpha, bl1, False), p1_rot[i], cx, cy, z0, z1))
+        pm.add(extrude_star(gear_outline(P1, m1, alpha, bl1, False, X["p1"], HA["p1"]),
+                            p1_rot[i], cx, cy, z0, z1))
         if axle_r > 0 and a.gap > 0:
             pm.add(cylinder(axle_r, cx, cy, z1, z2))
-        pm.add(extrude_star(gear_outline(P2, m2, alpha, bl2, False), p2_rot[i], cx, cy, z2, z3))
+        pm.add(extrude_star(gear_outline(P2, m2, alpha, bl2, False, X["p2"], HA["p2"]),
+                            p2_rot[i], cx, cy, z2, z3))
         parts["planet%d" % i] = pm
     if a.carrier:
         # same sizes as split_ring_calc.js carrierPlate: 0.25 mm over the axle,
@@ -418,15 +464,15 @@ def main():
         fig, axs = plt.subplots(1, 2, figsize=(12, 6))
         for ax, title, items in (
             (axs[0], "stage 1 (sun 1, P1, ring 1)",
-             [(gear_outline(S1, m1, alpha, bl1, False), sun1_rot, 0, 0)]
-             + [(gear_outline(P1, m1, alpha, bl1, False), p1_rot[i],
+             [(gear_outline(S1, m1, alpha, bl1, False, X["s1"], HA["s1"]), sun1_rot, 0, 0)]
+             + [(gear_outline(P1, m1, alpha, bl1, False, X["p1"], HA["p1"]), p1_rot[i],
                  cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i])) for i in range(N)]
-             + [(gear_outline(R1, m1, alpha, bl1, True), ring1_rot, 0, 0)]),
+             + [(gear_outline(R1, m1, alpha, bl1, True, X["r1"]), ring1_rot, 0, 0)]),
             (axs[1], "stage 2 (%sP2, ring 2)" % ("sun 2, " if sun2 else ""),
-             ([(gear_outline(S2, m2, alpha, bl2, False), sun2_rot, 0, 0)] if sun2 else [])
-             + [(gear_outline(P2, m2, alpha, bl2, False), p2_rot[i],
+             ([(gear_outline(S2, m2, alpha, bl2, False, X["s2"], HA["s2"]), sun2_rot, 0, 0)] if sun2 else [])
+             + [(gear_outline(P2, m2, alpha, bl2, False, X["p2"], HA["p2"]), p2_rot[i],
                  cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i])) for i in range(N)]
-             + [(gear_outline(R2, m2, alpha, bl2, True), ring2_rot, 0, 0)])):
+             + [(gear_outline(R2, m2, alpha, bl2, True, X["r2"]), ring2_rot, 0, 0)])):
             for ol, rot, cx, cy in items:
                 xy = np.array(to_xy(ol, rot, cx, cy) + to_xy(ol[:1], rot, cx, cy))
                 ax.plot(xy[:, 0], xy[:, 1], lw=0.7)

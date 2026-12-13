@@ -10,13 +10,13 @@ rotation offset between P1 and P2.
 | File | What it is |
 | --- | --- |
 | `split_ring_viewer.html` | Interactive 3D viewer. Turns the gears at their exact speeds, checks assembly, planet spacing and tooth phase, and searches tooth counts and drives for a target ratio at a chosen planet count. Input is on stage 1 (sun 1 or ring 1), output on stage 2 (sun 2 or ring 2), and any other member can be fixed. Ratios show as input turns : output turns. |
-| `split_ring_model.py` | Builds STL files of a design (both stages, joined planets, rings, suns) and prints the same checks. |
+| `split_ring_model.py` | Builds STL files of a design (both stages, joined planets, rings, suns, optional carrier, optional profile shift) and prints the same checks. |
 | `model_example/` | Output of the model script for S1=8, P1=13, S2=15, P2=24, 3 planets. |
 | `ratio.py` | Exact ratio for any input, fixed and output member, from the gear speed equations. |
 | `check.py`, `best.py`, `sun2.py` | Scripts used to check the original SEAMuscle selector against these rules. |
-| `lib/` | Shared code for other gearbox pages: `units.js` (values typed with units, no eval), `materials.js` (printed PLA, PETG, ABS, Nylon, PC), `gear_strength.js` (Lewis bending, Hertz contact), `housing.js` (ring and housing wall stress), `gear_losses.js` (mesh efficiency, speed factor, VDI 2736 tooth heat). |
+| `lib/` | Shared code for other gearbox pages: `units.js` (values typed with units, no eval), `materials.js` (printed PLA, PETG, ABS, Nylon, PC), `gear_strength.js` (Lewis bending, Hertz contact), `housing.js` (ring and housing wall stress), `gear_losses.js` (mesh efficiency, speed factor, VDI 2736 tooth heat), `profile_shift.js` (working angle, tip thickness, undercut). |
 | `split_ring/split_ring_calc.js` | Split ring loads, strength checks and sizing, used by the viewer and the tests. |
-| `tests/` | `node --test tests/*.test.js`. Hand cases, Roark, Hertz, torque and planet balance for every drive, sizing, and the page run without a browser. |
+| `tests/` | `node --test tests/*.test.js`. Hand cases, Roark, Hertz, torque and planet balance for every drive, sizing, the Bilateral Drive Gear checks, and the page run without a browser. |
 | `derivations/` | `ring.py` derives the ring wall formulas (sympy); `ring_fe.py` checks them with a frame model (numpy). |
 | `lean/` | Lean4 + Mathlib proofs of the ratio formulas and the assembly rule. `SplitRingLoads.lean` proves the torque and planet balance used for the loads. |
 | `bend/` | Bend2 proofs of the sun-in, ring-1-fixed ratio and the assembly rule. |
@@ -50,8 +50,9 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
 
 - Mesh efficiency: eta = 1 - mu * H_V, with Ohlendorf's loss factor
   H_V = pi (u+1) / (z1 u) * (1 - e_a + e_1^2 + e_2^2), u = z2/z1 (negative for a ring).
-  Contact ratios assume standard full-depth teeth. Source: FVA Workbench power loss
-  page (P_VZP = H_V * mu * P, eq. 75).
+  Contact ratios use each mesh's shifted tips and working pressure angle (see Profile
+  shift). Source: FVA Workbench power loss page (P_VZP = H_V * mu * P, eq. 75). This
+  is the same as Matsuki eq. 77-78 below.
 - Power flow: the planet is the junction. In the carrier frame, sum T = 0 and
   sum f(T k q) = 0, where f(x) = eta*x when a member drives its mesh and x/eta when
   it is driven. This counts power circulating through the planets, so a high ratio
@@ -102,6 +103,58 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
 - Heat limit: heat deflection temperature at 0.455 MPa where the datasheet gives it,
   else glass transition (PETG 76.2 C, Nylon 89.2 C, PC 104.5 C, PLA 60 C, ABS 97 C).
 - Friction: VDI 2736 dry values are 0.28 (POM/POM) to 0.40 (PA/PA); oiled about 0.04.
+
+## Profile shift
+
+- Free shifts: sun 1, P1, P2 (modules, 0 to 1). The reference center distances of all
+  four meshes already match, so the working center distance is the same for all only
+  if every mesh has the same working pressure angle aw. That fixes the rest:
+  ring 1 x_r1 = x_s1 + 2 x_p1, sun 2 x_s2 = w (S2 + P2) - x_p2, ring 2 x_r2 = x_s2 + 2 x_p2,
+  with w = (x_s1 + x_p1) / (S1 + P1) and inv aw = inv 20 deg + 2 tan 20 deg w. Center
+  distance grows by cos 20 / cos aw. Sun and planet tips are cut back to keep 0.25 m
+  root clearance. A ring shift moves the ring teeth outward (ISO 21771 with the ring's
+  sign flipped), so the ring space at the pitch circle is pi/2 + 2 x tan 20 modules.
+- Best shift (on by default) tries shifts 0 to 1 in steps of 0.1 and keeps the one with
+  the best driven efficiency, then back-driven, that has: no undercut (x >= 1 - z
+  sin^2 20 / 2), tips at least 0.25 m thick, contact ratio 1.1 or more, planet tips a
+  quarter module apart, and no gear past 2 modules (the range the Bilateral Drive Gear
+  design used). Only positive shifts, so the unshifted Lewis and Hertz checks stay on
+  the safe side. A 2D check of the shifted STL outlines (planet inside the ring hole, no
+  overlap with the sun) finds the same backlash as unshifted teeth.
+- Search: Most eff% lists the most efficient designs within 2% of the target (best
+  shift, friction from Size and strength). Without it, the first 30 rows still show
+  their efficiency.
+
+## Checked against the Bilateral Drive Gear
+
+The Bilateral Drive Gear (BDG) is a 3K gearbox with the split ring's layout and no
+sun 2: sun 1 in, ring 1 fixed, ring 2 out. Matsuki, Nagano, Fujimoto, "Bilateral Drive
+Gear - A Highly Backdrivable Reduction Gearbox for Robotic Actuators", IEEE/ASME
+Trans. Mechatronics 24(6), 2019, doi 10.1109/TMECH.2019.2946403
+(https://scispace.com/pdf/bilateral-drive-gear-a-highly-backdrivable-reduction-gearbox-59z8d2poeq.pdf).
+`tests/bdg.test.js` holds these checks.
+
+- Power flow (their equations, written in ASCII): forward
+  eta = (1 + ea eb I1)(1 - I2) / ((1 + I1)(1 - eb ec I2)) (eq. 64, I2 < 1),
+  eta = ec (eb + ea I1)(1 - I2) / ((1 + I1)(eb ec - I2)) (eq. 67, I2 > 1), and back-drive
+  eta' = (1 + I1) ea (eb ec - I2) / (ec (ea eb + I1)(1 - I2)) (eq. 75), with
+  I1 = zr1/zs and I2 = zr1 zp2 / (zr2 zp1); ea, eb, ec are the sun 1, ring 1 and ring 2
+  mesh efficiencies. The junction solver here gives the same numbers to 1e-9 for every
+  set in the test.
+- Mesh (eq. 77-78, in ASCII): eta_i = 1 - mu pi (1/z_i1 + sgn_i / z_i2) eps_i with
+  eps_i = e_i1^2 + e_i2^2 - e_i1 - e_i2 + 1. Same as Ohlendorf's H_V above.
+- Friction: the same group assumes tooth friction 0.1 (KAKEN report 15K13854,
+  https://kaken.nii.ac.jp/ja/file/KAKENHI-PROJECT-15K13854/15K13854seika.pdf).
+- Uncorrected teeth: "The drive efficiency of the same gearbox with uncorrected teeth
+  is 68.5%." Unshifted sets near their 96.2:1 come out 68% to 71% here at friction 0.1.
+- Shifted: their first prototype's mesh efficiencies were 97.7%, 99.6% and 99.7%, and
+  "The average of the forward- and backward-driving efficiencies was 89.0% and 85.3%".
+  Their tooth table is not in the open copies, so the test uses 12-39-21-40 (98.8:1, 3
+  planets): best shift gives 98.1%, 99.7%, 99.7% meshes and 92.6% / 92.3% at friction
+  0.1. That counts meshes only; their measured numbers include bearings and grease
+  ("we applied the grease with NLGI no.2 in this gearbox").
+- Their 102.1:1 version measured 89.9% forward and 89.2% back (MONOist,
+  https://monoist.itmedia.co.jp/mn/spv/1901/31/news058.html).
 
 ## Running
 

@@ -113,10 +113,11 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label>Sun 1 =<input id="fs1" type="number" min="3" step="1" placeholder="any"></label>
         <label><span class="tip" title="How many closest designs to list">Show</span><input id="cnt" type="number" min="1" max="200" step="1" value="10"></label>
         <label class="chk"><input id="neg" type="checkbox"><span class="tip" title="Also list outputs that turn backwards">Negatives OK</span></label>
+        <label class="chk"><input id="beff" type="checkbox"><span class="tip" title="Among designs within 2% of the target, list the most efficient first (best shift, friction from Size and strength)">Most eff%</span></label>
         <button class="go" type="submit">Search</button>
       </form>
       <div id="msg" class="note"></div>
-      <label class="wide"><span class="tip" title="Ratio, error, teeth S1-P1-S2-P2, drive in/fixed/out">Results</span><select id="res"></select></label>
+      <label class="wide"><span class="tip" title="Ratio, error, teeth S1-P1-S2-P2, drive in/fixed/out, driven efficiency with best shift">Results</span><select id="res"></select></label>
     </fieldset>
     <fieldset><legend>Size and strength</legend>
       <p class="note">Units OK: 2 in, 50 kg*cm. &#x1F512; kept, &#x1F513; sized to target.</p>
@@ -168,6 +169,12 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <div class="row">
         <label>Planets<input id="n" type="number" min="2" max="12" step="1" value="3"></label>
       </div>
+      <div class="row">
+        <label><span class="tip" title="Profile shift of sun 1, in modules. Ring 1, sun 2 and ring 2 follow so every mesh keeps one center distance">Shift S1</span><input id="xs1" type="text" value="0" inputmode="decimal"></label>
+        <label><span class="tip" title="Profile shift of P1, in modules">Shift P1</span><input id="xp1" type="text" value="0" inputmode="decimal"></label>
+        <label><span class="tip" title="Profile shift of P2, in modules">Shift P2</span><input id="xp2" type="text" value="0" inputmode="decimal"></label>
+      </div>
+      <label class="chk"><input id="xbest" type="checkbox" checked> <span class="tip" title="Picks shifts 0 to 1 for the best driven efficiency: no undercut, no pointed tips, contact ratio 1.1 or more, no gear past 2 modules. Off: type your own">Best shift</span></label>
       <label class="chk"><input id="sun2" type="checkbox" checked> <span class="tip" title="Real sun 2 gear. Off: stage 2 has no sun.">Sun 2</span></label>
       <label class="chk"><input id="carrier" type="checkbox"> <span class="tip" title="A free frame with bearings on each joined planet's axle. No torque, ratio unchanged: it only holds the planets in place and straight. Off: suns and rings hold them, rubbing on both tooth flanks">Carrier</span></label>
     </fieldset>
@@ -186,7 +193,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
   <div>
     <h2>Checks</h2>
     <ul class="checks" id="checks"></ul>
-    <p class="note" style="margin-top:10px">Plain 20&deg; involutes, undercut not shown. Red gear = failed check.</p>
+    <p class="note" style="margin-top:10px">20&deg; involutes, profile shifted. Undercut not drawn. Red gear = failed check.</p>
   </div>
   <div>
     <h2>Strength</h2>
@@ -201,6 +208,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/materials.js"></script>
 <script src="lib/gear_strength.js"></script>
 <script src="lib/housing.js"></script>
+<script src="lib/profile_shift.js"></script>
 <script src="lib/gear_losses.js"></script>
 <script src="split_ring/split_ring_calc.js"></script>
 <script>
@@ -239,10 +247,12 @@ function half(r, rb, rp, s) {
   const ar = Math.acos(Math.min(1, rb / r));
   return Math.max(s / (2 * rp) + inv(ALPHA) - inv(ar), 0);
 }
-function outline(z, m, internal) {
-  const rp = m * z / 2, rb = rp * Math.cos(ALPHA), bl = BL * m;
-  const lo = internal ? rp - m : rp - 1.25 * m, hi = internal ? rp + 1.25 * m : rp + m;
-  const s = Math.PI * m / 2 + (internal ? bl / 2 : -bl / 2);
+/* x: profile shift, ha: addendum (both in modules). Ring: x moves its teeth outward. */
+function outline(z, m, internal, x, ha) {
+  x = x || 0; ha = ha === undefined ? 1 : ha;
+  const rp = m * z / 2, rb = rp * Math.cos(ALPHA), bl = BL * m, sh = 2 * x * m * Math.tan(ALPHA);
+  const lo = internal ? rp - (1 - x) * m : rp - (1.25 - x) * m, hi = internal ? rp + (1.25 + x) * m : rp + (ha + x) * m;
+  const s = Math.PI * m / 2 + (internal ? bl / 2 + sh : -bl / 2 + sh);
   const NI = 7, pts = [], step = TAU / z;
   const radii = Array.from({length: NI}, (_, i) => lo + (hi - lo) * i / (NI - 1));
   const push = (t, r) => pts.push(new THREE.Vector2(r * Math.cos(t), r * Math.sin(t)));
@@ -266,17 +276,35 @@ const wrap = x => ((x + 0.5) % 1 + 1) % 1 - 0.5;
 const sunErr = (sr, S, pr, P, f) => wrap(ext(sr, S, f) + ext(pr, P, f + Math.PI) - 0.5);
 const ringErr = (rr, R, pr, P, f) => wrap(ext(pr, P, f) - intl(rr, R, f) - 0.5);
 
+const fx = v => String(+v.toFixed(2));
+/* profile shifts in use, and the best-shift search cached by what it depends on */
+let SHIFT = {s1: 0, p1: 0, p2: 0}, SHKEY = "", SHBEST = null, SHNONE = false;
+function pickShift(S1, P1, S2, P2, N, d, mu, sun2) {
+  const auto = $("xbest").checked;
+  for (const i of ["xs1", "xp1", "xp2"]) $(i).disabled = auto;
+  SHNONE = false;
+  if (!auto) { const v = id => { const x = +$(id).value; return isFinite(x) ? x : 0; }; return SHIFT = {s1: v("xs1"), p1: v("xp1"), p2: v("xp2")}; }
+  const key = [S1, P1, S2, P2, N, d.inp, d.fix, d.out, mu, sun2].join();
+  if (key !== SHKEY) { SHKEY = key; SHBEST = SR.bestShifts(S1, P1, S2, P2, d, mu, sun2, N); }
+  SHNONE = !SHBEST;
+  SHIFT = SHBEST ? SHBEST.x : {s1: 0, p1: 0, p2: 0};
+  $("xs1").value = fx(SHIFT.s1); $("xp1").value = fx(SHIFT.p1); $("xp2").value = fx(SHIFT.p2);
+  return SHIFT;
+}
+const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
-const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "rpm", "mu", "oil", "carrier", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "tip"];
+const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "beff",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "rpm", "mu", "oil", "carrier", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "tip",
+  "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
-function fits(S1, P1, S2, P2, N, sun2) {
+function fits(S1, P1, S2, P2, N, sun2, sh) {
   const sn = Math.sin(Math.PI / N), why = [];
+  const c = sh ? sh.cdRatio : 1, e1 = sh ? 2 * (sh.ha.p1 + sh.x.p1) : 2, e2 = sh ? 2 * (sh.ha.p2 + sh.x.p2) : 2;
   if ((2 * (S1 + P1)) % N) why.push("stage 1 does not assemble");
   if (sun2 && (2 * (S2 + P2)) % N) why.push("stage 2 does not assemble with sun 2");
-  if ((S1 + P1) * sn <= P1 + CL) why.push("stage 1 planets " + ((S1 + P1) * sn <= P1 + 2 ? "overlap" : "have under a quarter module between tips"));
-  if ((S2 + P2) * sn <= P2 + CL) why.push("stage 2 planets " + ((S2 + P2) * sn <= P2 + 2 ? "overlap" : "have under a quarter module between tips"));
+  if ((S1 + P1) * c * sn <= P1 + e1 + CL - 2) why.push("stage 1 planets " + ((S1 + P1) * c * sn <= P1 + e1 ? "overlap" : "have under a quarter module between tips"));
+  if ((S2 + P2) * c * sn <= P2 + e2 + CL - 2) why.push("stage 2 planets " + ((S2 + P2) * c * sn <= P2 + e2 ? "overlap" : "have under a quarter module between tips"));
   return why;
 }
 
@@ -323,14 +351,15 @@ function design() {
   const S1 = g("s1"), P1 = g("p1"), S2 = g("s2"), P2 = g("p2"), N = g("n");
   const sun2 = $("sun2").checked, m1 = STR ? STR.params.m1 : 1, h = STR ? STR.params.b : 8, t = STR ? Math.min(STR.params.t, 500) : 3;
   if ([S1, P1, S2, P2].some(v => !(v >= 3)) || !(N >= 2)) return null;
-  const R1 = 2 * P1 + S1, R2 = 2 * P2 + S2, m2 = m1 * (S1 + P1) / (S2 + P2), cd = m1 * (S1 + P1) / 2;
+  const sh = SR.shiftSet(S1, P1, S2, P2, SHIFT, sun2, N);
+  const R1 = 2 * P1 + S1, R2 = 2 * P2 + S2, m2 = m1 * (S1 + P1) / (S2 + P2), cd = m1 * (S1 + P1) / 2 * sh.cdRatio;
   const phis = Array.from({length: N}, (_, i) => TAU * i / N);
   const p1r = phis.map(f => f + Math.PI - (0.5 - ext(0, S1, f)) * TAU / P1);
   const r1r = phis[0] - ext(p1r[0], P1, phis[0]) * TAU / R1;
   const p2r = phis.map(f => f - (intl(0, R2, f) + 0.5) * TAU / P2);
   const s2r = phis[0] - (0.5 - ext(p2r[0], P2, phis[0] + Math.PI)) * TAU / S2;
   const carrier = $("carrier").checked, gap = SR.gapOf({carrier});
-  return {S1, P1, S2, P2, N, R1, R2, m1, m2, cd, h, t, sun2, carrier, gap, phis, p1r, r1r, p2r, s2r};
+  return {S1, P1, S2, P2, N, R1, R2, m1, m2, cd, h, t, sun2, carrier, gap, sh, phis, p1r, r1r, p2r, s2r};
 }
 
 /* pose every member for input angle th, fixed member held at 0 */
@@ -365,16 +394,16 @@ function resize() {
   const v = $("view"), w = v.clientWidth, h = v.clientHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
 }
-function gearMesh(z, m, z0, z1, mat) {
-  const shape = new THREE.Shape(outline(z, m, false));
+function gearMesh(z, m, z0, z1, mat, x, ha) {
+  const shape = new THREE.Shape(outline(z, m, false, x, ha));
   const g = new THREE.ExtrudeGeometry(shape, {depth: z1 - z0, bevelEnabled: false});
   g.translate(0, 0, z0);
   return new THREE.Mesh(g, mat);
 }
-function ringMesh(z, m, z0, z1, mat) {
-  const rout = m * z / 2 + 1.25 * m + D.t, shape = new THREE.Shape();
+function ringMesh(z, m, z0, z1, mat, x) {
+  const rout = m * z / 2 + (1.25 + (x || 0)) * m + D.t, shape = new THREE.Shape();
   shape.absarc(0, 0, rout, 0, TAU, false);
-  shape.holes.push(new THREE.Path(outline(z, m, true)));
+  shape.holes.push(new THREE.Path(outline(z, m, true, x)));
   const g = new THREE.ExtrudeGeometry(shape, {depth: z1 - z0, bevelEnabled: false, curveSegments: 96});
   g.translate(0, 0, z0);
   const mesh = new THREE.Mesh(g, mat);
@@ -387,16 +416,17 @@ function build() {
   parts = {};
   if (!D) return;
   const GAP = D.gap, z1 = D.h, z2 = D.h + GAP, z3 = 2 * D.h + GAP;
-  parts.s1 = gearMesh(D.S1, D.m1, 0, z1, mats.sun);
-  parts.r1 = ringMesh(D.R1, D.m1, 0, z1, mats.ring1);
-  parts.r2 = ringMesh(D.R2, D.m2, z2, z3, mats.ring2);
-  if (D.sun2) parts.s2 = gearMesh(D.S2, D.m2, z2, z3, mats.sun);
+  const X = D.sh.x, HA = D.sh.ha;
+  parts.s1 = gearMesh(D.S1, D.m1, 0, z1, mats.sun, X.s1, HA.s1);
+  parts.r1 = ringMesh(D.R1, D.m1, 0, z1, mats.ring1, X.r1);
+  parts.r2 = ringMesh(D.R2, D.m2, z2, z3, mats.ring2, X.r2);
+  if (D.sun2) parts.s2 = gearMesh(D.S2, D.m2, z2, z3, mats.sun, X.s2, HA.s2);
   const hues = [0x2a9d8f, 0x3d7dd8, 0x8e5bd6, 0xd0603a, 0x3fa34d, 0xb8478f, 0x5f7f1f, 0x2b6f8f, 0xa66d1d, 0x6a5acd, 0x1f8a70, 0x9b3d3d];
-  const axR = 0.8 * Math.min(D.m1 * D.P1 / 2 - 1.25 * D.m1, D.m2 * D.P2 / 2 - 1.25 * D.m2);
+  const axR = 0.8 * Math.min(D.m1 * (D.P1 / 2 - 1.25 + X.p1), D.m2 * (D.P2 / 2 - 1.25 + X.p2));
   D.planets = D.phis.map((f, i) => {
     const grp = new THREE.Group();
     const base = new THREE.MeshStandardMaterial({color: hues[i % hues.length], metalness: 0.25, roughness: 0.5});
-    const a = gearMesh(D.P1, D.m1, 0, z1, base.clone()), b = gearMesh(D.P2, D.m2, z2, z3, base.clone());
+    const a = gearMesh(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1), b = gearMesh(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2);
     a.userData.base = a.material.color.getHex(); b.userData.base = b.material.color.getHex();
     grp.add(a, b);
     if (axR > 0) {
@@ -408,7 +438,7 @@ function build() {
   });
   if (D.carrier) {
     /* free plate in the gap, a bearing hole on each joined planet's axle */
-    const c = SR.carrierPlate(D.S1, D.P1, D.S2, D.P2, D.m1), sh = new THREE.Shape();
+    const c = SR.carrierPlate(D.S1, D.P1, D.S2, D.P2, D.m1, D.sh), sh = new THREE.Shape();
     sh.absarc(0, 0, c.rOut, 0, TAU, false);
     if (c.rIn > 0) { const h = new THREE.Path(); h.absarc(0, 0, c.rIn, 0, TAU, true); sh.holes.push(h); }
     for (const f of D.phis) { const h = new THREE.Path(); h.absarc(D.cd * Math.cos(f), D.cd * Math.sin(f), c.hole, 0, TAU, true); sh.holes.push(h); }
@@ -452,8 +482,8 @@ function renderChecks() {
   const small = [["sun 1", D.S1], ["P1", D.P1], ["sun 2", D.S2], ["P2", D.P2]].filter(([n, z]) => z < 17 && (n !== "sun 2" || D.sun2)).map(([n, z]) => n + " " + z);
   const offs = D.phis.map((f, i) => ((((D.p2r[i] - D.p1r[i]) * 180 / Math.PI) % 360) + 360) % 360);
   const ok = (b, t) => '<span class="' + (b ? "good" : "bad") + '">' + t + "</span>";
-  const okN = []; for (let n = 2; n <= 12; n++) if (!fits(D.S1, D.P1, D.S2, D.P2, n, D.sun2).length) okN.push(n);
-  const why = fits(D.S1, D.P1, D.S2, D.P2, D.N, D.sun2);
+  const okN = []; for (let n = 2; n <= 12; n++) if (!fits(D.S1, D.P1, D.S2, D.P2, n, D.sun2, D.sh).length) okN.push(n);
+  const why = fits(D.S1, D.P1, D.S2, D.P2, D.N, D.sun2, D.sh);
   $("warn").hidden = !why.length;
   if (why.length) {
     $("warntxt").textContent = "This design does not fit " + D.N + " planets: " + why.join(", ") + ".";
@@ -468,6 +498,11 @@ function renderChecks() {
     ["Ring teeth", "ring 1 " + D.R1 + ", ring 2 " + D.R2],
     ["Module 2 for equal center distance", D.m2.toFixed(4) + " mm"],
     ["Planet center distance", D.cd.toFixed(3) + " mm"],
+    ["Profile shift, modules", "sun 1 " + fx(D.sh.x.s1) + ", P1 " + fx(D.sh.x.p1) + ", ring 1 " + fx(D.sh.x.r1) + ", P2 " + fx(D.sh.x.p2) + (D.sun2 ? ", sun 2 " + fx(D.sh.x.s2) : "") + ", ring 2 " + fx(D.sh.x.r2)],
+    ["Mesh angle", D.sh.awDeg.toFixed(1) + "&deg;"],
+    ["Contact ratio", ["s1", "r1", "r2"].concat(D.sun2 ? ["s2"] : []).map(k => ok(D.sh.eps[k] >= SR.MIN_CONTACT, EPSN[k] + " " + D.sh.eps[k].toFixed(2))).join(", ")],
+    ...(SHNONE ? [['<span class="bad">No shift from 0 to 1 avoids undercut, pointed tips and low contact for these teeth. Bigger planets help.</span>', ""]] : []),
+    ...D.sh.problems.map(pr => ['<span class="bad">' + pr.text + "</span>", ""]),
     ["Stage 1 assembles, (sun 1 + ring 1) / planets", ok(as1, as1 ? "yes" : "no")],
     ["Stage 2 assembles with sun 2", D.sun2 ? ok(as2, as2 ? "yes" : "no") : "no sun 2"],
     ["Stage 1 planet tip gap", ok(a.gap1 > 0.25 * D.m1, a.gap1.toFixed(2) + " mm")],
@@ -476,7 +511,7 @@ function renderChecks() {
     ["Ratio measured from the posed model", meas === null ? "turn the input" : ok(Math.abs(meas - r) <= 1e-9 * Math.max(1, Math.abs(r)), fmtRatio(meas))],
     ["P2 offset from P1, by planet", offs.map(o => o.toFixed(1)).join(", ") + " deg"],
     ["Planet counts this design fits", okN.length ? okN.join(", ") : '<span class="bad">none from 2 to 12</span>'],
-    ["Below 17 teeth, may undercut", small.length ? '<span class="bad">' + small.join(", ") + "</span>" : ok(true, "none")]
+    ["Undercut", (() => { const u = D.sh.problems.filter(pr => pr.kind === "undercut").length; return u ? '<span class="bad">' + u + " gear" + (u > 1 ? "s" : "") + "</span>" : ok(true, "none"); })()]
   ];
   ch.innerHTML = rows.map(([l, v]) => "<li><span>" + l + "</span><span>" + v + "</span></li>").join("");
   D.flags = a;
@@ -542,7 +577,8 @@ function sizeDesign() {
   const T = LOCK.tin ? Tin : Tout;
   if (!good(T)) { msg.textContent = "Enter the " + (LOCK.tin ? "input" : "output") + " torque, like 5 Nm."; return; }
   if (!good(target) || !good(ks)) { msg.textContent = "Target SF and load sharing must be above 0."; return; }
-  const p = {S1, P1, S2, P2, N, sun2, carrier: $("carrier").checked, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat,
+  const shift = pickShift(S1, P1, S2, P2, N, d, good(mu) ? mu : 0, sun2), sh0 = SR.shiftSet(S1, P1, S2, P2, shift, sun2, N);
+  const p = {S1, P1, S2, P2, N, sun2, shift, carrier: $("carrier").checked, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat,
              m1: good(m1) ? m1 : 1, b: good(b) ? b : 8, t: good(t) ? t : 3,
              rpm: good(rpm) ? rpm : 0, mu: good(mu) ? mu : 0, ambient: isFinite(amb) ? amb : 25, heatLimit: gearMat.heat, housingH: good(hc) ? hc : 0};
   if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
@@ -550,7 +586,7 @@ function sizeDesign() {
   let s;
   if (LOCK.od) {
     if (!good(od)) { msg.textContent = "Enter the outer diameter, or unlock it."; return; }
-    const c = (S1 + P1) / (S2 + P2), K = 2 * Math.max((2 * P1 + S1) / 2 + 1.25, c * ((2 * P2 + S2) / 2 + 1.25));
+    const c = (S1 + P1) / (S2 + P2), K = 2 * Math.max((2 * P1 + S1) / 2 + 1.25 + sh0.x.r1, c * ((2 * P2 + S2) / 2 + 1.25 + sh0.x.r2));
     for (let i = 0; i < 30; i++) {
       p.m1 = (od - 2 * p.t) / K;
       if (!(p.m1 > 0)) { msg.textContent = "Wall fills the whole diameter. Raise the diameter or lock a thinner wall."; return; }
@@ -701,8 +737,10 @@ function search(ev) {
   if (!(lo >= 3 && hi >= lo) || !(N >= 2)) { msg.textContent = "Check teeth range and planets."; return; }
   /* direction counts: 500:1 finds reductions, 1:500 finds speed-ups. Backwards outputs
    * only with Negatives OK, or only them when the target starts with - */
-  const want = Math.abs(t.v), neg = $("neg").checked;
+  const want = Math.abs(t.v), neg = $("neg").checked, beff = $("beff").checked;
   const SHOW = Math.min(200, Math.max(1, Math.round(+$("cnt").value) || 10));
+  /* efficiency ranking keeps every design within 2% of the target, then ranks them */
+  const KEEP = SHOW, WITHIN = 0.02, muS = +($("mu").value) > 0 ? +$("mu").value : 0.1;
   const sn = Math.sin(Math.PI / N), drives = allDrives(sun2);
   const st1 = [], st2 = [];
   for (let S = lo; S <= hi; S++) for (let P = lo; P <= hi; P++) {
@@ -725,20 +763,39 @@ function search(ev) {
         count++;
         if (t.signed ? r > 0 : r < 0 && !neg) continue;
         const err = Math.abs(Math.abs(r) / want - 1), teeth = S1 + P1 + S2 + P2;
-        if (best.length === SHOW && err > best[SHOW - 1].err) continue;
+        if (beff) { if (err <= WITHIN) best.push({r, err, teeth, S1, P1, S2, P2, d}); continue; }
+        if (best.length === KEEP && err > best[KEEP - 1].err) continue;
         const same = best.findIndex(b => Math.abs(b.r - r) <= 1e-12 * Math.abs(r));
         if (same >= 0) { if (best[same].teeth <= teeth) continue; best.splice(same, 1); }
         best.push({r, err, teeth, S1, P1, S2, P2, d});
         best.sort((a, b) => a.err - b.err || a.teeth - b.teeth);
-        if (best.length > SHOW) best.pop();
+        if (best.length > KEEP) best.pop();
       }
     }
   }
-  const best = [].concat(...per).sort((a, b) => a.err - b.err || a.teeth - b.teeth).slice(0, SHOW);
+  let best = [].concat(...per).sort((a, b) => a.err - b.err || a.teeth - b.teeth);
+  if (beff) { /* same ratio and drive: keep the fewest teeth */
+    const seen = new Map();
+    best = best.filter(b => { const key = b.r.toPrecision(12) + SHORT[b.d.fix]; if (seen.has(key)) return false; seen.set(key, 1); return true; });
+  }
+  /* driven efficiency with the best shift (a few ms each, so only for what is listed) */
+  const effOf = b => { const bs = SR.bestShifts(b.S1, b.P1, b.S2, b.P2, b.d, muS, sun2, N); return bs ? bs.fw : null; };
+  if (beff) {
+    /* rank by unshifted efficiency first (fast), then shift the leaders */
+    for (const b of best) b.e0 = SR.flow(SR.kOf(b.S1, b.P1, b.S2, b.P2), b.d, SR.meshEtas(b.S1, b.P1, b.S2, b.P2, muS)).eff;
+    best.sort((a, b) => b.e0 - a.e0);
+    best = best.slice(0, 3 * SHOW);
+    for (const b of best) b.eff = effOf(b);
+    best.sort((a, b) => (b.eff === null ? -1 : b.eff) - (a.eff === null ? -1 : a.eff) || a.err - b.err);
+    best = best.slice(0, SHOW);
+  } else {
+    best = best.slice(0, SHOW);
+    best.forEach((b, i) => { if (i < 30) b.eff = effOf(b); });
+  }
   LAST = best; LASTN = N;
   const ms = (performance.now() - t0).toFixed(0);
-  msg.textContent = best.length ? count.toLocaleString() + " designs x drives checked in " + ms + " ms." : "None fit with " + N + " planets. Widen the teeth range.";
-  body.innerHTML = '<option value="">' + (best.length ? "Pick 1 of " + best.length : "None") + "</option>" + best.map((b, i) => '<option value="' + i + '">' + fmtRatio(b.r) + ", " + UNITS_PCT(b.err) + " off, " + b.S1 + "-" + b.P1 + "-" + b.S2 + "-" + b.P2 + ", " + SHORT[b.d.inp] + "/" + SHORT[b.d.fix] + "/" + SHORT[b.d.out] + "</option>").join("");
+  msg.textContent = best.length ? count.toLocaleString() + " designs x drives checked in " + ms + " ms" + (beff ? ", most efficient within 2%." : ".") : "None fit with " + N + " planets. Widen the teeth range.";
+  body.innerHTML = '<option value="">' + (best.length ? "Pick 1 of " + best.length : "None") + "</option>" + best.map((b, i) => '<option value="' + i + '">' + fmtRatio(b.r) + ", " + UNITS_PCT(b.err) + " off, " + b.S1 + "-" + b.P1 + "-" + b.S2 + "-" + b.P2 + ", " + SHORT[b.d.inp] + "/" + SHORT[b.d.fix] + "/" + SHORT[b.d.out] + (b.eff === undefined ? "" : b.eff === null ? ", no good shift" : ", " + (100 * b.eff).toFixed(0) + "% eff") + "</option>").join("");
   body.value = "";
   return best;
 }
@@ -764,7 +821,8 @@ sizeDesign();
 D = design();
 renderChecks();
 renderStrength();
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "rpm", "mu", "oil", "carrier", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "tip"].forEach(i => $(i).addEventListener("change", refresh));
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "rpm", "mu", "oil", "carrier", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "tip",
+ "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });
   document.querySelector('button.lock[data-f="' + f + '"]').onclick = () => { setLock(f, !LOCK[f]); refresh(); };

@@ -94,7 +94,7 @@ test("search keeps direction and sign", () => {
   assert.ok(run("500", true).some(b => b.r < 0), "Negatives OK adds backwards outputs");
   assert.ok(run("-500", false).every(b => b.r < 0), "a leading - gives backwards only");
   assert.equal(run("500", false).length, 20);
-  assert.match(els.res.innerHTML, /<option value="0">[0-9.]+ : 1, [0-9.]+% off, \d+-\d+-\d+-\d+, (S1|R1)\/[A-Z0-9]+\/(S2|R2)<\/option>/);
+  assert.match(els.res.innerHTML, /<option value="0">[0-9.]+ : 1, [0-9.]+% off, \d+-\d+-\d+-\d+, (S1|R1)\/[A-Z0-9]+\/(S2|R2)(, \d+% eff|, no good shift)?<\/option>/);
 });
 
 test("input speed takes 0.5, 500:1 and 1:500", () => {
