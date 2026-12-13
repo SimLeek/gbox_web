@@ -14,7 +14,11 @@ rotation offset between P1 and P2.
 | `model_example/` | Output of the model script for S1=8, P1=13, S2=15, P2=24, 3 planets. |
 | `ratio.py` | Exact ratio for any input, fixed and output member, from the gear speed equations. |
 | `check.py`, `best.py`, `sun2.py` | Scripts used to check the original SEAMuscle selector against these rules. |
-| `lean/` | Lean4 + Mathlib proofs of the ratio formulas and the assembly rule. |
+| `lib/` | Shared code for other gearbox pages: `units.js` (values typed with units, no eval), `materials.js` (printed PLA, PETG, ABS, Nylon, PC), `gear_strength.js` (Lewis bending, Hertz contact), `housing.js` (ring and housing wall stress). |
+| `split_ring/split_ring_calc.js` | Split ring loads, strength checks and sizing, used by the viewer and the tests. |
+| `tests/` | `node --test tests/*.test.js`. Hand cases, Roark, Hertz, torque and planet balance for every drive, sizing, and the page run without a browser. |
+| `derivations/` | `ring.py` derives the ring wall formulas (sympy); `ring_fe.py` checks them with a frame model (numpy). |
+| `lean/` | Lean4 + Mathlib proofs of the ratio formulas and the assembly rule. `SplitRingLoads.lean` proves the torque and planet balance used for the loads. |
 | `bend/` | Bend2 proofs of the sun-in, ring-1-fixed ratio and the assembly rule. |
 
 ## Rules used
@@ -28,6 +32,19 @@ so both stages share the planet center distance:
 - Assembly with free planet offsets: (S + R) divisible by the planet count, per
   stage (stage 2 only when there is a real sun 2).
 - Planet spacing: (S + P) * sin(pi/N) > P + 2 + 0.25 (in modules).
+
+## Strength rules
+
+All loads are lossless and static, spur gears at 20 degrees.
+
+- Torques: sum T = 0 and sum T*k = 0, so T_out = -T_in / ratio and T_fix = -T_in - T_out. T_fix is what the housing holds.
+- Mesh force per planet: Ft = |T| / (N * r_pitch) * load sharing factor.
+- Tooth bending (Lewis): stress = Ft / (b m Y). Y from the roymech 20 degree full depth table, load at the tip by default (safer for printed gears) or near the middle. Ring teeth use the rack value. Planet teeth loaded on both flanks get 70% of the limit.
+- Surface (Hertz, ISO 6336 form): stress = ZE ZH sqrt(Ft / (b d1) * (u +- 1) / u), + for outside meshes and - for ring meshes.
+- Limits, as in freecad.actuators: bending 0.66 * yield, surface 0.5 * tensile strength. Red under 1, yellow under 1.5.
+- Ring 1 is the housing: its wall is checked for ring bending from N planet loads (radial Ft tan 20 and tangential Ft) plus twist T / (2 pi R^2 t), as von Mises, against the housing bending limit. Ring 2 gets the same check in the gear material.
+- Sizing: tooth stresses scale with 1 / (m1^2 b), so an Auto module or face width is solved directly; an Auto wall is found by bisection.
+- Not covered yet: efficiency, impact and speed factors, bolts and bearings, minimum printable module, and layer (Z) strength, so print gears and housing flat.
 
 ## Running
 
