@@ -77,16 +77,18 @@
     const walls = [
       {name: "Ring 1 and housing wall", ring: "r1", z: R1, mod: m1, mat: hous},
       {name: "Ring 2 wall", ring: "r2", z: R2, mod: m2, mat: gear}
-    ].map(w => {
+    ].filter(w => Ft[w.ring] > 0 || T[w.ring] !== 0).map(w => {
       const q = {n: N, rRoot: (w.mod * w.z / 2 + 1.25 * w.mod) * mm, Wr: Ft[w.ring] * Math.tan(a), Wt: Ft[w.ring], b: bm, T: T[w.ring]};
       const r = HS.ringWall(Object.assign({t: t * mm}, q));
       const allow = w.mat.bendAllow;
       checks.push({name: w.name, kind: "wall", stress: r.vm, allow, sf: allow / r.vm, exp: 0, rim: r.rim.sigma, tau: r.tau});
       return Object.assign({}, w, {q, allow, res: r});
     });
-    /* per planet, stage 1 pushes sideways and stage 2 pushes back (no carrier torque) */
-    const F1 = (Fp.s1 + Fp.r1), F2 = (Fp.s2 + Fp.r2);
-    const tilt = {F1, F2, Fc, couple: Math.abs(F1) * (b + GAP_MM) * mm};
+    /* per planet: stage 1 and stage 2 push sideways at the middles of their faces, a
+     * distance b + gap apart, and the carrier takes the rest at the middle of the
+     * axle. Their moment about that middle tilts the planet on its supports. */
+    const F1 = (Fp.s1 + Fp.r1), F2 = (Fp.s2 + Fp.r2), L = (b + GAP_MM) * mm;
+    const tilt = {F1, F2, Fc, couple: Math.abs(F2 - F1) * L / 2};
     const rOut = Math.max(m1 * R1 / 2 + 1.25 * m1, m2 * R2 / 2 + 1.25 * m2) + t;
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
     return {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,

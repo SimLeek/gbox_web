@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Split ring gearbox viewer</title>
-<meta name="claude:search" content="An interactive 3D model of a two-stage split ring planetary gearbox with joined planet gears. Turn the input with a slider or play button and every gear moves at its exact speed, with tooth phase and planet clearance checks. A ratio search lists the closest tooth counts for a target reduction and loads the one you pick. Also called a compound planetary or wolfrom gearbox calculator.">
+<meta name="claude:search" content="An interactive 3D model and strength calculator for a two-stage split ring planetary gearbox with joined planet gears. It sizes the module, face width and housing wall for 3D printed materials from the torque, with tooth bending, contact and housing safety factors. Turn the input with a slider or play button and every gear moves at its exact speed, with tooth phase and planet clearance checks. A ratio search lists the closest tooth counts for a target reduction and loads the one you pick. Also called a compound planetary or wolfrom gearbox calculator.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap">
 <style>
@@ -55,7 +55,13 @@ td button{min-height:36px;width:auto;padding:4px 12px}
 ul.checks{list-style:none;margin:0;padding:0}
 ul.checks li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
 ul.checks li span:last-child{text-align:right;font-weight:600}
-.good{color:var(--ok)}.bad{color:var(--bad)}
+.good{color:var(--ok)}.bad{color:var(--bad)}.mid{color:light-dark(#8a6300,#ffd84a)}
+.lk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
+.lk button{width:auto;font-size:13px;padding:4px 8px}
+button.lock[aria-pressed=true]{background:var(--panel);border-color:var(--soft)}
+input.badin{border-color:var(--bad)}
+details{font-size:14px}details summary{cursor:pointer;color:var(--soft);min-height:32px}
+ul.checks li small{display:block;color:var(--soft);font-weight:400}
 .note{font-size:14px;color:var(--soft)}
 #msg{min-height:1.5em}
 .warn{margin-top:10px;padding:10px 12px;border-radius:6px;border:1px solid var(--bad);display:grid;gap:8px}
@@ -93,8 +99,6 @@ ul.checks li span:last-child{text-align:right;font-weight:600}
       </div>
       <div class="row">
         <label>Planets<input id="n" type="number" min="2" max="12" step="1" value="3"></label>
-        <label>Module 1, mm<input id="m1" type="number" min="0.1" step="0.1" value="1"></label>
-        <label>Face, mm<input id="h" type="number" min="1" step="1" value="8"></label>
       </div>
       <label class="chk"><input id="sun2" type="checkbox" checked> Real second sun (sun 2)</label>
     </fieldset>
@@ -105,6 +109,42 @@ ul.checks li span:last-child{text-align:right;font-weight:600}
         <label>Output<select id="mout"></select></label>
       </div>
       <label>Input speed, turns per second <input id="spd" type="range" min="0.05" max="3" step="0.05" value="0.5"></label>
+    </fieldset>
+    <fieldset><legend>Size and strength</legend>
+      <p class="note">Type values with units, like 2 in or 50 kg*cm. Locked values are kept and Auto values are sized to the target safety factor.</p>
+      <div class="row">
+        <label>Input torque<span class="lk"><input id="tin" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="tin" aria-pressed="false">Auto</button></span></label>
+        <label>Output torque<span class="lk"><input id="tout" type="text" value="5 Nm" inputmode="decimal"><button type="button" class="lock" data-f="tout" aria-pressed="true">Locked</button></span></label>
+      </div>
+      <div class="row">
+        <label>Module 1<span class="lk"><input id="m1" type="text" value="1 mm" inputmode="decimal"><button type="button" class="lock" data-f="m1" aria-pressed="false">Auto</button></span></label>
+        <label>Outer diameter<span class="lk"><input id="od" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="od" aria-pressed="false">Auto</button></span></label>
+      </div>
+      <div class="row">
+        <label>Face width<span class="lk"><input id="h" type="text" value="8 mm" inputmode="decimal"><button type="button" class="lock" data-f="h" aria-pressed="true">Locked</button></span></label>
+        <label>Wall<span class="lk"><input id="t" type="text" value="3 mm" inputmode="decimal"><button type="button" class="lock" data-f="t" aria-pressed="false">Auto</button></span></label>
+      </div>
+      <div class="row">
+        <label>Target safety factor<input id="tsf" type="text" value="1.5" inputmode="decimal"></label>
+        <label>Load sharing factor<input id="ks" type="text" value="1" inputmode="decimal"></label>
+      </div>
+      <label>Gear material<select id="gmat"></select></label>
+      <label>Ring 1 and housing material<select id="hmat"></select></label>
+      <details><summary>Change material values</summary>
+        <p class="note">Leave a box empty to use the data sheet value shown in it.</p>
+        <div class="row">
+          <label>Gear stiffness<input id="gE" type="text"></label>
+          <label>Gear bending limit<input id="gB" type="text"></label>
+          <label>Gear surface limit<input id="gC" type="text"></label>
+        </div>
+        <div class="row">
+          <label>Housing stiffness<input id="hE" type="text"></label>
+          <label>Housing bending limit<input id="hB" type="text"></label>
+          <label>Housing surface limit<input id="hC" type="text"></label>
+        </div>
+      </details>
+      <label class="chk"><input id="tip" type="checkbox" checked> Bending load at the tooth tip (safer)</label>
+      <p class="note" id="sizemsg"></p>
     </fieldset>
     <fieldset><legend>View</legend>
       <label>Rings see-through <input id="fade" type="range" min="0" max="1" step="0.05" value="0.35"></label>
@@ -132,14 +172,23 @@ ul.checks li span:last-child{text-align:right;font-weight:600}
     <h2>Checks for this design</h2>
     <ul class="checks" id="checks"></ul>
     <p class="note" style="margin-top:10px">Gears are drawn as standard 20 degree involutes with no profile shift, so undercut on small gears does not show. Red gears fail a check.</p>
+    <h2 style="margin-top:28px">Strength</h2>
+    <ul class="checks" id="strength"></ul>
+    <p class="note" style="margin-top:10px">Safety factor is the allowed stress over the working stress: red under 1, yellow under 1.5. Bending uses Lewis with a 20 degree full depth form factor, surface stress uses Hertz contact (ISO 6336 form), and the housing wall is checked for ring bending from the planet loads plus twist from the held torque. Not covered yet: efficiency, impact or speed factors, bolts and bearings, and layer strength, so print gears and housing flat.</p>
   </div>
 </div></section>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="lib/units.js"></script>
+<script src="lib/materials.js"></script>
+<script src="lib/gear_strength.js"></script>
+<script src="lib/housing.js"></script>
+<script src="split_ring/split_ring_calc.js"></script>
 <script>
 {
-const TAU = Math.PI * 2, ALPHA = 20 * Math.PI / 180, BL = 0.1, GAP = 1, WALL = 3;
+const TAU = Math.PI * 2, ALPHA = 20 * Math.PI / 180, BL = 0.1, GAP = 1;
+const G = window.gbox, UN = G.units, MA = G.materials, SR = G.splitRing;
 const $ = id => document.getElementById(id);
 const NAMES = {s1: "sun 1", r1: "ring 1", s2: "sun 2", r2: "ring 2", c: "planet axles (carrier)"};
 
@@ -200,7 +249,8 @@ const ringErr = (rr, R, pr, P, f) => wrap(ext(pr, P, f) - intl(rr, R, f) - 0.5);
 
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
-const inputs = ["s1", "p1", "s2", "p2", "n", "m1", "h", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1"];
+const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "gmat", "hmat", "gE", "gB", "gC", "hE", "hB", "hC", "tip"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2) {
   const sn = Math.sin(Math.PI / N), why = [];
@@ -226,7 +276,7 @@ function driveOk(d) { return d.inp !== d.fix && d.inp !== d.out && d.fix !== d.o
 function design() {
   const g = id => Math.round(+$(id).value);
   const S1 = g("s1"), P1 = g("p1"), S2 = g("s2"), P2 = g("p2"), N = g("n");
-  const m1 = +$("m1").value || 1, h = +$("h").value || 8, sun2 = $("sun2").checked;
+  const sun2 = $("sun2").checked, m1 = STR ? STR.params.m1 : 1, h = STR ? STR.params.b : 8, t = STR ? Math.min(STR.params.t, 500) : 3;
   if ([S1, P1, S2, P2].some(v => !(v >= 3)) || !(N >= 2)) return null;
   const R1 = 2 * P1 + S1, R2 = 2 * P2 + S2, m2 = m1 * (S1 + P1) / (S2 + P2), cd = m1 * (S1 + P1) / 2;
   const phis = Array.from({length: N}, (_, i) => TAU * i / N);
@@ -234,7 +284,7 @@ function design() {
   const r1r = phis[0] - ext(p1r[0], P1, phis[0]) * TAU / R1;
   const p2r = phis.map(f => f - (intl(0, R2, f) + 0.5) * TAU / P2);
   const s2r = phis[0] - (0.5 - ext(p2r[0], P2, phis[0] + Math.PI)) * TAU / S2;
-  return {S1, P1, S2, P2, N, R1, R2, m1, m2, cd, h, sun2, phis, p1r, r1r, p2r, s2r};
+  return {S1, P1, S2, P2, N, R1, R2, m1, m2, cd, h, t, sun2, phis, p1r, r1r, p2r, s2r};
 }
 
 /* pose every member for input angle th, fixed member held at 0 */
@@ -276,7 +326,7 @@ function gearMesh(z, m, z0, z1, mat) {
   return new THREE.Mesh(g, mat);
 }
 function ringMesh(z, m, z0, z1, mat) {
-  const rout = m * z / 2 + 1.25 * m + WALL, shape = new THREE.Shape();
+  const rout = m * z / 2 + 1.25 * m + D.t, shape = new THREE.Shape();
   shape.absarc(0, 0, rout, 0, TAU, false);
   shape.holes.push(new THREE.Path(outline(z, m, true)));
   const g = new THREE.ExtrudeGeometry(shape, {depth: z1 - z0, bevelEnabled: false, curveSegments: 96});
@@ -311,7 +361,7 @@ function build() {
     return {grp, a, b};
   });
   for (const k of ["s1", "r1", "r2", "s2"]) if (parts[k]) scene.add(parts[k]);
-  const R = D.m2 * D.R2 / 2 + 1.25 * D.m2 + WALL, R1o = D.m1 * D.R1 / 2 + 1.25 * D.m1 + WALL, big = Math.max(R, R1o);
+  const R = D.m2 * D.R2 / 2 + 1.25 * D.m2 + D.t, R1o = D.m1 * D.R1 / 2 + 1.25 * D.m1 + D.t, big = Math.max(R, R1o);
   controls.target.set(0, 0, z3 / 2);
   camera.position.set(big * 1.6, -big * 2.2, z3 / 2 + big * 1.6);
   camera.near = big / 50; camera.far = big * 40; camera.updateProjectionMatrix();
@@ -377,6 +427,111 @@ function renderChecks() {
   D.flags = a;
 }
 
+/* ---------- size and strength (split_ring/split_ring_calc.js) ---------- */
+let STR = null;
+const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
+const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
+const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain",
+              gE: "pressure", gB: "pressure", gC: "pressure", hE: "pressure", hB: "pressure", hC: "pressure"};
+const UNIT = {};
+function setLock(f, on) {
+  LOCK[f] = on;
+  const b = document.querySelector('button.lock[data-f="' + f + '"]');
+  b.setAttribute("aria-pressed", on ? "true" : "false"); b.textContent = on ? "Locked" : "Auto";
+  if (on && PAIRS[f]) setLock(PAIRS[f], false);
+  if (!on && (f === "tin" || f === "tout") && !LOCK[PAIRS[f]]) setLock(PAIRS[f], true);
+}
+/* read a field: value in base units, or undefined if empty; marks bad input */
+function val(id, need) {
+  const el = $(id), txt = el.value.trim();
+  el.classList.remove("badin"); el.title = "";
+  if (!txt) { if (need) el.classList.add("badin"); return undefined; }
+  try {
+    const r = UN.parse(txt, KIND[id]);
+    if (!isFinite(r.value)) throw new Error("not a number");
+    if (r.unit) UNIT[id] = UN.displayName(KIND[id], r.unit);
+    return r.value;
+  } catch (e) { el.classList.add("badin"); el.title = String(e.message || e); return null; }
+}
+function show(id, v) { $(id).value = UN.format(v, KIND[id], UNIT[id], 4); $(id).classList.remove("badin"); }
+function fillMaterials() {
+  const names = Object.keys(MA.MATERIALS);
+  for (const [id, def] of [["gmat", "PETG (Ultimaker)"], ["hmat", "PETG (Ultimaker)"]]) {
+    const cur = $(id).value || def;
+    $(id).innerHTML = names.map(n => '<option value="' + n + '">' + n + '</option>').join("");
+    $(id).value = names.includes(cur) ? cur : def;
+  }
+}
+function material(sel, e, b, c) {
+  const base = MA.resolve($(sel).value);
+  $(e).placeholder = UN.format(base.E, "pressure", "GPa", 4);
+  $(b).placeholder = UN.format(base.bendAllow, "pressure", "MPa", 3);
+  $(c).placeholder = UN.format(base.contactAllow, "pressure", "MPa", 3);
+  return MA.resolve($(sel).value, {E: val(e), bendAllow: val(b), contactAllow: val(c)});
+}
+function sizeDesign() {
+  STR = null;
+  const g = id => Math.round(+$(id).value);
+  const S1 = g("s1"), P1 = g("p1"), S2 = g("s2"), P2 = g("p2"), N = g("n"), d = drive(), sun2 = $("sun2").checked;
+  const msg = $("sizemsg"); msg.textContent = "";
+  if ([S1, P1, S2, P2].some(v => !(v >= 3)) || !(N >= 2) || !driveOk(d)) return;
+  const r = SR.ratioOf(SR.kOf(S1, P1, S2, P2), d);
+  if (!isFinite(r) || r === 0) { msg.textContent = "This drive has no ratio, so there is nothing to size."; return; }
+  const gearMat = material("gmat", "gE", "gB", "gC"), housingMat = material("hmat", "hE", "hB", "hC");
+  const target = val("tsf"), ks = val("ks"), m1 = val("m1"), od = val("od"), b = val("h"), t = val("t");
+  const Tin = val("tin", LOCK.tin), Tout = val("tout", LOCK.tout);
+  const good = x => x > 0;
+  const T = LOCK.tin ? Tin : Tout;
+  if (!good(T)) { msg.textContent = "Type the " + (LOCK.tin ? "input" : "output") + " torque, like 5 Nm."; return; }
+  if (!good(target) || !good(ks)) { msg.textContent = "The target safety factor and load sharing factor must be above 0."; return; }
+  const p = {S1, P1, S2, P2, N, sun2, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat, housingMat,
+             m1: good(m1) ? m1 : 1, b: good(b) ? b : 8, t: good(t) ? t : 3};
+  if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
+  const lock = {m1: LOCK.m1 || LOCK.od, b: LOCK.h, t: LOCK.t};
+  let s;
+  if (LOCK.od) {
+    if (!good(od)) { msg.textContent = "Type the outer diameter, or set it to Auto."; return; }
+    const c = (S1 + P1) / (S2 + P2), K = 2 * Math.max((2 * P1 + S1) / 2 + 1.25, c * ((2 * P2 + S2) / 2 + 1.25));
+    for (let i = 0; i < 30; i++) {
+      p.m1 = (od - 2 * p.t) / K;
+      if (!(p.m1 > 0)) { msg.textContent = "The wall takes up the whole outer diameter. Make it bigger or lock a thinner wall."; return; }
+      s = SR.size(p, lock, target);
+      if (Math.abs(s.params.t - p.t) < 1e-6) break;
+      p.t = s.params.t;
+    }
+  } else s = SR.size(p, lock, target);
+  STR = s;
+  const q = s.params, a = s.result;
+  if (!LOCK.m1) show("m1", q.m1);
+  if (!LOCK.od) show("od", a.outerDiameter);
+  if (!LOCK.h) show("h", q.b);
+  if (!LOCK.t) show("t", q.t);
+  if (!LOCK.tin) show("tin", Math.abs(a.T[d.inp]));
+  if (!LOCK.tout) show("tout", Math.abs(a.T[d.out]));
+  if (a.wallUnreachable) msg.textContent = "No wall thickness reaches the target. The ring teeth carry too much load for this material, so lower the torque or raise the module.";
+  else if (lock.m1 && lock.b && a.worst && a.worst.kind !== "wall" && a.worst.sf < target) msg.textContent = "Module and face width are both locked, so the teeth are below the target. Set one to Auto to size it.";
+}
+function renderStrength() {
+  const ul = $("strength");
+  if (!STR) { ul.innerHTML = "<li><span>" + ($("sizemsg").textContent || "Set a valid design, drive and torque to see the strength checks.") + "</span><span></span></li>"; return; }
+  const a = STR.result, d = drive(), MPa = v => UN.fmt(v / 1e6, 3), Nm = v => UN.format(Math.abs(v), "torque", UNIT.tout || UNIT.tin, 4);
+  const cls = sf => ({red: "bad", yellow: "mid", ok: "good"})[MA.rate(sf)];
+  const rows = [];
+  rows.push(["Input and output torque", Nm(a.T[d.inp]) + " in, " + Nm(a.T[d.out]) + " out"]);
+  rows.push(["Torque the fixed " + NAMES[d.fix] + " passes to the housing", Nm(a.housingTorque)]);
+  if (d.fix === "r1") rows.push(["Each planet pushes on ring 1", UN.fmt(a.ringLoad.Ft, 4) + " N around, " + UN.fmt(a.ringLoad.Fr, 4) + " N outward"]);
+  rows.push(["Tilting moment on each planet, carried by its supports", UN.fmt(a.tilt.couple, 3) + " Nm"]);
+  rows.push(["Outer diameter", UN.format(a.outerDiameter, "length", UNIT.od, 4)]);
+  for (const c of a.checks) {
+    const sub = (c.kind === "bend" ? "bending, Y " + UN.fmt(c.Y, 3) + (c.reversed ? ", loaded both ways so 70% limit" : "") :
+                 c.kind === "contact" ? "surface (pitting)" : "ring bending " + MPa(c.rim) + " MPa, twist " + MPa(c.tau) + " MPa");
+    rows.push([c.name + "<small>" + MPa(c.stress) + " of " + MPa(c.allow) + " MPa, " + sub + "</small>",
+               '<span class="' + cls(c.sf) + '">' + UN.fmt(c.sf, 3) + "</span>"]);
+  }
+  if (a.worst) rows.push(["Weakest point", '<span class="' + cls(a.worst.sf) + '">' + a.worst.name + "</span>"]);
+  for (const f of a.flags) rows.push(['<span class="mid">' + f + "</span>", ""]);
+  ul.innerHTML = rows.map(([l, v]) => "<li><span>" + l + "</span><span>" + v + "</span></li>").join("");
+}
 /* ---------- per-frame update ---------- */
 function update() {
   if (!D || !driveOk(drive())) return;
@@ -469,31 +624,41 @@ function search(ev) {
 }
 
 /* ---------- wiring ---------- */
-function save() { try { localStorage.setItem("splitring", JSON.stringify(Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])))); } catch (e) {} }
+function save() { try { const o = Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])); o.locks = LOCK; o.units = UNIT; localStorage.setItem("splitring", JSON.stringify(o)); } catch (e) {} }
 function restore() {
   try {
     const s = JSON.parse(localStorage.getItem("splitring") || "{}");
     if (s.sun2 !== undefined) $("sun2").checked = s.sun2;
-    fillSelects();
-    for (const i of inputs) if (s[i] !== undefined && $(i).type !== "checkbox") $(i).value = s[i];
-  } catch (e) { fillSelects(); }
+    fillSelects(); fillMaterials();
+    for (const i of inputs) if (s[i] !== undefined) { if ($(i).type === "checkbox") $(i).checked = s[i]; else $(i).value = s[i]; }
+    if (s.locks) for (const f in LOCK) if (s.locks[f] !== undefined) LOCK[f] = !!s.locks[f];
+    for (const f in LOCK) setLock(f, LOCK[f]);
+    if (s.units) Object.assign(UNIT, s.units);
+  } catch (e) { fillSelects(); fillMaterials(); }
 }
-function refresh() { D = design(); if (renderer) build(); renderChecks(); save(); }
+function refresh() { sizeDesign(); D = design(); if (renderer) build(); renderChecks(); renderStrength(); save(); }
 
 restore();
+sizeDesign();
 D = design();
 renderChecks();
-["s1", "p1", "s2", "p2", "n", "m1", "h"].forEach(i => $(i).addEventListener("change", refresh));
+renderStrength();
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "gmat", "hmat", "gE", "gB", "gC", "hE", "hB", "hC", "tip"].forEach(i => $(i).addEventListener("change", refresh));
+for (const f in LOCK) {
+  $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });
+  document.querySelector('button.lock[data-f="' + f + '"]').onclick = () => { setLock(f, !LOCK[f]); refresh(); };
+}
 $("sn").addEventListener("change", () => { search(); save(); });
 $("sun2").addEventListener("change", () => { fillSelects(); refresh(); });
-["min", "mfix", "mout"].forEach(i => $(i).addEventListener("change", () => { renderChecks(); save(); }));
+
+["min", "mfix", "mout"].forEach(i => $(i).addEventListener("change", refresh));
 ["spd", "fade", "expl"].forEach(i => $(i).addEventListener("input", save));
 $("ang").addEventListener("input", () => { theta = +$("ang").value * Math.PI / 180; renderChecks(); });
 $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; renderChecks(); };
 $("reset").onclick = () => { theta = 0; $("ang").value = 0; renderChecks(); };
 $("sform").addEventListener("submit", e => { search(e); save(); });
 search();
-window.splitRing = {pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search};
+window.splitRing = {pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh};
 try {
   if (!(window.THREE && THREE.OrbitControls)) throw new Error("no library");
   initScene(); build(); resize(); requestAnimationFrame(t => { last = t; loop(t); });
