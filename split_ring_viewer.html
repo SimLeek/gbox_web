@@ -49,8 +49,6 @@ button.go{background:var(--yel);color:#101418;border-color:#e0b800}
 table{border-collapse:collapse;width:100%;font-size:15px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
 th{font-size:13px;color:var(--soft);font-weight:600}
-tr.pick{cursor:pointer}tr.pick:hover td{background:var(--panel)}
-tr.cur td{background:color-mix(in srgb,var(--yel) 35%,transparent)}
 td button{min-height:36px;width:auto;padding:4px 12px}
 ul.checks{list-style:none;margin:0;padding:0}
 ul.checks li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
@@ -63,7 +61,7 @@ button.lock[aria-pressed=true]{background:color-mix(in srgb,#c62f35 22%,var(--bg
 .tip{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
 .err{padding:8px 10px;border-radius:4px;background:color-mix(in srgb,var(--bad) 16%,var(--bg));color:var(--ink);font-size:14px}
 .err[hidden]{display:none}
-table.res{font-size:14px}table.res th,table.res td{padding:6px 4px}
+label.wide{display:block}label.wide select{width:100%;font-variant-numeric:tabular-nums}
 .bar{display:block;position:relative;height:8px;border-radius:4px;background:var(--line);margin:4px 0 2px;overflow:hidden}
 .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
 .bar i.good{background:var(--ok)}.bar i.mid{background:#d9a400}.bar i.bad{background:var(--bad)}
@@ -102,15 +100,17 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
     <fieldset><legend>Find by ratio</legend>
       <p class="note">Type a target ratio, like 500, 500:1, or 1/500</p>
       <form id="sform" class="search">
-        <label><span class="tip" title="Input turns : output turns. Speed-up: 1:500. Add - to match direction.">Target</span><input id="tgt" type="text" value="500" inputmode="decimal"></label>
+        <label><span class="tip" title="Input turns : output turns. Speed-up: 1:500. Start with - for backwards only.">Target</span><input id="tgt" type="text" value="500" inputmode="decimal"></label>
         <label>Planets<select id="sn"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select></label>
         <label>Teeth from<input id="lo" type="number" min="3" step="1" value="8"></label>
         <label>Teeth to<input id="hi" type="number" min="4" step="1" value="40"></label>
         <label>Sun 1 =<input id="fs1" type="number" min="3" step="1" placeholder="any"></label>
+        <label><span class="tip" title="How many closest designs to list">Show</span><input id="cnt" type="number" min="1" max="200" step="1" value="10"></label>
+        <label class="chk"><input id="neg" type="checkbox"><span class="tip" title="Also list outputs that turn backwards">Negatives OK</span></label>
         <button class="go" type="submit">Search</button>
       </form>
       <div id="msg" class="note"></div>
-      <div class="scroll"><table class="res"><thead><tr><th>Ratio</th><th><span class="tip" title="Ratio error vs target">Off</span></th><th>S1</th><th>P1</th><th>S2</th><th>P2</th><th><span class="tip" title="Input / fixed / output">Drive</span></th></tr></thead><tbody id="res"></tbody></table></div>
+      <label class="wide"><span class="tip" title="Ratio, error, teeth S1-P1-S2-P2, drive in/fixed/out">Results</span><select id="res"></select></label>
     </fieldset>
     <fieldset><legend>Size and strength</legend>
       <p class="note">Units OK: 2 in, 50 kg*cm. &#x1F512; kept, &#x1F513; sized to target.</p>
@@ -216,7 +216,7 @@ const ratioF = (k, d) => (k[d.out] - k[d.fix]) / (k[d.inp] - k[d.fix]);
 function fmtRatio(r) {
   if (!isFinite(r) || r === 0) return "none";
   const a = Math.abs(r), sg = r < 0 ? "-" : "";
-  return a < 1 ? sg + (1 / a).toFixed(2) + " : 1" : sg + "1 : " + a.toFixed(4);
+  return a < 1 ? sg + (1 / a).toFixed(2) + " : 1" : sg + "1 : " + a.toFixed(2);
 }
 
 /* ---------- involute outlines (same as split_ring_model.py) ---------- */
@@ -255,7 +255,7 @@ const ringErr = (rr, R, pr, P, f) => wrap(ext(pr, P, f) - intl(rr, R, f) - 0.5);
 
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
-const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1",
+const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg",
   "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "gmat", "gE", "gB", "gC", "tip"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2) {
@@ -436,7 +436,7 @@ function renderChecks() {
     $("warnbtn").textContent = "Find " + D.N + "-planet designs near " + fmtRatio(r);
     $("warnbtn").onclick = () => {
       $("sn").value = Math.min(12, Math.max(2, D.N)); $("tgt").value = targetText(r);
-      search(); save(); $("res").scrollIntoView({block: "nearest"});
+      search(); save(); $("res").scrollIntoView({block: "nearest"}); $("res").focus();
     };
   }
   const rows = [
@@ -608,7 +608,7 @@ function loop(t) {
 }
 
 /* ---------- ratio search ---------- */
-/* "500" or "500:1" (input turns : output turns) or "1/500" (output / input).
+/* "500", "500:1" (input turns : output turns) and "1/500" (output / input) are one reduction; "1:500" is a speed-up.
  * Returns {v: output speed / input speed, signed: a sign was typed}. */
 function parseTarget(txt) {
   const s = String(txt).replace(/\s+/g, "");
@@ -628,7 +628,7 @@ function loadResult(i) {
   const b = LAST[i]; if (!b) return;
   $("s1").value = b.S1; $("p1").value = b.P1; $("s2").value = b.S2; $("p2").value = b.P2; $("n").value = LASTN;
   fillSelects(); $("min").value = b.d.inp; $("mfix").value = b.d.fix; $("mout").value = b.d.out;
-  $("res").querySelectorAll("tr").forEach(x => x.classList.toggle("cur", +x.dataset.i === i));
+  $("res").value = String(i);
   refresh();
 }
 /* searches every usable drive at once: input on stage 1, output on stage 2, any fixed */
@@ -639,10 +639,11 @@ function search(ev) {
   const N = Math.round(+$("sn").value), sun2 = $("sun2").checked, fs = $("fs1").value.trim() ? Math.round(+$("fs1").value) : 0;
   if (!t) { msg.textContent = "Type a target ratio, like 500, 500:1, or 1/500"; return; }
   if (!(lo >= 3 && hi >= lo) || !(N >= 2)) { msg.textContent = "Check teeth range and planets."; return; }
-  /* match the size of the ratio either way, so 500 finds a 500:1 reduction and a 1:500 speed-up;
-   * a typed minus sign also asks the output to turn backwards */
-  const big = x => Math.max(Math.abs(x), 1 / Math.abs(x));
-  const sn = Math.sin(Math.PI / N), drives = allDrives(sun2), tv = big(t.v);
+  /* direction counts: 500:1 finds reductions, 1:500 finds speed-ups. Backwards outputs
+   * only with Negatives OK, or only them when the target starts with - */
+  const want = Math.abs(t.v), neg = $("neg").checked;
+  const SHOW = Math.min(200, Math.max(1, Math.round(+$("cnt").value) || 10));
+  const sn = Math.sin(Math.PI / N), drives = allDrives(sun2);
   const st1 = [], st2 = [];
   for (let S = lo; S <= hi; S++) for (let P = lo; P <= hi; P++) {
     if ((S + P) * sn <= P + CL) continue;
@@ -650,8 +651,7 @@ function search(ev) {
     if (!sun2 || (2 * (S + P)) % N === 0) st2.push([S, P]);
   }
   if (st1.length * st2.length * drives.length > 2e8) { msg.textContent = "Range too wide. Narrow the teeth range."; return; }
-  /* best few per drive, so one dense drive can't crowd out the rest */
-  const per = drives.map(() => []), K = 3, SHOW = 12, MAXERR = 0.05, t0 = performance.now();
+  const per = drives.map(() => []), t0 = performance.now();
   let count = 0;
   for (const [S1, P1] of st1) {
     const R1 = 2 * P1 + S1;
@@ -663,27 +663,23 @@ function search(ev) {
         const r = (k[d.out] - k[d.fix]) / den;
         if (!isFinite(r) || r === 0) continue;
         count++;
-        if (t.signed && r > 0 !== t.v > 0) continue;
-        const err = Math.abs(big(r) - tv) / tv, teeth = S1 + P1 + S2 + P2;
-        if (best.length === K && err > best[K - 1].err) continue;
+        if (t.signed ? r > 0 : r < 0 && !neg) continue;
+        const err = Math.abs(Math.abs(r) / want - 1), teeth = S1 + P1 + S2 + P2;
+        if (best.length === SHOW && err > best[SHOW - 1].err) continue;
         const same = best.findIndex(b => Math.abs(b.r - r) <= 1e-12 * Math.abs(r));
         if (same >= 0) { if (best[same].teeth <= teeth) continue; best.splice(same, 1); }
         best.push({r, err, teeth, S1, P1, S2, P2, d});
         best.sort((a, b) => a.err - b.err || a.teeth - b.teeth);
-        if (best.length > K) best.pop();
+        if (best.length > SHOW) best.pop();
       }
     }
   }
-  const all = [].concat(...per).sort((a, b) => a.err - b.err || a.teeth - b.teeth);
-  const best = all.filter((b, i) => i === 0 || b.err <= MAXERR).slice(0, SHOW);
+  const best = [].concat(...per).sort((a, b) => a.err - b.err || a.teeth - b.teeth).slice(0, SHOW);
   LAST = best; LASTN = N;
   const ms = (performance.now() - t0).toFixed(0);
   msg.textContent = best.length ? count.toLocaleString() + " designs x drives checked in " + ms + " ms." : "None fit with " + N + " planets. Widen the teeth range.";
-  body.innerHTML = best.map((b, i) => '<tr class="pick" data-i="' + i + '"><td>' + fmtRatio(b.r) + '</td><td>' + UNITS_PCT(b.err) + '</td><td>' + b.S1 + '</td><td>' + b.P1 + '</td><td>' + b.S2 + '</td><td>' + b.P2 + '</td><td>' + SHORT[b.d.inp] + "/" + SHORT[b.d.fix] + "/" + SHORT[b.d.out] + '</td></tr>').join("");
-  body.querySelectorAll("tr").forEach(tr => tr.onclick = () => {
-    loadResult(+tr.dataset.i);
-    $("view").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest"});
-  });
+  body.innerHTML = '<option value="">' + (best.length ? "Pick 1 of " + best.length : "None") + "</option>" + best.map((b, i) => '<option value="' + i + '">' + fmtRatio(b.r) + ", " + UNITS_PCT(b.err) + " off, " + b.S1 + "-" + b.P1 + "-" + b.S2 + "-" + b.P2 + ", " + SHORT[b.d.inp] + "/" + SHORT[b.d.fix] + "/" + SHORT[b.d.out] + "</option>").join("");
+  body.value = "";
   return best;
 }
 function UNITS_PCT(x) { return (100 * x < 0.001 ? "0" : String(+(100 * x).toPrecision(2))) + "%"; }
@@ -722,6 +718,7 @@ $("ang").addEventListener("input", () => { theta = +$("ang").value * Math.PI / 1
 $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; renderChecks(); };
 $("reset").onclick = () => { theta = 0; $("ang").value = 0; renderChecks(); };
 $("sform").addEventListener("submit", e => { search(e); save(); });
+$("res").addEventListener("change", () => { if ($("res").value !== "") loadResult(+$("res").value); });
 search();
 window.splitRing = {pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
   parseTarget, loadResult, results: () => LAST, driveErr: () => driveErr(drive())};

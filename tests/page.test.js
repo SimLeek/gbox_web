@@ -62,7 +62,7 @@ test("500, 500:1 and 1/500 are the same target", () => {
 
 test("search covers every drive and loading a row sets the drive", () => {
   const {ctx, els} = load(PAGE);
-  els.tgt.value = "28.54"; els.sun2.checked = true; els.sn.value = "3";
+  els.tgt.value = "28.54"; els.sun2.checked = true; els.sn.value = "3"; els.cnt.value = "40"; els.neg.checked = true;
   const best = ctx.splitRing.search();
   const drives = new Set(best.map(b => b.d.inp + b.d.fix + b.d.out));
   assert.ok(drives.size >= 2, "drives " + [...drives]);
@@ -79,4 +79,20 @@ test("search covers every drive and loading a row sets the drive", () => {
   const r = ctx.splitRing.strength().result.ratio;
   assert.ok(Math.abs(r - b.r) <= 1e-9 * Math.abs(b.r), "ratio " + r + " vs " + b.r);
   assert.equal(els.bigratio.textContent.replace(/ /g, ""), ctx.fmtRatio ? ctx.fmtRatio(b.r).replace(/ /g, "") : els.bigratio.textContent.replace(/ /g, ""));
+});
+
+test("search keeps direction and sign", () => {
+  const {ctx, els} = load(PAGE);
+  els.sn.value = "3"; els.sun2.checked = true; els.cnt.value = "20";
+  const run = (t, neg) => { els.tgt.value = t; els.neg.checked = neg; return ctx.splitRing.search(); };
+  const up = run("1:500", false);
+  assert.ok(up.length > 0 && up.every(b => b.r > 1), "1:500 gives speed-ups only");
+  for (const t of ["500", "500:1", "1/500"]) {
+    const dn = run(t, false);
+    assert.ok(dn.length > 0 && dn.every(b => b.r > 0 && b.r < 1), t + " gives forward reductions only");
+  }
+  assert.ok(run("500", true).some(b => b.r < 0), "Negatives OK adds backwards outputs");
+  assert.ok(run("-500", false).every(b => b.r < 0), "a leading - gives backwards only");
+  assert.equal(run("500", false).length, 20);
+  assert.match(els.res.innerHTML, /<option value="0">[0-9.]+ : 1, [0-9.]+% off, \d+-\d+-\d+-\d+, (S1|R1)\/[A-Z0-9]+\/(S2|R2)<\/option>/);
 });
