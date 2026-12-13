@@ -27,7 +27,7 @@
   /* the carrier: a free plate in the gap with a bearing hole on each joined planet's
    * axle. 3 mm thick, 0.5 mm clear of each gear face, holes 0.25 mm over the axle,
    * 2 mm of plate around each hole. With it the gap is 4 mm. */
-  const CARRIER = {t: 3, clear: 0.5, holeClear: 0.25, rim: 2, boreClear: 0.2, pinYield: 200e6, pinK: 49, plasticK: 0.2, capRim: 3};
+  const CARRIER = {t: 3, clear: 0.5, holeClear: 0.25, rim: 2, boreClear: 0.2, pinYield: 140e6, pinK: 120, pinE: 100e9, pinNu: 0.31, pinName: "Brass C360", plasticK: 0.2, capRim: 3};
   /* carrier types: "none"; "mid" (the plate above, true also means it); "pin": two plates,
    * one under stage 1 and one over stage 2, joined by a pin through a bore in each joined
    * planet. The planet turns on its pin along its whole length. Pin: p.pinMat {name, yield,
@@ -386,7 +386,7 @@
         ch = fit.find(x => x.pinOk && x.rimOk) || fit.find(x => x.pinOk) || fit.reduce((u, x) => (!u || pinMin(x) > pinMin(u) ? x : u), null) || at(PIN_SIZES[0]);
         ch.auto = true;
       }
-      Object.assign(car, ch, {aPin: aPin / mm, Lb: Lb / mm, axleR: cr0.axle, Tax, F: bl.F, M: bl.M, pinM: bl.pinM, axleM: bl.axleM, pinR: bl.R, integ: bl.integ, peak: bl.peak});
+      Object.assign(car, ch, {aPin: aPin / mm, Lb: Lb / mm, axleR: cr0.axle, Tax, F: bl.F, M: bl.M, pinM: bl.pinM, axleM: bl.axleM, pinR: bl.R, integ: bl.integ, peak: bl.peak, linName: ctype === "pin" && liningOf(p) ? liningOf(p).mat.name : null});
       if (ctype === "pin") {
         /* largest bore keeping the rim and the planet wall at the target, smallest pin
          * that keeps the pin and its bore pressure there (0.1 mm steps) */
@@ -402,7 +402,7 @@
           const kb = c.name.indexOf("P1") >= 0 ? ch.kb1 : ch.kb2, mB = c.name.indexOf("P1") >= 0 ? ch.mB1 : ch.mB2;
           if (kb > 1) { c.stress *= kb; c.sf = c.allow / c.stress; c.kb = kb; c.mB = mB; }
         }
-        checks.push({name: "Carrier pin bending (" + ((p.pinMat && p.pinMat.name) || "Steel S235") + ")", kind: "pin", stress: ch.pinS, allow: pinYield, sf: ch.sf.pin, exp: 1});
+        checks.push({name: "Carrier pin bending (" + ((p.pinMat && p.pinMat.name) || CARRIER.pinName) + ")", kind: "pin", stress: ch.pinS, allow: pinYield, sf: ch.sf.pin, exp: 1});
       }
       checks.push({name: ctype === "pin" ? "Planet on pin: bearing pressure" : "Planet axle in plate: bearing pressure", kind: "bearing", stress: ch.press, allow: allowB, sf: ch.sf.press, exp: 1});
       checks.push({name: ctype === "pin" ? "Planet tube between stages" : "Planet axle between stages", kind: "axle", stress: ch.axleVm, allow: allowB, sf: ch.sf.axle, exp: 1, rim: ch.sb, tau: ch.tau});
@@ -524,8 +524,8 @@
         const Rcond = Math.log((cp.hole + CARRIER.rim) / cp.hole) / (2 * Math.PI * kPlate * cp.t * mm);
         const Aconv = 2 * Math.PI * (cp.rOut * cp.rOut - cp.rIn * cp.rIn) * mm * mm / N, Rconv = 1 / (hIn * Aconv);
         const Ra = Rpin + (Rcond + Rconv) / 2;
-        const lin = liningOf(p), pm = p.pinMat || {}, Ep = pm.E || 190e9, np = pm.nu || 0.29;
-        const Eb = lin ? (lin.mat.E || 190e9) : gear.E, nb = lin ? (lin.mat.nu || 0.3) : (gear.nu || 0.38);
+        const lin = liningOf(p), pm = p.pinMat || {}, Ep = pm.E || CARRIER.pinE, np = pm.nu || CARRIER.pinNu;
+        const Eb = lin ? (lin.mat.E || CARRIER.pinE) : gear.E, nb = lin ? (lin.mat.nu || CARRIER.pinNu) : (gear.nu || 0.38);
         const wPeak = car.peak, aC = contactHalf(wPeak, rp, car.rb * mm, Ep, np, Eb, nb), phi0 = aC / (car.rb * mm);
         const rRoot = Math.min(m1 * (P1 / 2 - 1.25 + sh.x.p1), m2 * (P2 / 2 - 1.25 + sh.x.p2)) * mm;
         const sp = boreSpread(car.rb * mm, car.rbo * mm, rRoot, lin ? lin.mat.k : kg, kg, phi0);

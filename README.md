@@ -187,6 +187,9 @@ fourth metal. Metal values are the makeitfrom.com "Tensile Strength: Yield (Proo
 | Copper C110 | "260 MPa" | "390 W/m-K" | "120 GPa" | "0.34" | https://makeitfrom.com/material-properties/Half-Hard-H02-C11000-Copper |
 | Aluminum 6061-T6 | "270 MPa" | "170 W/m-K" | "69 GPa" | "0.33" | https://www.makeitfrom.com/material-properties/6061-T6-Aluminum |
 
+Every metal part (pin, carrier plates, lining) defaults to brass: corrosion resistant,
+and galvanically close to the other metals it touches, where copper or aluminum against
+steel would corrode. The calc also falls back to brass for a pin with no material given.
 Hardened dowel pins are much stronger: type their yield under Pin Material Overrides.
 Printed plastic conductivity (100% infill, about 22 deg C): PLA 0.182, PET-G 0.198, ABS
 0.172 W/mK, Table 5 of "Experimental Investigation of Thermal Conductivity of Selected
@@ -257,6 +260,10 @@ pin, 0.5 mm lining):
 | 10000 | steel 1.5 mm | printed | 232.5 C | 91.1 C |
 | 10000 | steel 1.5 mm | aluminum | 143.5 C | 75.2 C |
 | 10000 | copper 1.5 mm | aluminum | 120.9 C | 69.6 C |
+
+With the page defaults (brass pin, brass plates, 0.5 mm brass lining) the same gearbox
+runs 31.0 C at 1000 rpm and 78.9 C at 10000 rpm (auto pin 2 mm). Brass plates and
+aluminum plates come out the same: plate face cooling, not the plate metal, limits it.
 
 PETG's limit is 76.2 C. Copper and brass linings give the same result (both spread it
 fully). 12-8-22-14 at 10000 rpm stays above 200 C in every case. Not modelled: rolling

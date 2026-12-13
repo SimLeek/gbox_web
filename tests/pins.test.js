@@ -15,7 +15,7 @@ const base = (S1, P1, S2, P2, m1, extra) => Object.assign({S1, P1, S2, P2, N: 4,
 test("pin materials: sourced yield and conductivity, overrides", () => {
   const want = {"Steel S235": [200, 49], "Stainless 304": [230, 16], "Brass C360": [140, 120], "Copper C110": [260, 390], "Aluminum 6061-T6": [270, 170]};
   for (const n in want) { const r = M.resolvePin(n); close(r.yield, want[n][0] * MPa, 1e-12, n); assert.equal(r.k, want[n][1]); }
-  assert.equal(M.resolvePin("nope").name, "Steel S235");
+  assert.equal(M.resolvePin("nope").name, "Brass C360"); assert.equal(M.DEFAULT_METAL, "Brass C360");
   const o = M.resolvePin("Brass C360", {yield: 300 * MPa, k: null});
   close(o.yield, 300 * MPa, 1e-12); assert.equal(o.k, 120);
   for (const n in M.MATERIALS) assert.ok(M.resolve(n).k > 0.1 && M.resolve(n).k < 0.3, n);
@@ -24,14 +24,15 @@ test("pin materials: sourced yield and conductivity, overrides", () => {
 
 test("the pin check and sizing use the pin material, not the gear material", () => {
   const p = base(19, 37, 23, 38, 1.17, {pin: 3});
-  const st = SR.analyse(p), br = SR.analyse(Object.assign({}, p, {pinMat: M.resolvePin("Brass C360")}));
+  const st = SR.analyse(Object.assign({}, p, {pinMat: M.resolvePin("Steel S235")})), br = SR.analyse(Object.assign({}, p, {pinMat: M.resolvePin("Brass C360")}));
+  assert.equal(SR.analyse(p).checks.find(c => c.kind === "pin").name, "Carrier pin bending (Brass C360)");
   const cs = st.checks.find(c => c.kind === "pin"), cb = br.checks.find(c => c.kind === "pin");
   assert.equal(cs.name, "Carrier pin bending (Steel S235)"); assert.equal(cb.name, "Carrier pin bending (Brass C360)");
   close(cs.stress, cb.stress, 1e-12); close(cb.allow, 140 * MPa, 1e-12); close(cs.sf / cb.sf, 200 / 140, 1e-9);
   /* same gear checks either way */
   close(st.checks.find(c => c.kind === "bearing").sf, br.checks.find(c => c.kind === "bearing").sf, 1e-12);
   /* auto size: a weaker pin needs the same or a bigger diameter */
-  const a = SR.analyse(base(19, 37, 23, 38, 1.17)), b = SR.analyse(base(19, 37, 23, 38, 1.17, {pinMat: M.resolvePin("Brass C360")}));
+  const a = SR.analyse(base(19, 37, 23, 38, 1.17, {pinMat: M.resolvePin("Steel S235")})), b = SR.analyse(base(19, 37, 23, 38, 1.17, {pinMat: M.resolvePin("Brass C360")}));
   assert.ok(b.carrier.d >= a.carrier.d && b.carrier.minPin >= a.carrier.minPin);
 });
 

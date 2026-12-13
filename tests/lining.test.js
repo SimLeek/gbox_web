@@ -58,6 +58,11 @@ test("page: carrier material under the pin overrides, lining in design", () => {
   for (const [id, v] of [["s1", 19], ["p1", 37], ["s2", 23], ["p2", 38], ["n", 4]]) { els[id].value = String(v); els[id].fire("change"); }
   els.oil.checked = true; els.oil.fire("change");
   const hot = () => ctx.splitRing.strength().result.carrier.hot;
+  /* every metal part starts as brass */
+  assert.equal(els.pmat.value, "Brass C360"); assert.equal(els.cmat.value, "Brass C360"); assert.equal(els.lin.value, "Brass C360");
+  assert.equal(hot().kPlate, 120); assert.equal(hot().lining, "Brass C360");
+  assert.match(html, /Not yet: impact, wear, bolts, rolling bearings, lining press fit, layer strength \(print flat\)\./);
+  els.cmat.value = ""; els.lin.value = ""; els.lin.fire("change");
   const t0 = hot().temp;
   els.cmat.value = "Aluminum 6061-T6"; els.cmat.fire("change");
   assert.equal(hot().kPlate, 170); assert.ok(hot().temp < t0);

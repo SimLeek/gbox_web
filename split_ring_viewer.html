@@ -221,7 +221,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
   <div>
     <h2>Strength</h2>
     <ul class="checks" id="strength"></ul>
-    <p class="note" style="margin-top:10px">SF = limit / stress. Bar = % of limit used; black tick = target. Red: SF &lt; 1, yellow: &lt; 1.5. Bending: Lewis. Surface: Hertz. Wall: ring bending + twist.<br>Not yet: efficiency, impact, bolts, bearings, layer strength (print flat).</p>
+    <p class="note" style="margin-top:10px">SF = limit / stress. Bar = % of limit used; black tick = target. Red: SF &lt; 1, yellow: &lt; 1.5. Bending: Lewis. Surface: Hertz. Wall: ring bending + twist.<br>Not yet: impact, wear, bolts, rolling bearings, lining press fit, layer strength (print flat).</p>
   </div>
 </div></section>
 
@@ -610,18 +610,20 @@ function val(id, need) {
   } catch (e) { el.classList.add("badin"); el.title = String(e.message || e); return null; }
 }
 function show(id, v) { $(id).value = UN.format(v, KIND[id], UNIT[id], 4); $(id).classList.remove("badin"); }
+let matsFilled = false;
 function fillMaterials() {
-  for (const [id, def, list] of [["gmat", "PETG (Ultimaker)", MA.MATERIALS], ["pmat", "Steel S235", MA.PIN_MATERIALS]]) {
+  for (const [id, def, list] of [["gmat", "PETG (Ultimaker)", MA.MATERIALS], ["pmat", MA.DEFAULT_METAL, MA.PIN_MATERIALS]]) {
     const names = Object.keys(list), cur = $(id).value || def;
     $(id).innerHTML = names.map(n => '<option value="' + n + '">' + n + '</option>').join("");
     $(id).value = names.includes(cur) ? cur : def;
   }
   /* carrier plates and bore linings: printed (or none), else one of the pin metals */
   for (const [id, none] of [["cmat", "Printed (gear)"], ["lin", "None"]]) {
-    const cur = $(id).value;
+    const cur = matsFilled ? $(id).value : MA.DEFAULT_METAL;
     $(id).innerHTML = '<option value="">' + none + '</option>' + Object.keys(MA.PIN_MATERIALS).map(n => '<option value="' + n + '">' + n + '</option>').join("");
     $(id).value = cur in MA.PIN_MATERIALS ? cur : "";
   }
+  matsFilled = true;
 }
 function plateMaterial(gearMat) {
   const n = $("cmat").value, base = n ? MA.resolvePin(n) : {name: "printed", k: gearMat.k};
@@ -713,7 +715,7 @@ function renderStrength() {
     const C = a.carrier;
     if (C && C.type === "pin") rows.push(['<span class="tip" title="Pin through each planet. Range: smallest pin that keeps the pin and its bore pressure at the target SF, to the largest that keeps the planet rim and tube at it">Pin</span>',
       UN.fmt(C.d, 3) + " mm" + (C.auto ? " (auto)" : "") + ", bore " + UN.fmt(2 * C.rb, 3) + " mm" +
-      (C.rbo > C.rb ? "<br><small>" + (C.hot && C.hot.lining ? C.hot.lining : "metal") + " lining, " + UN.fmt(C.rbo - C.rb, 3) + " mm wall, plastic hole " + UN.fmt(2 * C.rbo, 3) + " mm</small>" : "") +
+      (C.rbo > C.rb ? "<br><small>" + C.linName + " lining, " + UN.fmt(C.rbo - C.rb, 3) + " mm wall, plastic hole " + UN.fmt(2 * C.rbo, 3) + " mm</small>" : "") +
       "<br><small>" + (C.minPin === null ? '<span class="bad">no pin meets the target</span>' : !(C.maxPin > 0) ? "from " + UN.fmt(C.minPin, 2) + ' mm, <span class="bad">any bore weakens teeth already under target</span>' :
         C.minPin <= C.maxPin ? "fits " + UN.fmt(C.minPin, 2) + " to " + UN.fmt(C.maxPin, 2) + " mm" : '<span class="bad">pin needs ' + UN.fmt(C.minPin, 2) + " mm, planet takes " + UN.fmt(C.maxPin, 2) + " mm</span>") + "</small>"]);
     const H = a.sunHold;
@@ -913,13 +915,15 @@ function search(ev) {
 function UNITS_PCT(x) { return (100 * x < 0.001 ? "0" : String(+(100 * x).toPrecision(2))) + "%"; }
 
 /* ---------- wiring ---------- */
-function save() { try { const o = Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])); o.locks = LOCK; o.units = UNIT; localStorage.setItem("splitring", JSON.stringify(o)); } catch (e) {} }
+function save() { try { const o = Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])); o.locks = LOCK; o.units = UNIT; o.mv = 2; localStorage.setItem("splitring", JSON.stringify(o)); } catch (e) {} }
 function restore() {
   try {
     const s = JSON.parse(localStorage.getItem("splitring") || "{}");
     if (s.sun2 !== undefined) $("sun2").checked = s.sun2;
     fillSelects(); fillMaterials();
     if (s.carrier === true) s.carrier = "mid"; else if (s.carrier === false) s.carrier = "none";
+    /* saved before brass became the default metal: keep the old metal picks out */
+    if (s.mv !== 2) for (const i of ["pmat", "cmat", "lin"]) delete s[i];
     for (const i of inputs) if (s[i] !== undefined) { if ($(i).type === "checkbox") $(i).checked = s[i]; else $(i).value = s[i]; }
     if (s.locks) for (const f in LOCK) if (s.locks[f] !== undefined) LOCK[f] = !!s.locks[f];
     for (const f in LOCK) setLock(f, LOCK[f]);
