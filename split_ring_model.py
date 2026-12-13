@@ -159,6 +159,56 @@ def extrude_ring(outline, rot, r_out, z0, z1):
     return m
 
 
+def carrier_plate(cd, phis, hole_r, r_in, r_out, z0, z1, seg=720):
+    """Flat ring from r_in to r_out with a round hole of hole_r at radius cd on
+    each angle in phis. Built in columns of angle: each column holds the plate
+    from r_in to a and from b to r_out, where a..b is the hole (a = b off it)."""
+    m = Mesh()
+    beta = math.asin(min(1.0, hole_r / cd))
+    tau = 2.0 * math.pi
+    angs = set(round((tau * i / seg) % tau, 12) for i in range(seg))
+    for f in phis:
+        for t in (f - beta, f, f + beta):
+            angs.add(round(t % tau, 12))
+    angs = sorted(angs)
+
+    def col(t):
+        for k, f in enumerate(phis):
+            d = (t - f + math.pi) % tau - math.pi
+            if abs(d) <= beta + 1e-9:
+                sd = cd * math.sin(d)
+                root = math.sqrt(max(0.0, hole_r * hole_r - sd * sd))
+                if abs(d) >= beta - 1e-9:
+                    root = 0.0
+                c = cd * math.cos(d)
+                return k, c - root, c + root
+        rm = cd * math.cos(beta)
+        return None, rm, rm
+
+    def P(r, t, z):
+        return (r * math.cos(t), r * math.sin(t), z)
+
+    cols = [(t,) + col(t) for t in angs]
+    for i in range(len(cols)):
+        tc, kc, ac, bc = cols[i]
+        tn, kn, an, bn = cols[(i + 1) % len(cols)]
+        if tn <= tc:
+            tn += tau
+        for ra, rb, ra2, rb2 in ((r_in, ac, r_in, an), (bc, r_out, bn, r_out)):
+            m.quad(P(ra, tc, z1), P(rb, tc, z1), P(rb2, tn, z1), P(ra2, tn, z1))
+            m.quad(P(ra, tc, z0), P(ra2, tn, z0), P(rb2, tn, z0), P(rb, tc, z0))
+        # outer wall faces out, inner wall faces in
+        m.quad(P(r_out, tc, z0), P(r_out, tn, z0), P(r_out, tn, z1), P(r_out, tc, z1))
+        if r_in > 0:
+            m.quad(P(r_in, tc, z1), P(r_in, tn, z1), P(r_in, tn, z0), P(r_in, tc, z0))
+        if kc is not None and kc == kn:
+            # hole wall: plate inside a faces out (+r), plate outside b faces in
+            m.quad(P(ac, tc, z0), P(an, tn, z0), P(an, tn, z1), P(ac, tc, z1))
+            m.quad(P(bc, tc, z1), P(bn, tn, z1), P(bn, tn, z0), P(bc, tc, z0))
+    m.tris = [t for t in m.tris if t[0] != t[1] and t[1] != t[2] and t[0] != t[2]]
+    return m
+
+
 def cylinder(r, cx, cy, z0, z1, seg=48):
     outline = [(2.0 * math.pi * i / seg, r) for i in range(seg)]
     return extrude_star(outline, 0.0, cx, cy, z0, z1)
@@ -221,7 +271,12 @@ def main():
     ap.add_argument("--m1", type=float, default=1.0, help="stage 1 module, mm")
     ap.add_argument("--h1", type=float, default=8.0, help="stage 1 face width, mm")
     ap.add_argument("--h2", type=float, default=8.0, help="stage 2 face width, mm")
-    ap.add_argument("--gap", type=float, default=1.0, help="axle length between gears, mm")
+    ap.add_argument("--gap", type=float, default=None,
+                    help="axle length between gears, mm (default 1, or 4 with --carrier)")
+    ap.add_argument("--carrier", action="store_true",
+                    help="add the carrier: a 3 mm plate in the gap with a bearing hole on each "
+                         "joined planet's axle (to fit it, split the planet at the axle or print "
+                         "in place)")
     ap.add_argument("--wall", type=float, default=3.0, help="ring wall past the root, mm")
     ap.add_argument("--alpha", type=float, default=20.0, help="pressure angle, deg")
     ap.add_argument("--backlash", type=float, default=0.1,
@@ -316,6 +371,8 @@ def main():
 
     # geometry
     bl1, bl2 = a.backlash * m1, a.backlash * m2
+    if a.gap is None:
+        a.gap = 4.0 if a.carrier else 1.0
     z0, z1 = 0.0, a.h1
     z2, z3 = a.h1 + a.gap, a.h1 + a.gap + a.h2
     parts = {}
@@ -337,6 +394,14 @@ def main():
             pm.add(cylinder(axle_r, cx, cy, z1, z2))
         pm.add(extrude_star(gear_outline(P2, m2, alpha, bl2, False), p2_rot[i], cx, cy, z2, z3))
         parts["planet%d" % i] = pm
+    if a.carrier:
+        # same sizes as split_ring_calc.js carrierPlate: 0.25 mm over the axle,
+        # 2 mm of plate round each hole, 3 mm thick, centered in the gap
+        hole = axle_r + 0.25
+        t = min(3.0, a.gap)
+        zc = z1 + (a.gap - t) / 2.0
+        parts["carrier"] = carrier_plate(cd, p_pos, hole, max(0.0, cd - hole - 2.0),
+                                         cd + hole + 2.0, zc, zc + t)
 
     os.makedirs(a.out, exist_ok=True)
     allm = Mesh()

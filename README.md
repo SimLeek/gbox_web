@@ -80,7 +80,12 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
   and Fsup is added to its tooth and wall loads. A floating sun 2 carries no torque but
   is what holds stage 2 in; without it the page flags that nothing does. Tick Carrier
   (or put the carrier in the drive) and the carrier holds the planets instead; its pin
-  losses are not counted yet. Driven efficiency at or below 0% means it locks driven,
+  losses are not counted yet. The carrier is drawn in the 3D view (and `--carrier` adds
+  it to the STL output) as a 3 mm plate in the gap between P1 and P2, 0.5 mm clear of
+  each gear face, with a hole 0.25 mm over each planet axle and 2 mm of plate round it.
+  That makes the gap 4 mm instead of 1 mm, which lengthens the twist arm and the
+  housing. To fit a closed plate, split the joined planet at the axle or print it in
+  place. Driven efficiency at or below 0% means it locks driven,
   and heat is then not checked.
 - Oiled sets friction to 0.04 (VDI 2736 oil value); off sets 0.3 (dry). Typing a friction overrides it.
 - Tooth speed: v = r_pitch * |k q| in the carrier frame. Speed factor Kv =
@@ -108,6 +113,7 @@ Model script (needs numpy; matplotlib only for `--png`):
 ```
 python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --png
 python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --angle 90
+python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --carrier
 ```
 
 Lean4 proofs (first build compiles the needed parts of Mathlib, about 4 minutes

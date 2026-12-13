@@ -23,6 +23,18 @@
   const GL = typeof module !== "undefined" ? require("../lib/gear_losses.js") : U.gearLosses;
   const MEMBERS = ["s1", "r1", "s2", "r2", "c"];
   const GAP_MM = 1;            /* axial gap between the stages, as drawn */
+  /* the carrier: a free plate in the gap with a bearing hole on each joined planet's
+   * axle. 3 mm thick, 0.5 mm clear of each gear face, holes 0.25 mm over the axle,
+   * 2 mm of plate around each hole. With it the gap is 4 mm. */
+  const CARRIER = {t: 3, clear: 0.5, holeClear: 0.25, rim: 2};
+  const gapOf = p => (p && p.carrier ? CARRIER.t + 2 * CARRIER.clear : GAP_MM);
+  /* carrier plate size (mm) for a design: axle radius as drawn, hole, inner and outer radius */
+  function carrierPlate(S1, P1, S2, P2, m1) {
+    const m2 = m1 * (S1 + P1) / (S2 + P2), cd = m1 * (S1 + P1) / 2;
+    const axle = 0.8 * Math.min(m1 * P1 / 2 - 1.25 * m1, m2 * P2 / 2 - 1.25 * m2);
+    const hole = axle + CARRIER.holeClear, w = hole + CARRIER.rim;
+    return {cd, axle, hole, rIn: Math.max(0, cd - w), rOut: cd + w, t: CARRIER.t, z: CARRIER.clear};
+  }
   const REVERSED_BEND = 0.7;   /* teeth bent both ways each turn (idler-like planets) */
   const MIN_WALL_MM = 0.8;     /* two 0.4 mm extrusion lines */
 
@@ -113,7 +125,7 @@
      * spin) give a net force and a tilting moment; the only things that can push back
      * are the teeth, which lie in the two stage planes (z = -L/2 and +L/2). Two
      * equations (force, moment), two unknown plane reactions: solved below. */
-    const Lp = (b + GAP_MM) * mm, z1 = -Lp / 2, z2 = Lp / 2;
+    const gap = gapOf(p), Lp = (b + gap) * mm, z1 = -Lp / 2, z2 = Lp / 2;
     const radial = F => {
       const q1 = Math.tan(a) * (Math.abs(F.s1) - Math.abs(F.r1)) + spin(m1, P1);
       const q2 = Math.tan(a) * (Math.abs(F.s2) - Math.abs(F.r2)) + spin(m2, P2);
@@ -179,7 +191,7 @@
     const pInFw = Tp[d.inp] * win, pInBk = Math.abs(T[d.out] * (k[d.out] - k[d.fix]) * qw);
     const effFw = fw.eff - (pInFw > 0 ? lossSupFw / pInFw : 0), effBk = bk.eff - (pInBk > 0 ? lossSupBk / pInBk : 0);
     const rOutM = (Math.max(m1 * R1 / 2 + 1.25 * m1, m2 * R2 / 2 + 1.25 * m2) + t) * mm;
-    const lenM = (2 * b + GAP_MM + 2 * t) * mm, areaM2 = 2 * Math.PI * rOutM * lenM + 2 * Math.PI * rOutM * rOutM;
+    const lenM = (2 * b + gapOf(p) + 2 * t) * mm, areaM2 = 2 * Math.PI * rOutM * lenM + 2 * Math.PI * rOutM * rOutM;
     let housingRise = 0;
     if (mu > 0 && win > 0 && !(effFw > 0)) flags.push("Locks when driven: friction beats the input. Add a carrier, oil it or lower the ratio.");
     if (mu > 0 && win > 0 && effFw > 0) {
@@ -282,7 +294,7 @@
     return {params: q, result: r};
   }
 
-  const api = {kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, MIN_WALL_MM, GAP_MM};
+  const api = {kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, MIN_WALL_MM, GAP_MM, CARRIER, gapOf, carrierPlate};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;
   if (typeof module !== "undefined") module.exports = api;

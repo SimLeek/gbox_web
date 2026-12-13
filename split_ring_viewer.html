@@ -205,7 +205,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="split_ring/split_ring_calc.js"></script>
 <script>
 {
-const TAU = Math.PI * 2, ALPHA = 20 * Math.PI / 180, BL = 0.1, GAP = 1;
+const TAU = Math.PI * 2, ALPHA = 20 * Math.PI / 180, BL = 0.1;
 const G = window.gbox, UN = G.units, MA = G.materials, SR = G.splitRing;
 const $ = id => document.getElementById(id);
 const NAMES = {s1: "sun 1", r1: "ring 1", s2: "sun 2", r2: "ring 2", c: "planet axles (carrier)"};
@@ -329,7 +329,8 @@ function design() {
   const r1r = phis[0] - ext(p1r[0], P1, phis[0]) * TAU / R1;
   const p2r = phis.map(f => f - (intl(0, R2, f) + 0.5) * TAU / P2);
   const s2r = phis[0] - (0.5 - ext(p2r[0], P2, phis[0] + Math.PI)) * TAU / S2;
-  return {S1, P1, S2, P2, N, R1, R2, m1, m2, cd, h, t, sun2, phis, p1r, r1r, p2r, s2r};
+  const carrier = $("carrier").checked, gap = SR.gapOf({carrier});
+  return {S1, P1, S2, P2, N, R1, R2, m1, m2, cd, h, t, sun2, carrier, gap, phis, p1r, r1r, p2r, s2r};
 }
 
 /* pose every member for input angle th, fixed member held at 0 */
@@ -356,7 +357,7 @@ function initScene() {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.75));
   const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(1, -1.4, 2.2); scene.add(sun);
   const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
-  mats = {sun: mk(0xe2a400), ring1: mk(0x8c97a3, {transparent: true}), ring2: mk(0x5b6b7c, {transparent: true}), axle: mk(0x9aa3ab), bad: mk(0xd9393f), mark: mk(0x101418)};
+  mats = {sun: mk(0xe2a400), ring1: mk(0x8c97a3, {transparent: true}), ring2: mk(0x5b6b7c, {transparent: true}), axle: mk(0x9aa3ab), carrier: mk(0xc9d1d9), bad: mk(0xd9393f), mark: mk(0x101418)};
   const ro = new ResizeObserver(resize); ro.observe(view);
   $("loading").remove();
 }
@@ -385,7 +386,7 @@ function build() {
   for (const k in parts) { const o = parts[k]; scene.remove(o); o.traverse(c => { if (c.geometry) c.geometry.dispose(); }); }
   parts = {};
   if (!D) return;
-  const z1 = D.h, z2 = D.h + GAP, z3 = 2 * D.h + GAP;
+  const GAP = D.gap, z1 = D.h, z2 = D.h + GAP, z3 = 2 * D.h + GAP;
   parts.s1 = gearMesh(D.S1, D.m1, 0, z1, mats.sun);
   parts.r1 = ringMesh(D.R1, D.m1, 0, z1, mats.ring1);
   parts.r2 = ringMesh(D.R2, D.m2, z2, z3, mats.ring2);
@@ -405,7 +406,17 @@ function build() {
     scene.add(grp); parts["planet" + i] = grp;
     return {grp, a, b};
   });
-  for (const k of ["s1", "r1", "r2", "s2"]) if (parts[k]) scene.add(parts[k]);
+  if (D.carrier) {
+    /* free plate in the gap, a bearing hole on each joined planet's axle */
+    const c = SR.carrierPlate(D.S1, D.P1, D.S2, D.P2, D.m1), sh = new THREE.Shape();
+    sh.absarc(0, 0, c.rOut, 0, TAU, false);
+    if (c.rIn > 0) { const h = new THREE.Path(); h.absarc(0, 0, c.rIn, 0, TAU, true); sh.holes.push(h); }
+    for (const f of D.phis) { const h = new THREE.Path(); h.absarc(D.cd * Math.cos(f), D.cd * Math.sin(f), c.hole, 0, TAU, true); sh.holes.push(h); }
+    const g = new THREE.ExtrudeGeometry(sh, {depth: c.t, bevelEnabled: false, curveSegments: 64});
+    const grp = new THREE.Group(), mesh = new THREE.Mesh(g, mats.carrier);
+    mesh.position.z = z1 + c.z; grp.add(mesh); parts.c = grp;
+  }
+  for (const k of ["s1", "r1", "r2", "s2", "c"]) if (parts[k]) scene.add(parts[k]);
   const R = D.m2 * D.R2 / 2 + 1.25 * D.m2 + D.t, R1o = D.m1 * D.R1 / 2 + 1.25 * D.m1 + D.t, big = Math.max(R, R1o);
   controls.target.set(0, 0, z3 / 2);
   camera.position.set(big * 1.6, -big * 2.2, z3 / 2 + big * 1.6);
@@ -604,12 +615,13 @@ function renderStrength() {
 /* ---------- per-frame update ---------- */
 function update() {
   if (!D || !driveOk(drive())) return;
-  const w = pose(theta), e = +$("expl").value, fade = +$("fade").value, z3 = 2 * D.h + GAP;
+  const w = pose(theta), e = +$("expl").value, fade = +$("fade").value, z3 = 2 * D.h + D.gap;
   const lift = e * z3 * 1.2, rlift = e * z3 * 0.9;
   parts.s1.rotation.z = w.s1;
   parts.r1.rotation.z = D.r1r + w.r1; parts.r1.position.z = -rlift;
   parts.r2.rotation.z = w.r2; parts.r2.position.z = lift + rlift;
   if (parts.s2) { parts.s2.rotation.z = D.s2r + w.s2; parts.s2.position.z = lift; }
+  if (parts.c) { parts.c.rotation.z = w.c; parts.c.position.z = lift / 2; }
   mats.ring1.opacity = mats.ring2.opacity = 1 - fade * 0.85;
   mats.ring1.depthWrite = mats.ring2.depthWrite = fade < 0.05;
   const a = analyse();
