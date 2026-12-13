@@ -96,3 +96,14 @@ test("search keeps direction and sign", () => {
   assert.equal(run("500", false).length, 20);
   assert.match(els.res.innerHTML, /<option value="0">[0-9.]+ : 1, [0-9.]+% off, \d+-\d+-\d+-\d+, (S1|R1)\/[A-Z0-9]+\/(S2|R2)<\/option>/);
 });
+
+test("input speed takes 0.5, 500:1 and 1:500", () => {
+  const {ctx, els} = load(PAGE);
+  for (const [t, v] of [["0.5", 0.5], ["500:1", 500], ["1:500", 1 / 500], ["1/500", 1 / 500], ["2", 2]]) {
+    els.spd.value = t; els.spd.fire("input");
+    assert.ok(Math.abs(ctx.splitRing.speed() - v) < 1e-12, t);
+  }
+  els.spd.value = "fast"; els.spd.fire("input");
+  assert.ok(Math.abs(ctx.splitRing.speed() - 2) < 1e-12, "bad text keeps the last speed");
+  assert.ok(els.spd.classList.contains("badin"));
+});

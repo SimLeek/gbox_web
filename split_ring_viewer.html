@@ -34,6 +34,7 @@ fieldset{border:1px solid var(--line);border-radius:6px;padding:12px;margin:0;di
 legend{font-weight:700;padding:0 6px}
 .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:8px}
 label{display:grid;gap:3px;font-size:14px;color:var(--soft)}
+.vctl{display:grid;gap:8px;margin-top:8px}
 input,select,button{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;min-height:44px;padding:6px 8px;width:100%}
 input[type=range]{padding:0;border:0;background:none;accent-color:#c99a00}
 input[type=checkbox]{width:22px;min-height:22px;accent-color:#c99a00}
@@ -94,7 +95,12 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <button id="reset" type="button">Reset angle</button>
     </div>
     <div id="warn" class="warn" hidden><span id="warntxt"></span> <button id="warnbtn" type="button" class="go">Search</button></div>
-    <label style="margin-top:8px">Input angle, degrees <input id="ang" type="range" min="0" max="3600" step="1" value="0"></label>
+    <div class="vctl">
+      <label>Input angle, degrees <input id="ang" type="range" min="0" max="3600" step="1" value="0"></label>
+      <label><span class="tip" title="Input turns : seconds. Fast: 500:1. Slow: 1:500.">Input speed, turns : s</span><input id="spd" type="text" value="0.5" inputmode="decimal"></label>
+      <label>Rings see-through <input id="fade" type="range" min="0" max="1" step="0.05" value="0.35"></label>
+      <label>Pull apart <input id="expl" type="range" min="0" max="1" step="0.05" value="0"></label>
+    </div>
   </div>
   <aside>
     <fieldset><legend>Find by ratio</legend>
@@ -142,10 +148,6 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <label class="chk"><input id="tip" type="checkbox" checked> <span class="tip" title="On: tooth load at the tip (worst case). Off: mid-tooth, about 40% less bending stress.">Tip load</span></label>
       <p class="note" id="sizemsg"></p>
     </fieldset>
-    <fieldset><legend>View</legend>
-      <label>Rings see-through <input id="fade" type="range" min="0" max="1" step="0.05" value="0.35"></label>
-      <label>Pull apart <input id="expl" type="range" min="0" max="1" step="0.05" value="0"></label>
-    </fieldset>
     <fieldset><legend>Design</legend>
       <div class="row">
         <label>Sun 1<input id="s1" type="number" min="3" step="1" value="8"></label>
@@ -165,7 +167,6 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label>Output<select id="mout"></select></label>
       </div>
       <div id="driveerr" class="err" hidden></div>
-      <label>Input speed, turns/s <input id="spd" type="range" min="0.05" max="3" step="0.05" value="0.5"></label>
     </fieldset>
   </aside>
 </main>
@@ -599,12 +600,28 @@ function update() {
 function loop(t) {
   const dt = Math.min((t - last) / 1000, 0.1); last = t;
   if (playing) {
-    theta += TAU * +$("spd").value * dt;
+    theta += TAU * SPEED * dt;
     $("ang").value = Math.round(((theta * 180 / Math.PI) % 3600 + 3600) % 3600);
     if (Math.floor(t / 250) !== Math.floor((t - dt * 1000) / 250)) renderChecks();
   }
   update(); controls.update(); renderer.render(scene, camera);
   requestAnimationFrame(loop);
+}
+
+/* ---------- input speed: turns per second, typed as 0.5, 500:1 (fast) or 1:500 (slow) ---------- */
+function parseSpeed(txt) {
+  const s = String(txt).replace(/\s+/g, ""), n = x => (x === "" ? NaN : Number(x));
+  let v;
+  if (s.includes(":")) { const [a, b] = s.split(":").map(n); v = a / b; }
+  else if (s.includes("/")) { const [a, b] = s.split("/").map(n); v = a / b; }
+  else v = n(s);
+  return isFinite(v) && v > 0 ? v : null;
+}
+let SPEED = 0.5;
+function readSpeed() {
+  const v = parseSpeed($("spd").value);
+  $("spd").classList.toggle("badin", v === null);
+  if (v !== null) SPEED = v;
 }
 
 /* ---------- ratio search ---------- */
@@ -699,7 +716,7 @@ function restore() {
 }
 function refresh() { sizeDesign(); D = design(); if (renderer) build(); renderChecks(); renderStrength(); save(); }
 
-restore();
+restore(); readSpeed();
 sizeDesign();
 D = design();
 renderChecks();
@@ -714,6 +731,7 @@ $("sun2").addEventListener("change", () => { fillSelects(); refresh(); search();
 
 ["min", "mfix", "mout"].forEach(i => $(i).addEventListener("change", refresh));
 ["spd", "fade", "expl"].forEach(i => $(i).addEventListener("input", save));
+$("spd").addEventListener("input", readSpeed);
 $("ang").addEventListener("input", () => { theta = +$("ang").value * Math.PI / 180; renderChecks(); });
 $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; renderChecks(); };
 $("reset").onclick = () => { theta = 0; $("ang").value = 0; renderChecks(); };
@@ -721,7 +739,7 @@ $("sform").addEventListener("submit", e => { search(e); save(); });
 $("res").addEventListener("change", () => { if ($("res").value !== "") loadResult(+$("res").value); });
 search();
 window.splitRing = {pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
-  parseTarget, loadResult, results: () => LAST, driveErr: () => driveErr(drive())};
+  parseTarget, loadResult, results: () => LAST, driveErr: () => driveErr(drive()), speed: () => SPEED};
 try {
   if (!(window.THREE && THREE.OrbitControls)) throw new Error("no library");
   initScene(); build(); resize(); requestAnimationFrame(t => { last = t; loop(t); });
