@@ -11,7 +11,7 @@ test("page sizes the default design to the target and lists the checks", () => {
   const S = ctx.splitRing.strength();
   assert.ok(S, "strength result");
   assert.ok(Math.abs(S.result.worst.sf - 1.5) < 2e-3, "worst " + S.result.worst.sf);
-  assert.match(els.strength.innerHTML, /Ring 1 \/ housing wall/);
+  assert.match(els.strength.innerHTML, /Ring 1 wall/);
   assert.match(els.strength.innerHTML, /Housing holds/);
   /* every check row shows its stress, its limit with units and a labeled SF */
   const rows = els.strength.innerHTML.split("<li>").filter(r => /class="bar"/.test(r));
@@ -41,4 +41,42 @@ test("saved state comes back", () => {
   a.els.h.value = "12 mm"; a.els.h.fire("change");
   const b = load(PAGE, a.ctx.saved);
   assert.ok(Math.abs(b.ctx.splitRing.strength().params.b - 12) < 1e-12);
+});
+
+test("an unusable drive shows an error", () => {
+  const {ctx, els} = load(PAGE);
+  els.mfix.value = els.min.value; els.mfix.fire("change");
+  assert.equal(ctx.splitRing.driveErr(), "Input is fixed. Pick another fixed gear.");
+  assert.equal(els.driveerr.textContent, "Input is fixed. Pick another fixed gear.");
+  assert.ok(!els.driveerr.hidden);
+});
+
+test("500, 500:1 and 1/500 are the same target", () => {
+  const {ctx} = load(PAGE);
+  const P = ctx.splitRing.parseTarget;
+  for (const t of ["500", "500:1", "1/500", " 500 : 1 "]) assert.ok(Math.abs(P(t).v - 1 / 500) < 1e-15, t);
+  assert.equal(P("-500").signed, true);
+  assert.ok(Math.abs(P("1:500").v - 500) < 1e-12);
+  assert.equal(P("abc"), null);
+});
+
+test("search covers every drive and loading a row sets the drive", () => {
+  const {ctx, els} = load(PAGE);
+  els.tgt.value = "28.54"; els.sun2.checked = true; els.sn.value = "3";
+  const best = ctx.splitRing.search();
+  const drives = new Set(best.map(b => b.d.inp + b.d.fix + b.d.out));
+  assert.ok(drives.size >= 2, "drives " + [...drives]);
+  for (const b of best) {
+    assert.ok(b.d.inp === "s1" || b.d.inp === "r1");
+    assert.ok(b.d.out === "s2" || b.d.out === "r2");
+    assert.notEqual(b.d.fix, b.d.inp); assert.notEqual(b.d.fix, b.d.out);
+  }
+  const i = best.findIndex(b => b.d.inp + b.d.fix + b.d.out !== els.min.value + els.mfix.value + els.mout.value);
+  ctx.splitRing.loadResult(i);
+  const b = best[i];
+  assert.equal(els.min.value + els.mfix.value + els.mout.value, b.d.inp + b.d.fix + b.d.out);
+  assert.equal(+els.s1.value, b.S1);
+  const r = ctx.splitRing.strength().result.ratio;
+  assert.ok(Math.abs(r - b.r) <= 1e-9 * Math.abs(b.r), "ratio " + r + " vs " + b.r);
+  assert.equal(els.bigratio.textContent.replace(/ /g, ""), ctx.fmtRatio ? ctx.fmtRatio(b.r).replace(/ /g, "") : els.bigratio.textContent.replace(/ /g, ""));
 });

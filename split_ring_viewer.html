@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Split ring gearbox viewer</title>
-<meta name="claude:search" content="An interactive 3D model and strength calculator for a two-stage split ring planetary gearbox with joined planet gears. It sizes the module, face width and housing wall for 3D printed materials from the torque, with tooth bending, contact and housing safety factors. Turn the input with a slider or play button and every gear moves at its exact speed, with tooth phase and planet clearance checks. A ratio search lists the closest tooth counts for a target reduction and loads the one you pick. Also called a compound planetary or wolfrom gearbox calculator.">
+<meta name="claude:search" content="An interactive 3D model and strength calculator for a two-stage split ring planetary gearbox with joined planet gears. It sizes the module, face width and ring walls for 3D printed materials from the torque, with tooth bending, contact and ring wall safety factors. Turn the input with a slider or play button and every gear moves at its exact speed, with tooth phase and planet clearance checks. A ratio search tries every drive, lists the closest tooth counts and drives for a target ratio, and loads the one you pick. Also called a compound planetary or wolfrom gearbox calculator.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap">
 <style>
@@ -58,8 +58,12 @@ ul.checks li span:last-child{text-align:right;font-weight:600}
 .good{color:var(--ok)}.bad{color:var(--bad)}.mid{color:light-dark(#8a6300,#ffd84a)}
 .lk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
 .lk button{width:auto;font-size:13px;padding:4px 8px}
-button.lock{font-size:18px;min-width:48px;background:#1f8a4c;border-color:#1f8a4c}
-button.lock[aria-pressed=true]{background:#c62f35;border-color:#c62f35}
+button.lock{font-size:18px;min-width:48px;background:color-mix(in srgb,#1f8a4c 22%,var(--bg));border-color:color-mix(in srgb,#1f8a4c 60%,var(--bg))}
+button.lock[aria-pressed=true]{background:color-mix(in srgb,#c62f35 22%,var(--bg));border-color:color-mix(in srgb,#c62f35 60%,var(--bg))}
+.tip{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
+.err{padding:8px 10px;border-radius:4px;background:color-mix(in srgb,var(--bad) 16%,var(--bg));color:var(--ink);font-size:14px}
+.err[hidden]{display:none}
+table.res{font-size:14px}table.res th,table.res td{padding:6px 4px}
 .bar{display:block;position:relative;height:8px;border-radius:4px;background:var(--line);margin:4px 0 2px;overflow:hidden}
 .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
 .bar i.good{background:var(--ok)}.bar i.mid{background:#d9a400}.bar i.bad{background:var(--bad)}
@@ -79,9 +83,9 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <header class="band"><div class="wrap">
   <div>
     <h1>Split ring gearbox</h1>
-    <p class="sub">Sun 1 drives P1 in ring 1. P2 shares P1's axle and drives ring 2. Drag to orbit, scroll to zoom.</p>
+    <p class="sub">Drag to orbit, scroll to zoom.</p>
   </div>
-  <div class="slab"><b id="bigratio">1 : 1433.25</b><span id="bigsub">ring 2 turns per sun 1 turn</span></div>
+  <div class="slab" title="Input turns : output turns"><b id="bigratio">1433.25 : 1</b></div>
 </div></header>
 
 <main class="band" style="padding-block:0">
@@ -95,6 +99,53 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
     <label style="margin-top:8px">Input angle, degrees <input id="ang" type="range" min="0" max="3600" step="1" value="0"></label>
   </div>
   <aside>
+    <fieldset><legend>Find by ratio</legend>
+      <p class="note">Type a target ratio, like 500, 500:1, or 1/500</p>
+      <form id="sform" class="search">
+        <label><span class="tip" title="Input turns : output turns. Speed-up: 1:500. Add - to match direction.">Target</span><input id="tgt" type="text" value="500" inputmode="decimal"></label>
+        <label>Planets<select id="sn"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select></label>
+        <label>Teeth from<input id="lo" type="number" min="3" step="1" value="8"></label>
+        <label>Teeth to<input id="hi" type="number" min="4" step="1" value="40"></label>
+        <label>Sun 1 =<input id="fs1" type="number" min="3" step="1" placeholder="any"></label>
+        <button class="go" type="submit">Search</button>
+      </form>
+      <div id="msg" class="note"></div>
+      <div class="scroll"><table class="res"><thead><tr><th>Ratio</th><th><span class="tip" title="Ratio error vs target">Off</span></th><th>S1</th><th>P1</th><th>S2</th><th>P2</th><th><span class="tip" title="Input / fixed / output">Drive</span></th></tr></thead><tbody id="res"></tbody></table></div>
+    </fieldset>
+    <fieldset><legend>Size and strength</legend>
+      <p class="note">Units OK: 2 in, 50 kg*cm. &#x1F512; kept, &#x1F513; sized to target.</p>
+      <div class="row">
+        <label><span class="tip" title="Torque into the input gear">Input torque</span><span class="lk"><input id="tin" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="tin" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
+        <label><span class="tip" title="Torque the load needs at the output">Output torque</span><span class="lk"><input id="tout" type="text" value="5 Nm" inputmode="decimal"><button type="button" class="lock" data-f="tout" aria-pressed="true" aria-label="Locked" title="Locked">&#x1F512;</button></span></label>
+      </div>
+      <div class="row">
+        <label><span class="tip" title="Tooth size, stage 1 (pitch diameter / teeth)">Module 1</span><span class="lk"><input id="m1" type="text" value="1 mm" inputmode="decimal"><button type="button" class="lock" data-f="m1" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
+        <label><span class="tip" title="Across the bigger ring, wall included">Outer diameter</span><span class="lk"><input id="od" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="od" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
+      </div>
+      <div class="row">
+        <label><span class="tip" title="Gear thickness, each stage">Face width</span><span class="lk"><input id="h" type="text" value="8 mm" inputmode="decimal"><button type="button" class="lock" data-f="h" aria-pressed="true" aria-label="Locked" title="Locked">&#x1F512;</button></span></label>
+        <label><span class="tip" title="Ring thickness beyond the tooth roots">Wall</span><span class="lk"><input id="t" type="text" value="3 mm" inputmode="decimal"><button type="button" class="lock" data-f="t" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
+      </div>
+      <div class="row">
+        <label><span class="tip" title="Safety factor = limit / stress. 1.5 = 50% margin">Target SF</span><input id="tsf" type="text" value="1.5" inputmode="decimal"></label>
+        <label><span class="tip" title="Worst planet's load vs an even share. 1 = even">Load sharing, x</span><input id="ks" type="text" value="1" inputmode="decimal"></label>
+      </div>
+      <label>Material<select id="gmat"></select></label>
+      <details><summary>Material overrides</summary>
+        <p class="note">Empty = data sheet value.</p>
+        <div class="row">
+          <label><span class="tip" title="Stiffness (Young's modulus)">E</span><input id="gE" type="text"></label>
+          <label><span class="tip" title="Allowed bending stress, 0.66 x yield">Bend limit</span><input id="gB" type="text"></label>
+          <label><span class="tip" title="Allowed contact stress, 0.5 x tensile (pitting)">Surface limit</span><input id="gC" type="text"></label>
+        </div>
+      </details>
+      <label class="chk"><input id="tip" type="checkbox" checked> <span class="tip" title="On: tooth load at the tip (worst case). Off: mid-tooth, about 40% less bending stress.">Tip load</span></label>
+      <p class="note" id="sizemsg"></p>
+    </fieldset>
+    <fieldset><legend>View</legend>
+      <label>Rings see-through <input id="fade" type="range" min="0" max="1" step="0.05" value="0.35"></label>
+      <label>Pull apart <input id="expl" type="range" min="0" max="1" step="0.05" value="0"></label>
+    </fieldset>
     <fieldset><legend>Design</legend>
       <div class="row">
         <label>Sun 1<input id="s1" type="number" min="3" step="1" value="8"></label>
@@ -105,79 +156,28 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <div class="row">
         <label>Planets<input id="n" type="number" min="2" max="12" step="1" value="3"></label>
       </div>
-      <label class="chk"><input id="sun2" type="checkbox" checked> Real second sun (sun 2)</label>
+      <label class="chk"><input id="sun2" type="checkbox" checked> <span class="tip" title="Real sun 2 gear. Off: stage 2 has no sun.">Sun 2</span></label>
     </fieldset>
-    <fieldset><legend>Drive</legend>
+    <fieldset id="drivefs"><legend>Drive</legend>
       <div class="row">
         <label>Input<select id="min"></select></label>
         <label>Fixed<select id="mfix"></select></label>
         <label>Output<select id="mout"></select></label>
       </div>
-      <label>Input speed, turns per second <input id="spd" type="range" min="0.05" max="3" step="0.05" value="0.5"></label>
-    </fieldset>
-    <fieldset><legend>Size and strength</legend>
-      <p class="note">Units OK: 2 in, 50 kg*cm. &#x1F512; kept, &#x1F513; sized to target.</p>
-      <div class="row">
-        <label>Input torque<span class="lk"><input id="tin" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="tin" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
-        <label>Output torque<span class="lk"><input id="tout" type="text" value="5 Nm" inputmode="decimal"><button type="button" class="lock" data-f="tout" aria-pressed="true" aria-label="Locked" title="Locked">&#x1F512;</button></span></label>
-      </div>
-      <div class="row">
-        <label>Module 1<span class="lk"><input id="m1" type="text" value="1 mm" inputmode="decimal"><button type="button" class="lock" data-f="m1" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
-        <label>Outer diameter<span class="lk"><input id="od" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="od" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
-      </div>
-      <div class="row">
-        <label>Face width<span class="lk"><input id="h" type="text" value="8 mm" inputmode="decimal"><button type="button" class="lock" data-f="h" aria-pressed="true" aria-label="Locked" title="Locked">&#x1F512;</button></span></label>
-        <label>Wall<span class="lk"><input id="t" type="text" value="3 mm" inputmode="decimal"><button type="button" class="lock" data-f="t" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
-      </div>
-      <div class="row">
-        <label>Target SF<input id="tsf" type="text" value="1.5" inputmode="decimal"></label>
-        <label>Load sharing, x<input id="ks" type="text" value="1" inputmode="decimal"></label>
-      </div>
-      <label>Gear material<select id="gmat"></select></label>
-      <label>Ring 1 / housing material<select id="hmat"></select></label>
-      <details><summary>Material overrides</summary>
-        <p class="note">Empty = data sheet value.</p>
-        <div class="row">
-          <label>Gear E<input id="gE" type="text"></label>
-          <label>Gear bend limit<input id="gB" type="text"></label>
-          <label>Gear surface limit<input id="gC" type="text"></label>
-        </div>
-        <div class="row">
-          <label>Housing E<input id="hE" type="text"></label>
-          <label>Housing bend limit<input id="hB" type="text"></label>
-          <label>Housing surface limit<input id="hC" type="text"></label>
-        </div>
-      </details>
-      <label class="chk"><input id="tip" type="checkbox" checked> Bend load at tooth tip (safer)</label>
-      <p class="note" id="sizemsg"></p>
-    </fieldset>
-    <fieldset><legend>View</legend>
-      <label>Rings see-through <input id="fade" type="range" min="0" max="1" step="0.05" value="0.35"></label>
-      <label>Pull apart <input id="expl" type="range" min="0" max="1" step="0.05" value="0"></label>
+      <div id="driveerr" class="err" hidden></div>
+      <label>Input speed, turns/s <input id="spd" type="range" min="0.05" max="3" step="0.05" value="0.5"></label>
     </fieldset>
   </aside>
 </main>
 
 <section class="band"><div class="lower">
   <div>
-    <h2>Find a design by ratio</h2>
-    <p class="sub">Type 500 or 1/500. Lists designs that fit and assemble with the drive above. Click a row to load it.</p>
-    <form id="sform" class="search">
-      <label>Target<input id="tgt" type="text" value="500" inputmode="decimal"></label>
-      <label>Teeth from<input id="lo" type="number" min="3" step="1" value="8"></label>
-      <label>Teeth to<input id="hi" type="number" min="4" step="1" value="40"></label>
-      <label>Planets<select id="sn"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select></label>
-      <label>Fix sun 1 at<input id="fs1" type="number" min="3" step="1" placeholder="any"></label>
-      <button class="go" type="submit">Search</button>
-    </form>
-    <div id="msg" class="note"></div>
-    <div class="scroll"><table><thead><tr><th>Ratio</th><th>Off by</th><th>Sun 1</th><th>P1</th><th>Sun 2</th><th>P2</th><th></th></tr></thead><tbody id="res"></tbody></table></div>
-  </div>
-  <div>
-    <h2>Checks for this design</h2>
+    <h2>Checks</h2>
     <ul class="checks" id="checks"></ul>
     <p class="note" style="margin-top:10px">Plain 20&deg; involutes, undercut not shown. Red gear = failed check.</p>
-    <h2 style="margin-top:28px">Strength</h2>
+  </div>
+  <div>
+    <h2>Strength</h2>
     <ul class="checks" id="strength"></ul>
     <p class="note" style="margin-top:10px">SF = limit / stress. Bar = % of limit used; black tick = target. Red: SF &lt; 1, yellow: &lt; 1.5. Bending: Lewis. Surface: Hertz. Wall: ring bending + twist.<br>Not yet: efficiency, impact, bolts, bearings, layer strength (print flat).</p>
   </div>
@@ -212,10 +212,11 @@ function kFloat(S1, P1, S2, P2) {
 }
 const ratioF = (k, d) => (k[d.out] - k[d.fix]) / (k[d.inp] - k[d.fix]);
 
+/* shown as input turns : output turns; r is output speed / input speed */
 function fmtRatio(r) {
   if (!isFinite(r) || r === 0) return "none";
   const a = Math.abs(r), sg = r < 0 ? "-" : "";
-  return a < 1 ? sg + "1 : " + (1 / a).toFixed(2) : sg + a.toFixed(4) + " : 1";
+  return a < 1 ? sg + (1 / a).toFixed(2) + " : 1" : sg + "1 : " + a.toFixed(4);
 }
 
 /* ---------- involute outlines (same as split_ring_model.py) ---------- */
@@ -255,7 +256,7 @@ const ringErr = (rr, R, pr, P, f) => wrap(ext(pr, P, f) - intl(rr, R, f) - 0.5);
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "gmat", "hmat", "gE", "gB", "gC", "hE", "hB", "hC", "tip"];
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "gmat", "gE", "gB", "gC", "tip"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2) {
   const sn = Math.sin(Math.PI / N), why = [];
@@ -267,16 +268,42 @@ function fits(S1, P1, S2, P2, N, sun2) {
 }
 
 function members(sun2) { return ["s1", "r1", "r2", "c"].concat(sun2 ? ["s2"] : []); }
+/* input is a stage 1 member, output a stage 2 member, fixed any member */
+function choices(sun2) {
+  return {min: ["s1", "r1"], mout: sun2 ? ["s2", "r2"] : ["r2"], mfix: ["s1", "r1"].concat(sun2 ? ["s2"] : [], ["r2", "c"])};
+}
+function allDrives(sun2) {
+  const c = choices(sun2), out = [];
+  for (const inp of c.min) for (const o of c.mout) for (const fix of c.mfix) if (fix !== inp && fix !== o) out.push({inp, fix, out: o});
+  return out;
+}
 function fillSelects() {
-  const ms = members($("sun2").checked);
+  const c = choices($("sun2").checked);
   for (const [id, def] of [["min", "s1"], ["mfix", "r1"], ["mout", "r2"]]) {
     const el = $(id), cur = el.value || def;
-    el.innerHTML = ms.map(m => '<option value="' + m + '">' + NAMES[m] + '</option>').join("");
-    el.value = ms.includes(cur) ? cur : def;
+    el.innerHTML = c[id].map(m => '<option value="' + m + '">' + NAMES[m] + '</option>').join("");
+    el.value = c[id].includes(cur) ? cur : def;
   }
 }
 function drive() { return {inp: $("min").value, fix: $("mfix").value, out: $("mout").value}; }
-function driveOk(d) { return d.inp !== d.fix && d.inp !== d.out && d.fix !== d.out; }
+const SHORT = {s1: "S1", r1: "R1", s2: "S2", r2: "R2", c: "C"};
+/* why a drive can't run, or "" if it can */
+function driveErr(d) {
+  if (d.fix === d.inp) return "Input is fixed. Pick another fixed gear.";
+  if (d.fix === d.out) return "Output is fixed. Pick another fixed gear.";
+  if (D) {
+    const k = kFloat(D.S1, D.P1, D.S2, D.P2);
+    if (Math.abs(k[d.inp] - k[d.fix]) < 1e-12) return "Input can't turn: it moves with the fixed gear.";
+    if (Math.abs(k[d.out] - k[d.fix]) < 1e-12) return "Output never turns with this fixed gear.";
+  }
+  return "";
+}
+function driveOk(d) { return !driveErr(d); }
+function showDriveErr() {
+  const e = driveErr(drive());
+  $("driveerr").hidden = !e; $("driveerr").textContent = e;
+  return e;
+}
 
 function design() {
   const g = id => Math.round(+$(id).value);
@@ -391,12 +418,12 @@ function analyse() {
 function renderChecks() {
   const ch = $("checks"), d = drive();
   if (!D) { ch.innerHTML = "<li><span>Enter whole tooth counts of 3 or more and at least 2 planets.</span><span></span></li>"; return; }
-  if (!driveOk(d)) { ch.innerHTML = "<li><span>Pick three different members for input, fixed and output.</span><span></span></li>"; return; }
+  const de = showDriveErr();
+  if (de) { $("bigratio").textContent = "none"; ch.innerHTML = '<li><span class="bad">' + de + "</span><span></span></li>"; return; }
   const kx = kExact(D.S1, D.P1, D.S2, D.P2), rx = fdiv(fsub(kx[d.out], kx[d.fix]), fsub(kx[d.inp], kx[d.fix]));
   const r = Number(rx.n) / Number(rx.d), a = analyse(), w = pose(theta);
   const meas = theta ? (w[d.out] - w[d.fix]) / (w[d.inp] - w[d.fix]) : null;
   $("bigratio").textContent = fmtRatio(r);
-  $("bigsub").textContent = NAMES[d.out] + " turns per " + NAMES[d.inp] + " turn, " + NAMES[d.fix] + " fixed" + (r < 0 ? ", reversed" : "");
   const as1 = (D.S1 + D.R1) % D.N === 0, as2 = (D.S2 + D.R2) % D.N === 0;
   const small = [["sun 1", D.S1], ["P1", D.P1], ["sun 2", D.S2], ["P2", D.P2]].filter(([n, z]) => z < 17 && (n !== "sun 2" || D.sun2)).map(([n, z]) => n + " " + z);
   const offs = D.phis.map((f, i) => ((((D.p2r[i] - D.p1r[i]) * 180 / Math.PI) % 360) + 360) % 360);
@@ -406,10 +433,9 @@ function renderChecks() {
   $("warn").hidden = !why.length;
   if (why.length) {
     $("warntxt").textContent = "This design does not fit " + D.N + " planets: " + why.join(", ") + ".";
-    $("warnbtn").textContent = "Find " + D.N + "-planet designs near " + fmtRatio(Math.abs(r));
+    $("warnbtn").textContent = "Find " + D.N + "-planet designs near " + fmtRatio(r);
     $("warnbtn").onclick = () => {
-      $("sn").value = Math.min(12, Math.max(2, D.N)); $("tgt").value = "1/" + (1 / Math.abs(r)).toFixed(4).replace(/\.?0+$/, "");
-      if (Math.abs(r) >= 1) $("tgt").value = Math.abs(r).toFixed(6).replace(/\.?0+$/, "") + "/1";
+      $("sn").value = Math.min(12, Math.max(2, D.N)); $("tgt").value = targetText(r);
       search(); save(); $("res").scrollIntoView({block: "nearest"});
     };
   }
@@ -437,7 +463,7 @@ let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
 const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain",
-              gE: "pressure", gB: "pressure", gC: "pressure", hE: "pressure", hB: "pressure", hC: "pressure"};
+              gE: "pressure", gB: "pressure", gC: "pressure"};
 const UNIT = {};
 function setLock(f, on) {
   LOCK[f] = on;
@@ -462,7 +488,7 @@ function val(id, need) {
 function show(id, v) { $(id).value = UN.format(v, KIND[id], UNIT[id], 4); $(id).classList.remove("badin"); }
 function fillMaterials() {
   const names = Object.keys(MA.MATERIALS);
-  for (const [id, def] of [["gmat", "PETG (Ultimaker)"], ["hmat", "PETG (Ultimaker)"]]) {
+  for (const [id, def] of [["gmat", "PETG (Ultimaker)"]]) {
     const cur = $(id).value || def;
     $(id).innerHTML = names.map(n => '<option value="' + n + '">' + n + '</option>').join("");
     $(id).value = names.includes(cur) ? cur : def;
@@ -483,14 +509,14 @@ function sizeDesign() {
   if ([S1, P1, S2, P2].some(v => !(v >= 3)) || !(N >= 2) || !driveOk(d)) return;
   const r = SR.ratioOf(SR.kOf(S1, P1, S2, P2), d);
   if (!isFinite(r) || r === 0) { msg.textContent = "This drive has no ratio."; return; }
-  const gearMat = material("gmat", "gE", "gB", "gC"), housingMat = material("hmat", "hE", "hB", "hC");
+  const gearMat = material("gmat", "gE", "gB", "gC");
   const target = val("tsf"), ks = val("ks"), m1 = val("m1"), od = val("od"), b = val("h"), t = val("t");
   const Tin = val("tin", LOCK.tin), Tout = val("tout", LOCK.tout);
   const good = x => x > 0;
   const T = LOCK.tin ? Tin : Tout;
   if (!good(T)) { msg.textContent = "Enter the " + (LOCK.tin ? "input" : "output") + " torque, like 5 Nm."; return; }
   if (!good(target) || !good(ks)) { msg.textContent = "Target SF and load sharing must be above 0."; return; }
-  const p = {S1, P1, S2, P2, N, sun2, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat, housingMat,
+  const p = {S1, P1, S2, P2, N, sun2, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat,
              m1: good(m1) ? m1 : 1, b: good(b) ? b : 8, t: good(t) ? t : 3};
   if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
   const lock = {m1: LOCK.m1 || LOCK.od, b: LOCK.h, t: LOCK.t};
@@ -528,9 +554,9 @@ function renderStrength() {
     '<b style="left:' + Math.min(99, 100 / tgt).toFixed(1) + '%"></b></span>';
   const rows = [];
   rows.push(["Torque in / out", Nm(a.T[d.inp]) + " / " + Nm(a.T[d.out])]);
-  rows.push(["Housing holds (" + NAMES[d.fix] + ")", Nm(a.housingTorque)]);
-  if (d.fix === "r1") rows.push(["Push on ring 1, per planet", UN.fmt(a.ringLoad.Ft, 3) + " N around, " + UN.fmt(a.ringLoad.Fr, 3) + " N out"]);
-  rows.push(["Planet tilt moment", UN.fmt(a.tilt.couple, 3) + " Nm"]);
+  rows.push(['<span class="tip" title="Torque on the fixed gear, passed to the frame">Housing holds</span> (' + NAMES[d.fix] + ")", Nm(a.housingTorque)]);
+  rows.push(['<span class="tip" title="Tooth force each planet puts on ring 1">Push on ring 1, per planet</span>', UN.fmt(a.ringLoad.Ft, 3) + " N around, " + UN.fmt(a.ringLoad.Fr, 3) + " N out"]);
+  rows.push(['<span class="tip" title="Stages push each planet opposite ways; its bearings carry this">Planet tilt moment</span>', UN.fmt(a.tilt.couple, 3) + " Nm"]);
   rows.push(["Outer diameter", UN.format(a.outerDiameter, "length", UNIT.od, 4)]);
   for (const c of a.checks) {
     const used = c.stress / c.allow, k = cls(c.sf);
@@ -582,57 +608,85 @@ function loop(t) {
 }
 
 /* ---------- ratio search ---------- */
-function parseTarget(s) {
-  s = String(s).trim().replace(/\s+/g, "").replace(":", "/");
+/* "500" or "500:1" (input turns : output turns) or "1/500" (output / input).
+ * Returns {v: output speed / input speed, signed: a sign was typed}. */
+function parseTarget(txt) {
+  const s = String(txt).replace(/\s+/g, "");
+  const n = x => (x === "" ? NaN : Number(x));
   let v;
-  if (s.includes("/")) { const [a, b] = s.split("/").map(Number); v = a / b; }
-  else { v = Number(s); if (Math.abs(v) >= 1) v = 1 / v; }
-  return isFinite(v) && v !== 0 ? Math.abs(v) : null;
+  if (s.includes(":")) { const [a, b] = s.split(":").map(n); v = b / a; }
+  else if (s.includes("/")) { const [a, b] = s.split("/").map(n); v = a / b; }
+  else { v = n(s); if (Math.abs(v) >= 1) v = 1 / v; }
+  return isFinite(v) && v !== 0 ? {v, signed: s.includes("-")} : null;
 }
+function targetText(r) {
+  const a = Math.abs(r), sg = r < 0 ? "-" : "", f = x => String(+x.toPrecision(10));
+  return a < 1 ? sg + f(1 / a) + ":1" : sg + "1:" + f(a);
+}
+let LAST = [], LASTN = 3;
+function loadResult(i) {
+  const b = LAST[i]; if (!b) return;
+  $("s1").value = b.S1; $("p1").value = b.P1; $("s2").value = b.S2; $("p2").value = b.P2; $("n").value = LASTN;
+  fillSelects(); $("min").value = b.d.inp; $("mfix").value = b.d.fix; $("mout").value = b.d.out;
+  $("res").querySelectorAll("tr").forEach(x => x.classList.toggle("cur", +x.dataset.i === i));
+  refresh();
+}
+/* searches every usable drive at once: input on stage 1, output on stage 2, any fixed */
 function search(ev) {
   if (ev) ev.preventDefault();
   const msg = $("msg"), body = $("res");
   const t = parseTarget($("tgt").value), lo = Math.round(+$("lo").value), hi = Math.round(+$("hi").value);
-  const N = Math.round(+$("sn").value), sun2 = $("sun2").checked, d = drive(), fs = $("fs1").value.trim() ? Math.round(+$("fs1").value) : 0;
-  if (!t) { msg.textContent = "Type a reduction like 500 or a ratio like 1/500."; return; }
-  if (!(lo >= 3 && hi >= lo) || !(N >= 2)) { msg.textContent = "Check the teeth range and the planet count."; return; }
-  if (!driveOk(d)) { msg.textContent = "Pick three different members for input, fixed and output."; return; }
-  const sn = Math.sin(Math.PI / N);
+  const N = Math.round(+$("sn").value), sun2 = $("sun2").checked, fs = $("fs1").value.trim() ? Math.round(+$("fs1").value) : 0;
+  if (!t) { msg.textContent = "Type a target ratio, like 500, 500:1, or 1/500"; return; }
+  if (!(lo >= 3 && hi >= lo) || !(N >= 2)) { msg.textContent = "Check teeth range and planets."; return; }
+  /* match the size of the ratio either way, so 500 finds a 500:1 reduction and a 1:500 speed-up;
+   * a typed minus sign also asks the output to turn backwards */
+  const big = x => Math.max(Math.abs(x), 1 / Math.abs(x));
+  const sn = Math.sin(Math.PI / N), drives = allDrives(sun2), tv = big(t.v);
   const st1 = [], st2 = [];
   for (let S = lo; S <= hi; S++) for (let P = lo; P <= hi; P++) {
     if ((S + P) * sn <= P + CL) continue;
     if ((!fs || S === fs) && (2 * (S + P)) % N === 0) st1.push([S, P]);
     if (!sun2 || (2 * (S + P)) % N === 0) st2.push([S, P]);
   }
-  if (st1.length * st2.length > 3e7) { msg.textContent = "That range is too wide to search here. Narrow the teeth range."; return; }
-  const best = [], K = 10, t0 = performance.now();
+  if (st1.length * st2.length * drives.length > 2e8) { msg.textContent = "Range too wide. Narrow the teeth range."; return; }
+  /* best few per drive, so one dense drive can't crowd out the rest */
+  const per = drives.map(() => []), K = 3, SHOW = 12, MAXERR = 0.05, t0 = performance.now();
   let count = 0;
   for (const [S1, P1] of st1) {
     const R1 = 2 * P1 + S1;
     for (const [S2, P2] of st2) {
       const k = {s1: -P1 / S1, r1: P1 / R1, s2: -P2 / S2, r2: P2 / (2 * P2 + S2), c: 0};
-      const r = (k[d.out] - k[d.fix]) / (k[d.inp] - k[d.fix]);
-      if (!isFinite(r) || r === 0) continue;
-      count++;
-      const err = Math.abs(Math.abs(r) - t) / t, teeth = S1 + P1 + S2 + P2;
-      if (best.length === K && err > best[K - 1].err) continue;
-      const same = best.findIndex(b => Math.abs(b.r - r) <= 1e-12 * Math.abs(r));
-      if (same >= 0) { if (best[same].teeth <= teeth) continue; best.splice(same, 1); }
-      best.push({r, err, teeth, S1, P1, S2, P2});
-      best.sort((a, b) => a.err - b.err || a.teeth - b.teeth);
-      if (best.length > K) best.pop();
+      for (let di = 0; di < drives.length; di++) {
+        const d = drives[di], best = per[di], den = k[d.inp] - k[d.fix];
+        if (den === 0) continue;
+        const r = (k[d.out] - k[d.fix]) / den;
+        if (!isFinite(r) || r === 0) continue;
+        count++;
+        if (t.signed && r > 0 !== t.v > 0) continue;
+        const err = Math.abs(big(r) - tv) / tv, teeth = S1 + P1 + S2 + P2;
+        if (best.length === K && err > best[K - 1].err) continue;
+        const same = best.findIndex(b => Math.abs(b.r - r) <= 1e-12 * Math.abs(r));
+        if (same >= 0) { if (best[same].teeth <= teeth) continue; best.splice(same, 1); }
+        best.push({r, err, teeth, S1, P1, S2, P2, d});
+        best.sort((a, b) => a.err - b.err || a.teeth - b.teeth);
+        if (best.length > K) best.pop();
+      }
     }
   }
+  const all = [].concat(...per).sort((a, b) => a.err - b.err || a.teeth - b.teeth);
+  const best = all.filter((b, i) => i === 0 || b.err <= MAXERR).slice(0, SHOW);
+  LAST = best; LASTN = N;
   const ms = (performance.now() - t0).toFixed(0);
-  msg.textContent = best.length ? "Checked " + count.toLocaleString() + " designs that fit and assemble with " + N + " planets, in " + ms + " ms. Closest to " + fmtRatio(t) + ":" : "No design in this range fits and assembles with " + N + " planets. Try a wider teeth range.";
-  body.innerHTML = best.map((b, i) => '<tr class="pick" data-i="' + i + '"><td>' + fmtRatio(b.r) + '</td><td>' + (b.err * 100).toFixed(3) + '%</td><td>' + b.S1 + '</td><td>' + b.P1 + '</td><td>' + b.S2 + '</td><td>' + b.P2 + '</td><td><button type="button">Load</button></td></tr>').join("");
+  msg.textContent = best.length ? count.toLocaleString() + " designs x drives checked in " + ms + " ms." : "None fit with " + N + " planets. Widen the teeth range.";
+  body.innerHTML = best.map((b, i) => '<tr class="pick" data-i="' + i + '"><td>' + fmtRatio(b.r) + '</td><td>' + UNITS_PCT(b.err) + '</td><td>' + b.S1 + '</td><td>' + b.P1 + '</td><td>' + b.S2 + '</td><td>' + b.P2 + '</td><td>' + SHORT[b.d.inp] + "/" + SHORT[b.d.fix] + "/" + SHORT[b.d.out] + '</td></tr>').join("");
   body.querySelectorAll("tr").forEach(tr => tr.onclick = () => {
-    const b = best[+tr.dataset.i];
-    $("s1").value = b.S1; $("p1").value = b.P1; $("s2").value = b.S2; $("p2").value = b.P2; $("n").value = N;
-    body.querySelectorAll("tr").forEach(x => x.classList.toggle("cur", x === tr));
-    refresh(); $("view").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest"});
+    loadResult(+tr.dataset.i);
+    $("view").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest"});
   });
+  return best;
 }
+function UNITS_PCT(x) { return (100 * x < 0.001 ? "0" : String(+(100 * x).toPrecision(2))) + "%"; }
 
 /* ---------- wiring ---------- */
 function save() { try { const o = Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])); o.locks = LOCK; o.units = UNIT; localStorage.setItem("splitring", JSON.stringify(o)); } catch (e) {} }
@@ -654,13 +708,13 @@ sizeDesign();
 D = design();
 renderChecks();
 renderStrength();
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "gmat", "hmat", "gE", "gB", "gC", "hE", "hB", "hC", "tip"].forEach(i => $(i).addEventListener("change", refresh));
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "gmat", "gE", "gB", "gC", "tip"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });
   document.querySelector('button.lock[data-f="' + f + '"]').onclick = () => { setLock(f, !LOCK[f]); refresh(); };
 }
 $("sn").addEventListener("change", () => { search(); save(); });
-$("sun2").addEventListener("change", () => { fillSelects(); refresh(); });
+$("sun2").addEventListener("change", () => { fillSelects(); refresh(); search(); });
 
 ["min", "mfix", "mout"].forEach(i => $(i).addEventListener("change", refresh));
 ["spd", "fade", "expl"].forEach(i => $(i).addEventListener("input", save));
@@ -669,7 +723,8 @@ $("play").onclick = () => { playing = !playing; $("play").textContent = playing 
 $("reset").onclick = () => { theta = 0; $("ang").value = 0; renderChecks(); };
 $("sform").addEventListener("submit", e => { search(e); save(); });
 search();
-window.splitRing = {pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh};
+window.splitRing = {pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
+  parseTarget, loadResult, results: () => LAST, driveErr: () => driveErr(drive())};
 try {
   if (!(window.THREE && THREE.OrbitControls)) throw new Error("no library");
   initScene(); build(); resize(); requestAnimationFrame(t => { last = t; loop(t); });

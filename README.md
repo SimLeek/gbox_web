@@ -9,7 +9,7 @@ rotation offset between P1 and P2.
 
 | File | What it is |
 | --- | --- |
-| `split_ring_viewer.html` | Interactive 3D viewer. Turns the gears at their exact speeds, checks assembly, planet spacing and tooth phase, and searches tooth counts for a target ratio at a chosen planet count. |
+| `split_ring_viewer.html` | Interactive 3D viewer. Turns the gears at their exact speeds, checks assembly, planet spacing and tooth phase, and searches tooth counts and drives for a target ratio at a chosen planet count. Input is on stage 1 (sun 1 or ring 1), output on stage 2 (sun 2 or ring 2), and any other member can be fixed. Ratios show as input turns : output turns. |
 | `split_ring_model.py` | Builds STL files of a design (both stages, joined planets, rings, suns) and prints the same checks. |
 | `model_example/` | Output of the model script for S1=8, P1=13, S2=15, P2=24, 3 planets. |
 | `ratio.py` | Exact ratio for any input, fixed and output member, from the gear speed equations. |
@@ -42,7 +42,7 @@ All loads are lossless and static, spur gears at 20 degrees.
 - Tooth bending (Lewis): stress = Ft / (b m Y). Y from the roymech 20 degree full depth table, load at the tip by default (safer for printed gears) or near the middle. Ring teeth use the rack value. Planet teeth loaded on both flanks get 70% of the limit.
 - Surface (Hertz, ISO 6336 form): stress = ZE ZH sqrt(Ft / (b d1) * (u +- 1) / u), + for outside meshes and - for ring meshes.
 - Limits, as in freecad.actuators: bending 0.66 * yield, surface 0.5 * tensile strength. Red under 1, yellow under 1.5.
-- Ring 1 is the housing: its wall is checked for ring bending from N planet loads (radial Ft tan 20 and tangential Ft) plus twist T / (2 pi R^2 t), as von Mises, against the housing bending limit. Ring 2 gets the same check in the gear material.
+- Each ring wall is checked for ring bending from N planet loads (radial Ft tan 20 and tangential Ft) plus twist T / (2 pi R^2 t), as von Mises, against the bending limit. All gears use one material for now. The housing holds the fixed member's torque.
 - Sizing: tooth stresses scale with 1 / (m1^2 b), so an Auto module or face width is solved directly; an Auto wall is found by bisection.
 - Not covered yet: efficiency, impact and speed factors, bolts and bearings, minimum printable module, and layer (Z) strength, so print gears and housing flat.
 

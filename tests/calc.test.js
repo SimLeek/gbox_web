@@ -75,7 +75,7 @@ test("every planet is in force and moment balance under the mesh forces", () => 
   for (const [S1, P1, S2, P2] of DESIGNS) for (const d of DRIVES) {
     const k = SR.kOf(S1, P1, S2, P2), r = SR.ratioOf(k, d);
     if (!isFinite(r) || r === 0) continue;
-    const a = SR.analyse({S1, P1, S2, P2, N: 3, sun2: true, drive: d, Tin: 1, m1: 1, b: 5, t: 2, gearMat: mat, housingMat: mat});
+    const a = SR.analyse({S1, P1, S2, P2, N: 3, sun2: true, drive: d, Tin: 1, m1: 1, b: 5, t: 2, gearMat: mat});
     const f = a.Fp, rp1 = a.m1 * P1 / 2, rp2 = a.m2 * P2 / 2, mag = Math.abs(f.s1) + Math.abs(f.r1) + Math.abs(f.s2) + Math.abs(f.r2);
     assert.ok(Math.abs(f.s1 + f.r1 + f.s2 + f.r2 + a.tilt.Fc) < 1e-9 * mag, "force " + JSON.stringify(d));
     assert.ok(Math.abs(rp1 * (f.r1 - f.s1) + rp2 * (f.r2 - f.s2)) < 1e-9 * mag * rp2, "moment " + JSON.stringify(d));
@@ -85,7 +85,7 @@ test("every planet is in force and moment balance under the mesh forces", () => 
 test("hand case: sun 1 bending, Lewis tip load", () => {
   const mat = M.resolve("PLA (Ultimaker)");
   const a = SR.analyse({S1: 20, P1: 20, S2: 20, P2: 20 + 1, N: 3, sun2: false, drive: {inp: "s1", fix: "r1", out: "r2"},
-                        Tin: 1, m1: 1, b: 10, t: 3, gearMat: mat, housingMat: mat});
+                        Tin: 1, m1: 1, b: 10, t: 3, gearMat: mat});
   const c = a.checks.find(x => x.name === "Sun 1 / P1 mesh: sun 1 bending");
   close(c.stress, (1 / (3 * 0.010)) / (0.010 * 0.001 * 0.32), 1e-9);   /* 10.42 MPa */
   close(c.allow, 0.66 * 49.5e6, 1e-9);
@@ -93,7 +93,7 @@ test("hand case: sun 1 bending, Lewis tip load", () => {
 
 test("sizing lands on the target safety factor", () => {
   const mat = M.resolve("PETG (Ultimaker)"), d = {inp: "s1", fix: "r1", out: "r2"};
-  const base = {S1: 12, P1: 18, S2: 10, P2: 20, N: 3, sun2: false, drive: d, Tin: 0.3, m1: 1, b: 8, t: 2, gearMat: mat, housingMat: mat};
+  const base = {S1: 12, P1: 18, S2: 10, P2: 20, N: 3, sun2: false, drive: d, Tin: 0.3, m1: 1, b: 8, t: 2, gearMat: mat};
   for (const lock of [{m1: false, b: true, t: false}, {m1: true, b: false, t: false}]) {
     const s = SR.size(base, lock, 2);
     const teeth = s.result.checks.filter(c => c.kind !== "wall"), walls = s.result.checks.filter(c => c.kind === "wall");
@@ -104,7 +104,7 @@ test("sizing lands on the target safety factor", () => {
 
 test("output torque given instead of input gives the same design", () => {
   const mat = M.resolve("PETG (Ultimaker)"), d = {inp: "s1", fix: "r1", out: "r2"};
-  const p = {S1: 12, P1: 18, S2: 10, P2: 20, N: 3, sun2: false, drive: d, m1: 1, b: 8, t: 2, gearMat: mat, housingMat: mat};
+  const p = {S1: 12, P1: 18, S2: 10, P2: 20, N: 3, sun2: false, drive: d, m1: 1, b: 8, t: 2, gearMat: mat};
   const a = SR.analyse(Object.assign({Tin: 0.3}, p));
   const b = SR.analyse(Object.assign({Tout: a.T.r2}, p));
   close(b.T.s1, 0.3, 1e-12);

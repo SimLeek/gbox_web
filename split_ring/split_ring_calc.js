@@ -43,7 +43,7 @@
     const Fp = {}; for (const m of ["s1", "r1", "s2", "r2"]) Fp[m] = T[m] / (N * rp[m]);
     const Fc = T.c / (N * cd);
     const Ft = {}; for (const m in Fp) Ft[m] = Math.abs(Fp[m]) * Ks;
-    const gear = p.gearMat, hous = p.housingMat, bm = b * mm;
+    const gear = p.gearMat, bm = b * mm;
     const checks = [], flags = [];
     function bend(name, Ftm, z, mod, internal, mat, reversed) {
       if (!(Ftm > 0)) return;
@@ -63,8 +63,8 @@
     bend("Sun 1 / P1 mesh: P1 bending", Ft.s1, P1, m1, false, gear, rev1);
     contact("Sun 1 / P1 mesh: surface", Ft.s1, S1, P1, m1, false, gear, gear);
     bend("P1 / ring 1 mesh: P1 bending", Ft.r1, P1, m1, false, gear, rev1);
-    bend("P1 / ring 1 mesh: ring 1 bending", Ft.r1, R1, m1, true, hous);
-    contact("P1 / ring 1 mesh: surface", Ft.r1, P1, R1, m1, true, gear, hous);
+    bend("P1 / ring 1 mesh: ring 1 bending", Ft.r1, R1, m1, true, gear);
+    contact("P1 / ring 1 mesh: surface", Ft.r1, P1, R1, m1, true, gear, gear);
     bend("P2 / ring 2 mesh: P2 bending", Ft.r2, P2, m2, false, gear, rev2);
     bend("P2 / ring 2 mesh: ring 2 bending", Ft.r2, R2, m2, true, gear);
     contact("P2 / ring 2 mesh: surface", Ft.r2, P2, R2, m2, true, gear, gear);
@@ -73,9 +73,9 @@
       bend("Sun 2 / P2 mesh: P2 bending", Ft.s2, P2, m2, false, gear, rev2);
       contact("Sun 2 / P2 mesh: surface", Ft.s2, S2, P2, m2, false, gear, gear);
     }
-    /* ring walls: ring 1 is part of the housing, ring 2 is a gear-material ring */
+    /* ring walls: rim bending from the planet loads plus twist from the ring torque */
     const walls = [
-      {name: "Ring 1 / housing wall", ring: "r1", z: R1, mod: m1, mat: hous},
+      {name: "Ring 1 wall", ring: "r1", z: R1, mod: m1, mat: gear},
       {name: "Ring 2 wall", ring: "r2", z: R2, mod: m2, mat: gear}
     ].filter(w => Ft[w.ring] > 0 || T[w.ring] !== 0).map(w => {
       const q = {n: N, rRoot: (w.mod * w.z / 2 + 1.25 * w.mod) * mm, Wr: Ft[w.ring] * Math.tan(a), Wt: Ft[w.ring], b: bm, T: T[w.ring]};
