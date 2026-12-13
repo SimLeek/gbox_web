@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Split ring gearbox viewer</title>
+<meta name="claude:search" content="An interactive 3D model of a two-stage split ring planetary gearbox with joined planet gears. Turn the input with a slider or play button and every gear moves at its exact speed, with tooth phase and planet clearance checks. A ratio search lists the closest tooth counts for a target reduction and loads the one you pick. Also called a compound planetary or wolfrom gearbox calculator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--soft:light-dark(#5b6570,#a3adb8);--line:light-dark(#dfe3e7,#2a3138);--panel:light-dark(#f4f6f8,#171d23);--yel:#ffd84a;--bad:light-dark(#c62f35,#ff6b70);--ok:light-dark(#1f7a4a,#5fd396);--view:light-dark(#e9ecef,#0b0f13)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+header .wrap{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;margin:0 0 6px;font-weight:700}
+h2{font-size:24px;line-height:1.15;margin:0 0 12px}
+p{margin:0 0 10px;max-width:68ch}
+.sub{color:var(--soft)}
+.slab{background:var(--yel);color:#101418;padding:14px 20px;border-radius:4px}
+.slab b{display:block;font-size:clamp(32px,4.4vw,48px);line-height:1}
+.slab span{font-size:14px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;max-width:1240px;margin:0 auto}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+#view{position:relative;background:var(--view);border-radius:6px;height:min(72vh,640px);min-height:340px;overflow:hidden;touch-action:none}
+#view canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;left:12px;bottom:10px;font-size:13px;color:var(--soft);pointer-events:none}
+#loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--soft)}
+aside{display:grid;gap:14px;align-content:start}
+fieldset{border:1px solid var(--line);border-radius:6px;padding:12px;margin:0;display:grid;gap:10px}
+legend{font-weight:700;padding:0 6px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:8px}
+label{display:grid;gap:3px;font-size:14px;color:var(--soft)}
+input,select,button{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;min-height:44px;padding:6px 8px;width:100%}
+input[type=range]{padding:0;border:0;background:none;accent-color:#c99a00}
+input[type=checkbox]{width:22px;min-height:22px;accent-color:#c99a00}
+label.chk{display:flex;align-items:center;gap:8px;color:var(--ink)}
+button{cursor:pointer;font-weight:600}
+button.go{background:var(--yel);color:#101418;border-color:#e0b800}
+:focus-visible{outline:3px solid #c99a00;outline-offset:2px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.lower{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;max-width:1240px;margin:0 auto}
+@media(max-width:900px){.lower{grid-template-columns:minmax(0,1fr)}}
+.search{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-bottom:12px;align-items:end}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:13px;color:var(--soft);font-weight:600}
+tr.pick{cursor:pointer}tr.pick:hover td{background:var(--panel)}
+tr.cur td{background:color-mix(in srgb,var(--yel) 35%,transparent)}
+td button{min-height:36px;width:auto;padding:4px 12px}
+ul.checks{list-style:none;margin:0;padding:0}
+ul.checks li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+ul.checks li span:last-child{text-align:right;font-weight:600}
+.good{color:var(--ok)}.bad{color:var(--bad)}
+.note{font-size:14px;color:var(--soft)}
+#msg{min-height:1.5em}
+.warn{margin-top:10px;padding:10px 12px;border-radius:6px;border:1px solid var(--bad);display:grid;gap:8px}
+.warn[hidden]{display:none}
+.warn span{color:var(--bad);font-weight:600}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <div>
+    <h1>Split ring gearbox</h1>
+    <p class="sub">Sun 1 drives planet gear P1 inside fixed ring 1. Each P2 is joined to its P1 by an axle, with its own offset, and turns ring 2. Drag to orbit, scroll or pinch to zoom.</p>
+  </div>
+  <div class="slab"><b id="bigratio">1 : 1433.25</b><span id="bigsub">ring 2 turns per sun 1 turn</span></div>
+</div></header>
+
+<main class="band" style="padding-block:0">
+  <div>
+    <div id="view"><div id="loading">Loading the 3D view</div><div id="hud"></div></div>
+    <div class="btns" style="margin-top:10px">
+      <button id="play" class="go" type="button">Play</button>
+      <button id="reset" type="button">Reset angle</button>
+    </div>
+    <div id="warn" class="warn" hidden><span id="warntxt"></span> <button id="warnbtn" type="button" class="go">Search</button></div>
+    <label style="margin-top:8px">Input angle, degrees <input id="ang" type="range" min="0" max="3600" step="1" value="0"></label>
+  </div>
+  <aside>
+    <fieldset><legend>Design</legend>
+      <div class="row">
+        <label>Sun 1<input id="s1" type="number" min="3" step="1" value="8"></label>
+        <label>P1<input id="p1" type="number" min="3" step="1" value="13"></label>
+        <label>Sun 2<input id="s2" type="number" min="3" step="1" value="15"></label>
+        <label>P2<input id="p2" type="number" min="3" step="1" value="24"></label>
+      </div>
+      <div class="row">
+        <label>Planets<input id="n" type="number" min="2" max="12" step="1" value="3"></label>
+        <label>Module 1, mm<input id="m1" type="number" min="0.1" step="0.1" value="1"></label>
+        <label>Face, mm<input id="h" type="number" min="1" step="1" value="8"></label>
+      </div>
+      <label class="chk"><input id="sun2" type="checkbox" checked> Real second sun (sun 2)</label>
+    </fieldset>
+    <fieldset><legend>Drive</legend>
+      <div class="row">
+        <label>Input<select id="min"></select></label>
+        <label>Fixed<select id="mfix"></select></label>
+        <label>Output<select id="mout"></select></label>
+      </div>
+      <label>Input speed, turns per second <input id="spd" type="range" min="0.05" max="3" step="0.05" value="0.5"></label>
+    </fieldset>
+    <fieldset><legend>View</legend>
+      <label>Rings see-through <input id="fade" type="range" min="0" max="1" step="0.05" value="0.35"></label>
+      <label>Pull apart <input id="expl" type="range" min="0" max="1" step="0.05" value="0"></label>
+    </fieldset>
+  </aside>
+</main>
+
+<section class="band"><div class="lower">
+  <div>
+    <h2>Find a design by ratio</h2>
+    <p class="sub">Type a reduction like 500, or a ratio like 1/500, and pick the planet count. The search keeps designs whose planets fit side by side with a quarter module to spare and whose stages assemble with free planet offsets, using the drive set above. Pick a row to load it with that planet count.</p>
+    <form id="sform" class="search">
+      <label>Target<input id="tgt" type="text" value="500" inputmode="decimal"></label>
+      <label>Teeth from<input id="lo" type="number" min="3" step="1" value="8"></label>
+      <label>Teeth to<input id="hi" type="number" min="4" step="1" value="40"></label>
+      <label>Planets<select id="sn"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select></label>
+      <label>Fix sun 1 at<input id="fs1" type="number" min="3" step="1" placeholder="any"></label>
+      <button class="go" type="submit">Search</button>
+    </form>
+    <div id="msg" class="note"></div>
+    <div class="scroll"><table><thead><tr><th>Ratio</th><th>Off by</th><th>Sun 1</th><th>P1</th><th>Sun 2</th><th>P2</th><th></th></tr></thead><tbody id="res"></tbody></table></div>
+  </div>
+  <div>
+    <h2>Checks for this design</h2>
+    <ul class="checks" id="checks"></ul>
+    <p class="note" style="margin-top:10px">Gears are drawn as standard 20 degree involutes with no profile shift, so undercut on small gears does not show. Red gears fail a check.</p>
+  </div>
+</div></section>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const TAU = Math.PI * 2, ALPHA = 20 * Math.PI / 180, BL = 0.1, GAP = 1, WALL = 3;
+const $ = id => document.getElementById(id);
+const NAMES = {s1: "sun 1", r1: "ring 1", s2: "sun 2", r2: "ring 2", c: "planet axles (carrier)"};
+
+/* ---------- exact fractions ---------- */
+const gcd = (a, b) => { a = a < 0n ? -a : a; b = b < 0n ? -b : b; while (b) [a, b] = [b, a % b]; return a; };
+const fr = (n, d = 1n) => { n = BigInt(n); d = BigInt(d); if (d < 0n) { n = -n; d = -d; } const g = gcd(n, d) || 1n; return {n: n / g, d: d / g}; };
+const fsub = (a, b) => fr(a.n * b.d - b.n * a.d, a.d * b.d);
+const fdiv = (a, b) => fr(a.n * b.d, a.d * b.n);
+
+/* ---------- gear speed equations: w = wc + k*q ---------- */
+function kExact(S1, P1, S2, P2) {
+  return {s1: fr(-P1, S1), r1: fr(P1, 2 * P1 + S1), s2: fr(-P2, S2), r2: fr(P2, 2 * P2 + S2), c: fr(0)};
+}
+function kFloat(S1, P1, S2, P2) {
+  return {s1: -P1 / S1, r1: P1 / (2 * P1 + S1), s2: -P2 / S2, r2: P2 / (2 * P2 + S2), c: 0};
+}
+const ratioF = (k, d) => (k[d.out] - k[d.fix]) / (k[d.inp] - k[d.fix]);
+
+function fmtRatio(r) {
+  if (!isFinite(r) || r === 0) return "none";
+  const a = Math.abs(r), sg = r < 0 ? "-" : "";
+  return a < 1 ? sg + "1 : " + (1 / a).toFixed(2) : sg + a.toFixed(4) + " : 1";
+}
+
+/* ---------- involute outlines (same as split_ring_model.py) ---------- */
+const inv = a => Math.tan(a) - a;
+function half(r, rb, rp, s) {
+  r = Math.max(r, rb);
+  const ar = Math.acos(Math.min(1, rb / r));
+  return Math.max(s / (2 * rp) + inv(ALPHA) - inv(ar), 0);
+}
+function outline(z, m, internal) {
+  const rp = m * z / 2, rb = rp * Math.cos(ALPHA), bl = BL * m;
+  const lo = internal ? rp - m : rp - 1.25 * m, hi = internal ? rp + 1.25 * m : rp + m;
+  const s = Math.PI * m / 2 + (internal ? bl / 2 : -bl / 2);
+  const NI = 7, pts = [], step = TAU / z;
+  const radii = Array.from({length: NI}, (_, i) => lo + (hi - lo) * i / (NI - 1));
+  const push = (t, r) => pts.push(new THREE.Vector2(r * Math.cos(t), r * Math.sin(t)));
+  for (let i = 0; i < z; i++) {
+    const c = i * step;
+    radii.forEach(r => push(c - half(r, rb, rp, s), r));
+    const b = half(hi, rb, rp, s);
+    push(c, hi);
+    radii.slice().reverse().forEach(r => push(c + half(r, rb, rp, s), r));
+    const b0 = half(lo, rb, rp, s);
+    for (const f of [1 / 3, 2 / 3]) push(c + b0 + (step - 2 * b0) * f, lo);
+    void b;
+  }
+  return pts;
+}
+
+/* ---------- tooth phases ---------- */
+const ext = (rot, z, dir) => (dir - rot) * z / TAU;
+const intl = (rot, z, dir) => ext(rot, z, dir) - 0.5;
+const wrap = x => ((x + 0.5) % 1 + 1) % 1 - 0.5;
+const sunErr = (sr, S, pr, P, f) => wrap(ext(sr, S, f) + ext(pr, P, f + Math.PI) - 0.5);
+const ringErr = (rr, R, pr, P, f) => wrap(ext(pr, P, f) - intl(rr, R, f) - 0.5);
+
+/* ---------- state ---------- */
+let D = null, theta = 0, playing = false, last = 0;
+const inputs = ["s1", "p1", "s2", "p2", "n", "m1", "h", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1"];
+const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
+function fits(S1, P1, S2, P2, N, sun2) {
+  const sn = Math.sin(Math.PI / N), why = [];
+  if ((2 * (S1 + P1)) % N) why.push("stage 1 does not assemble");
+  if (sun2 && (2 * (S2 + P2)) % N) why.push("stage 2 does not assemble with sun 2");
+  if ((S1 + P1) * sn <= P1 + CL) why.push("stage 1 planets " + ((S1 + P1) * sn <= P1 + 2 ? "overlap" : "have under a quarter module between tips"));
+  if ((S2 + P2) * sn <= P2 + CL) why.push("stage 2 planets " + ((S2 + P2) * sn <= P2 + 2 ? "overlap" : "have under a quarter module between tips"));
+  return why;
+}
+
+function members(sun2) { return ["s1", "r1", "r2", "c"].concat(sun2 ? ["s2"] : []); }
+function fillSelects() {
+  const ms = members($("sun2").checked);
+  for (const [id, def] of [["min", "s1"], ["mfix", "r1"], ["mout", "r2"]]) {
+    const el = $(id), cur = el.value || def;
+    el.innerHTML = ms.map(m => '<option value="' + m + '">' + NAMES[m] + '</option>').join("");
+    el.value = ms.includes(cur) ? cur : def;
+  }
+}
+function drive() { return {inp: $("min").value, fix: $("mfix").value, out: $("mout").value}; }
+function driveOk(d) { return d.inp !== d.fix && d.inp !== d.out && d.fix !== d.out; }
+
+function design() {
+  const g = id => Math.round(+$(id).value);
+  const S1 = g("s1"), P1 = g("p1"), S2 = g("s2"), P2 = g("p2"), N = g("n");
+  const m1 = +$("m1").value || 1, h = +$("h").value || 8, sun2 = $("sun2").checked;
+  if ([S1, P1, S2, P2].some(v => !(v >= 3)) || !(N >= 2)) return null;
+  const R1 = 2 * P1 + S1, R2 = 2 * P2 + S2, m2 = m1 * (S1 + P1) / (S2 + P2), cd = m1 * (S1 + P1) / 2;
+  const phis = Array.from({length: N}, (_, i) => TAU * i / N);
+  const p1r = phis.map(f => f + Math.PI - (0.5 - ext(0, S1, f)) * TAU / P1);
+  const r1r = phis[0] - ext(p1r[0], P1, phis[0]) * TAU / R1;
+  const p2r = phis.map(f => f - (intl(0, R2, f) + 0.5) * TAU / P2);
+  const s2r = phis[0] - (0.5 - ext(p2r[0], P2, phis[0] + Math.PI)) * TAU / S2;
+  return {S1, P1, S2, P2, N, R1, R2, m1, m2, cd, h, sun2, phis, p1r, r1r, p2r, s2r};
+}
+
+/* pose every member for input angle th, fixed member held at 0 */
+function pose(th) {
+  const k = kFloat(D.S1, D.P1, D.S2, D.P2), d = drive();
+  const q = th / (k[d.inp] - k[d.fix]), wc = -k[d.fix] * q;
+  const w = {}; for (const m in k) w[m] = wc + k[m] * q;
+  w.planet = wc + q;
+  return w;
+}
+
+/* ---------- three.js scene ---------- */
+let renderer, scene, camera, controls, parts = {}, mats = {};
+function initScene() {
+  const view = $("view");
+  renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  view.prepend(renderer.domElement);
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(40, 1, 0.1, 5000);
+  camera.up.set(0, 0, 1);
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.75));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(1, -1.4, 2.2); scene.add(sun);
+  const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
+  mats = {sun: mk(0xe2a400), ring1: mk(0x8c97a3, {transparent: true}), ring2: mk(0x5b6b7c, {transparent: true}), axle: mk(0x9aa3ab), bad: mk(0xd9393f), mark: mk(0x101418)};
+  const ro = new ResizeObserver(resize); ro.observe(view);
+  $("loading").remove();
+}
+function resize() {
+  const v = $("view"), w = v.clientWidth, h = v.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+function gearMesh(z, m, z0, z1, mat) {
+  const shape = new THREE.Shape(outline(z, m, false));
+  const g = new THREE.ExtrudeGeometry(shape, {depth: z1 - z0, bevelEnabled: false});
+  g.translate(0, 0, z0);
+  return new THREE.Mesh(g, mat);
+}
+function ringMesh(z, m, z0, z1, mat) {
+  const rout = m * z / 2 + 1.25 * m + WALL, shape = new THREE.Shape();
+  shape.absarc(0, 0, rout, 0, TAU, false);
+  shape.holes.push(new THREE.Path(outline(z, m, true)));
+  const g = new THREE.ExtrudeGeometry(shape, {depth: z1 - z0, bevelEnabled: false, curveSegments: 96});
+  g.translate(0, 0, z0);
+  const mesh = new THREE.Mesh(g, mat);
+  const tab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.6, z1 - z0 + 0.4), mats.mark);
+  tab.position.set(rout + 0.6, 0, (z0 + z1) / 2); mesh.add(tab);
+  return mesh;
+}
+function build() {
+  for (const k in parts) { const o = parts[k]; scene.remove(o); o.traverse(c => { if (c.geometry) c.geometry.dispose(); }); }
+  parts = {};
+  if (!D) return;
+  const z1 = D.h, z2 = D.h + GAP, z3 = 2 * D.h + GAP;
+  parts.s1 = gearMesh(D.S1, D.m1, 0, z1, mats.sun);
+  parts.r1 = ringMesh(D.R1, D.m1, 0, z1, mats.ring1);
+  parts.r2 = ringMesh(D.R2, D.m2, z2, z3, mats.ring2);
+  if (D.sun2) parts.s2 = gearMesh(D.S2, D.m2, z2, z3, mats.sun);
+  const hues = [0x2a9d8f, 0x3d7dd8, 0x8e5bd6, 0xd0603a, 0x3fa34d, 0xb8478f, 0x5f7f1f, 0x2b6f8f, 0xa66d1d, 0x6a5acd, 0x1f8a70, 0x9b3d3d];
+  const axR = 0.8 * Math.min(D.m1 * D.P1 / 2 - 1.25 * D.m1, D.m2 * D.P2 / 2 - 1.25 * D.m2);
+  D.planets = D.phis.map((f, i) => {
+    const grp = new THREE.Group();
+    const base = new THREE.MeshStandardMaterial({color: hues[i % hues.length], metalness: 0.25, roughness: 0.5});
+    const a = gearMesh(D.P1, D.m1, 0, z1, base.clone()), b = gearMesh(D.P2, D.m2, z2, z3, base.clone());
+    a.userData.base = a.material.color.getHex(); b.userData.base = b.material.color.getHex();
+    grp.add(a, b);
+    if (axR > 0) {
+      const ax = new THREE.Mesh(new THREE.CylinderGeometry(axR, axR, GAP + 0.02, 40), mats.axle);
+      ax.rotation.x = Math.PI / 2; ax.position.z = z1 + GAP / 2; grp.add(ax);
+    }
+    scene.add(grp); parts["planet" + i] = grp;
+    return {grp, a, b};
+  });
+  for (const k of ["s1", "r1", "r2", "s2"]) if (parts[k]) scene.add(parts[k]);
+  const R = D.m2 * D.R2 / 2 + 1.25 * D.m2 + WALL, R1o = D.m1 * D.R1 / 2 + 1.25 * D.m1 + WALL, big = Math.max(R, R1o);
+  controls.target.set(0, 0, z3 / 2);
+  camera.position.set(big * 1.6, -big * 2.2, z3 / 2 + big * 1.6);
+  camera.near = big / 50; camera.far = big * 40; camera.updateProjectionMatrix();
+  controls.update();
+}
+
+/* ---------- checks ---------- */
+function analyse() {
+  const w = pose(theta), N = D.N, res = {err: [], worst: 0};
+  for (let i = 0; i < N; i++) {
+    const f = D.phis[i] + w.c, pr1 = D.p1r[i] + w.planet, pr2 = D.p2r[i] + w.planet;
+    const e = {s1: sunErr(w.s1, D.S1, pr1, D.P1, f), r1: ringErr(D.r1r + w.r1, D.R1, pr1, D.P1, f),
+               r2: ringErr(w.r2, D.R2, pr2, D.P2, f)};
+    if (D.sun2) e.s2 = sunErr(D.s2r + w.s2, D.S2, pr2, D.P2, f);
+    res.err.push(e);
+    for (const v of Object.values(e)) res.worst = Math.max(res.worst, Math.abs(v));
+  }
+  res.gap1 = 2 * D.cd * Math.sin(Math.PI / N) - D.m1 * (D.P1 + 2);
+  res.gap2 = 2 * D.cd * Math.sin(Math.PI / N) - D.m2 * (D.P2 + 2);
+  return res;
+}
+function renderChecks() {
+  const ch = $("checks"), d = drive();
+  if (!D) { ch.innerHTML = "<li><span>Enter whole tooth counts of 3 or more and at least 2 planets.</span><span></span></li>"; return; }
+  if (!driveOk(d)) { ch.innerHTML = "<li><span>Pick three different members for input, fixed and output.</span><span></span></li>"; return; }
+  const kx = kExact(D.S1, D.P1, D.S2, D.P2), rx = fdiv(fsub(kx[d.out], kx[d.fix]), fsub(kx[d.inp], kx[d.fix]));
+  const r = Number(rx.n) / Number(rx.d), a = analyse(), w = pose(theta);
+  const meas = theta ? (w[d.out] - w[d.fix]) / (w[d.inp] - w[d.fix]) : null;
+  $("bigratio").textContent = fmtRatio(r);
+  $("bigsub").textContent = NAMES[d.out] + " turns per " + NAMES[d.inp] + " turn, " + NAMES[d.fix] + " fixed" + (r < 0 ? ", reversed" : "");
+  const as1 = (D.S1 + D.R1) % D.N === 0, as2 = (D.S2 + D.R2) % D.N === 0;
+  const small = [["sun 1", D.S1], ["P1", D.P1], ["sun 2", D.S2], ["P2", D.P2]].filter(([n, z]) => z < 17 && (n !== "sun 2" || D.sun2)).map(([n, z]) => n + " " + z);
+  const offs = D.phis.map((f, i) => ((((D.p2r[i] - D.p1r[i]) * 180 / Math.PI) % 360) + 360) % 360);
+  const ok = (b, t) => '<span class="' + (b ? "good" : "bad") + '">' + t + "</span>";
+  const okN = []; for (let n = 2; n <= 12; n++) if (!fits(D.S1, D.P1, D.S2, D.P2, n, D.sun2).length) okN.push(n);
+  const why = fits(D.S1, D.P1, D.S2, D.P2, D.N, D.sun2);
+  $("warn").hidden = !why.length;
+  if (why.length) {
+    $("warntxt").textContent = "This design does not fit " + D.N + " planets: " + why.join(", ") + ".";
+    $("warnbtn").textContent = "Find " + D.N + "-planet designs near " + fmtRatio(Math.abs(r));
+    $("warnbtn").onclick = () => {
+      $("sn").value = Math.min(12, Math.max(2, D.N)); $("tgt").value = "1/" + (1 / Math.abs(r)).toFixed(4).replace(/\.?0+$/, "");
+      if (Math.abs(r) >= 1) $("tgt").value = Math.abs(r).toFixed(6).replace(/\.?0+$/, "") + "/1";
+      search(); save(); $("res").scrollIntoView({block: "nearest"});
+    };
+  }
+  const rows = [
+    ["Exact ratio", rx.n + "/" + rx.d],
+    ["Ring teeth", "ring 1 " + D.R1 + ", ring 2 " + D.R2],
+    ["Module 2 for equal center distance", D.m2.toFixed(4) + " mm"],
+    ["Planet center distance", D.cd.toFixed(3) + " mm"],
+    ["Stage 1 assembles, (sun 1 + ring 1) / planets", ok(as1, as1 ? "yes" : "no")],
+    ["Stage 2 assembles with sun 2", D.sun2 ? ok(as2, as2 ? "yes" : "no") : "no sun 2"],
+    ["Stage 1 planet tip gap", ok(a.gap1 > 0.25 * D.m1, a.gap1.toFixed(2) + " mm")],
+    ["Stage 2 planet tip gap", ok(a.gap2 > 0.25 * D.m2, a.gap2.toFixed(2) + " mm")],
+    ["Worst tooth phase error now", ok(a.worst < 1e-6, a.worst.toFixed(4) + " teeth")],
+    ["Ratio measured from the posed model", meas === null ? "turn the input" : ok(Math.abs(meas - r) <= 1e-9 * Math.max(1, Math.abs(r)), fmtRatio(meas))],
+    ["P2 offset from P1, by planet", offs.map(o => o.toFixed(1)).join(", ") + " deg"],
+    ["Planet counts this design fits", okN.length ? okN.join(", ") : '<span class="bad">none from 2 to 12</span>'],
+    ["Below 17 teeth, may undercut", small.length ? '<span class="bad">' + small.join(", ") + "</span>" : ok(true, "none")]
+  ];
+  ch.innerHTML = rows.map(([l, v]) => "<li><span>" + l + "</span><span>" + v + "</span></li>").join("");
+  D.flags = a;
+}
+
+/* ---------- per-frame update ---------- */
+function update() {
+  if (!D || !driveOk(drive())) return;
+  const w = pose(theta), e = +$("expl").value, fade = +$("fade").value, z3 = 2 * D.h + GAP;
+  const lift = e * z3 * 1.2, rlift = e * z3 * 0.9;
+  parts.s1.rotation.z = w.s1;
+  parts.r1.rotation.z = D.r1r + w.r1; parts.r1.position.z = -rlift;
+  parts.r2.rotation.z = w.r2; parts.r2.position.z = lift + rlift;
+  if (parts.s2) { parts.s2.rotation.z = D.s2r + w.s2; parts.s2.position.z = lift; }
+  mats.ring1.opacity = mats.ring2.opacity = 1 - fade * 0.85;
+  mats.ring1.depthWrite = mats.ring2.depthWrite = fade < 0.05;
+  const a = analyse();
+  D.planets.forEach((p, i) => {
+    const f = D.phis[i] + w.c;
+    p.grp.position.set(D.cd * Math.cos(f), D.cd * Math.sin(f), 0);
+    p.a.rotation.z = D.p1r[i] + w.planet;
+    p.b.rotation.z = D.p2r[i] + w.planet; p.b.position.z = lift;
+    const er = a.err[i];
+    const bad1 = a.gap1 <= 0 || Math.abs(er.s1) > 1e-6 || Math.abs(er.r1) > 1e-6;
+    const bad2 = a.gap2 <= 0 || Math.abs(er.r2) > 1e-6 || (er.s2 !== undefined && Math.abs(er.s2) > 1e-6);
+    p.a.material.color.setHex(bad1 ? 0xd9393f : p.a.userData.base);
+    p.b.material.color.setHex(bad2 ? 0xd9393f : p.b.userData.base);
+  });
+  const d = drive();
+  $("hud").textContent = NAMES[d.inp] + " " + (theta * 180 / Math.PI).toFixed(1) + " deg, " + NAMES[d.out] + " " + ((w[d.out] - w[d.fix]) * 180 / Math.PI).toFixed(4) + " deg";
+}
+
+function loop(t) {
+  const dt = Math.min((t - last) / 1000, 0.1); last = t;
+  if (playing) {
+    theta += TAU * +$("spd").value * dt;
+    $("ang").value = Math.round(((theta * 180 / Math.PI) % 3600 + 3600) % 3600);
+    if (Math.floor(t / 250) !== Math.floor((t - dt * 1000) / 250)) renderChecks();
+  }
+  update(); controls.update(); renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+/* ---------- ratio search ---------- */
+function parseTarget(s) {
+  s = String(s).trim().replace(/\s+/g, "").replace(":", "/");
+  let v;
+  if (s.includes("/")) { const [a, b] = s.split("/").map(Number); v = a / b; }
+  else { v = Number(s); if (Math.abs(v) >= 1) v = 1 / v; }
+  return isFinite(v) && v !== 0 ? Math.abs(v) : null;
+}
+function search(ev) {
+  if (ev) ev.preventDefault();
+  const msg = $("msg"), body = $("res");
+  const t = parseTarget($("tgt").value), lo = Math.round(+$("lo").value), hi = Math.round(+$("hi").value);
+  const N = Math.round(+$("sn").value), sun2 = $("sun2").checked, d = drive(), fs = $("fs1").value.trim() ? Math.round(+$("fs1").value) : 0;
+  if (!t) { msg.textContent = "Type a reduction like 500 or a ratio like 1/500."; return; }
+  if (!(lo >= 3 && hi >= lo) || !(N >= 2)) { msg.textContent = "Check the teeth range and the planet count."; return; }
+  if (!driveOk(d)) { msg.textContent = "Pick three different members for input, fixed and output."; return; }
+  const sn = Math.sin(Math.PI / N);
+  const st1 = [], st2 = [];
+  for (let S = lo; S <= hi; S++) for (let P = lo; P <= hi; P++) {
+    if ((S + P) * sn <= P + CL) continue;
+    if ((!fs || S === fs) && (2 * (S + P)) % N === 0) st1.push([S, P]);
+    if (!sun2 || (2 * (S + P)) % N === 0) st2.push([S, P]);
+  }
+  if (st1.length * st2.length > 3e7) { msg.textContent = "That range is too wide to search here. Narrow the teeth range."; return; }
+  const best = [], K = 10, t0 = performance.now();
+  let count = 0;
+  for (const [S1, P1] of st1) {
+    const R1 = 2 * P1 + S1;
+    for (const [S2, P2] of st2) {
+      const k = {s1: -P1 / S1, r1: P1 / R1, s2: -P2 / S2, r2: P2 / (2 * P2 + S2), c: 0};
+      const r = (k[d.out] - k[d.fix]) / (k[d.inp] - k[d.fix]);
+      if (!isFinite(r) || r === 0) continue;
+      count++;
+      const err = Math.abs(Math.abs(r) - t) / t, teeth = S1 + P1 + S2 + P2;
+      if (best.length === K && err > best[K - 1].err) continue;
+      const same = best.findIndex(b => Math.abs(b.r - r) <= 1e-12 * Math.abs(r));
+      if (same >= 0) { if (best[same].teeth <= teeth) continue; best.splice(same, 1); }
+      best.push({r, err, teeth, S1, P1, S2, P2});
+      best.sort((a, b) => a.err - b.err || a.teeth - b.teeth);
+      if (best.length > K) best.pop();
+    }
+  }
+  const ms = (performance.now() - t0).toFixed(0);
+  msg.textContent = best.length ? "Checked " + count.toLocaleString() + " designs that fit and assemble with " + N + " planets, in " + ms + " ms. Closest to " + fmtRatio(t) + ":" : "No design in this range fits and assembles with " + N + " planets. Try a wider teeth range.";
+  body.innerHTML = best.map((b, i) => '<tr class="pick" data-i="' + i + '"><td>' + fmtRatio(b.r) + '</td><td>' + (b.err * 100).toFixed(3) + '%</td><td>' + b.S1 + '</td><td>' + b.P1 + '</td><td>' + b.S2 + '</td><td>' + b.P2 + '</td><td><button type="button">Load</button></td></tr>').join("");
+  body.querySelectorAll("tr").forEach(tr => tr.onclick = () => {
+    const b = best[+tr.dataset.i];
+    $("s1").value = b.S1; $("p1").value = b.P1; $("s2").value = b.S2; $("p2").value = b.P2; $("n").value = N;
+    body.querySelectorAll("tr").forEach(x => x.classList.toggle("cur", x === tr));
+    refresh(); $("view").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest"});
+  });
+}
+
+/* ---------- wiring ---------- */
+function save() { try { localStorage.setItem("splitring", JSON.stringify(Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])))); } catch (e) {} }
+function restore() {
+  try {
+    const s = JSON.parse(localStorage.getItem("splitring") || "{}");
+    if (s.sun2 !== undefined) $("sun2").checked = s.sun2;
+    fillSelects();
+    for (const i of inputs) if (s[i] !== undefined && $(i).type !== "checkbox") $(i).value = s[i];
+  } catch (e) { fillSelects(); }
+}
+function refresh() { D = design(); if (renderer) build(); renderChecks(); save(); }
+
+restore();
+D = design();
+renderChecks();
+["s1", "p1", "s2", "p2", "n", "m1", "h"].forEach(i => $(i).addEventListener("change", refresh));
+$("sn").addEventListener("change", () => { search(); save(); });
+$("sun2").addEventListener("change", () => { fillSelects(); refresh(); });
+["min", "mfix", "mout"].forEach(i => $(i).addEventListener("change", () => { renderChecks(); save(); }));
+["spd", "fade", "expl"].forEach(i => $(i).addEventListener("input", save));
+$("ang").addEventListener("input", () => { theta = +$("ang").value * Math.PI / 180; renderChecks(); });
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; renderChecks(); };
+$("reset").onclick = () => { theta = 0; $("ang").value = 0; renderChecks(); };
+$("sform").addEventListener("submit", e => { search(e); save(); });
+search();
+window.splitRing = {pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search};
+try {
+  if (!(window.THREE && THREE.OrbitControls)) throw new Error("no library");
+  initScene(); build(); resize(); requestAnimationFrame(t => { last = t; loop(t); });
+} catch (e) {
+  renderer = null;
+  const l = $("loading");
+  if (l) l.textContent = "The 3D view could not start in this browser. The checks and search below still work.";
+}
+}
+</script>
+</body>
+</html>

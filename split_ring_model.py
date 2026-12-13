@@ -1,0 +1,377 @@
+"""
+split_ring_model.py - build a 3D model of a split ring compound planetary
+gearbox so the ratio and assembly math can be checked by eye.
+
+ASCII only. Needs numpy. matplotlib is optional (only for --png).
+Writes STL files that FreeCAD (File > Import, or the Mesh workbench),
+PrusaSlicer, Blender or any STL viewer can open.
+
+Layout (z up):
+  stage 1: sun 1 (input), ring 1 (fixed), planet gear P1      z = 0 .. h1
+  joint:   one axle per planet joining P1 to P2               z = h1 .. h1+gap
+  stage 2: ring 2 (output), planet gear P2, optional sun 2    z = h1+gap .. +h2
+
+Each planet gets its own rotation offset between its P1 and P2 gears (as on
+gearboxes whose top and bottom planet gears are joined by a thick axle), so
+stage 2 always meshes; the script prints each offset.
+
+Both stages share the planet center distance, so module 2 is set by
+  m2 = m1 * (S1 + P1) / (S2 + P2).
+
+Checks printed on every run:
+  * ratio from the gear speed equations (sun in, ring 1 fixed, ring 2 out)
+  * the same ratio measured from the posed model (--angle)
+  * every mesh's tooth phase error in teeth (0 means teeth fall in spaces)
+  * planet tip clearance for each stage
+
+Example (the selector's 3 planet pick):
+  python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --png
+  python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --angle 90
+"""
+
+import argparse
+import math
+import os
+import struct
+
+import numpy as np
+
+
+# ---------------------------------------------------------------- profiles
+
+def inv(a):
+    return math.tan(a) - a
+
+
+def half_angle(r, rb, rp, alpha, s):
+    """Half of the angular width, at radius r, of a tooth (external gear) or
+    a space (internal gear) whose width at the pitch circle rp is s."""
+    r = max(r, rb)
+    ar = math.acos(min(1.0, rb / r))
+    return s / (2.0 * rp) + inv(alpha) - inv(ar)
+
+
+def gear_outline(z, m, alpha, backlash, internal, n_inv=12, n_arc=4):
+    """Closed outline as (angle, radius) pairs, angle increasing CCW.
+    Tooth i (external) or space i (internal) is centered at 2*pi*i/z.
+    External: outline of the gear itself.
+    Internal: inner boundary of the ring (material lies outside it)."""
+    rp = m * z / 2.0
+    rb = rp * math.cos(alpha)
+    if internal:
+        r_lo, r_hi = rp - m, rp + 1.25 * m        # ring tip .. ring root
+        s = math.pi * m / 2.0 + backlash / 2.0    # space width at pitch
+    else:
+        r_lo, r_hi = rp - 1.25 * m, rp + m        # root .. tip
+        s = math.pi * m / 2.0 - backlash / 2.0    # tooth width at pitch
+    radii = np.linspace(r_lo, r_hi, n_inv)
+    pts = []
+    step = 2.0 * math.pi / z
+    for i in range(z):
+        c = i * step
+        # rising flank (left side of tooth or space)
+        for r in radii:
+            pts.append((c - max(half_angle(r, rb, rp, alpha, s), 0.0), r))
+        # arc across the top: tooth tip (external) or ring root (internal)
+        b = max(half_angle(r_hi, rb, rp, alpha, s), 0.0)
+        for t in np.linspace(-b, b, n_arc)[1:-1]:
+            pts.append((c + t, r_hi))
+        # falling flank
+        for r in radii[::-1]:
+            pts.append((c + max(half_angle(r, rb, rp, alpha, s), 0.0), r))
+        # arc across the bottom to the next tooth or space
+        b0 = max(half_angle(r_lo, rb, rp, alpha, s), 0.0)
+        for t in np.linspace(c + b0, c + step - b0, n_arc + 2)[1:-1]:
+            pts.append((t, r_lo))
+    return pts
+
+
+# ---------------------------------------------------------------- meshing
+
+class Mesh:
+    def __init__(self):
+        self.tris = []
+
+    def add(self, other):
+        self.tris.extend(other.tris)
+
+    def tri(self, a, b, c):
+        self.tris.append((a, b, c))
+
+    def quad(self, a, b, c, d):
+        self.tri(a, b, c)
+        self.tri(a, c, d)
+
+    def write_stl(self, path, name):
+        with open(path, "wb") as f:
+            f.write(name.encode("ascii")[:80].ljust(80, b" "))
+            f.write(struct.pack("<I", len(self.tris)))
+            for a, b, c in self.tris:
+                a, b, c = np.array(a), np.array(b), np.array(c)
+                n = np.cross(b - a, c - a)
+                ln = np.linalg.norm(n)
+                n = n / ln if ln > 0 else n
+                f.write(struct.pack("<12fH", *n, *a, *b, *c, 0))
+
+
+def to_xy(outline, rot, cx, cy):
+    return [(cx + r * math.cos(t + rot), cy + r * math.sin(t + rot))
+            for t, r in outline]
+
+
+def extrude_star(outline, rot, cx, cy, z0, z1):
+    """Solid gear from an outline that is star shaped about its center."""
+    m = Mesh()
+    xy = to_xy(outline, rot, cx, cy)
+    n = len(xy)
+    c0, c1 = (cx, cy, z0), (cx, cy, z1)
+    for i in range(n):
+        x0, y0 = xy[i]
+        x1, y1 = xy[(i + 1) % n]
+        m.tri(c0, (x1, y1, z0), (x0, y0, z0))
+        m.tri(c1, (x0, y0, z1), (x1, y1, z1))
+        m.quad((x0, y0, z0), (x1, y1, z0), (x1, y1, z1), (x0, y0, z1))
+    return m
+
+
+def extrude_ring(outline, rot, r_out, z0, z1):
+    """Ring gear: inner boundary from the outline, outer boundary a circle,
+    joined point by point along the same angle."""
+    m = Mesh()
+    inner = to_xy(outline, rot, 0.0, 0.0)
+    outer = [(r_out * math.cos(t + rot), r_out * math.sin(t + rot))
+             for t, _ in outline]
+    n = len(inner)
+    for i in range(n):
+        j = (i + 1) % n
+        a0, a1 = inner[i], inner[j]
+        b0, b1 = outer[i], outer[j]
+        m.quad((a0[0], a0[1], z0), (b0[0], b0[1], z0),
+               (b1[0], b1[1], z0), (a1[0], a1[1], z0))
+        m.quad((a0[0], a0[1], z1), (a1[0], a1[1], z1),
+               (b1[0], b1[1], z1), (b0[0], b0[1], z1))
+        m.quad((a0[0], a0[1], z0), (a1[0], a1[1], z0),
+               (a1[0], a1[1], z1), (a0[0], a0[1], z1))
+        m.quad((b0[0], b0[1], z0), (b0[0], b0[1], z1),
+               (b1[0], b1[1], z1), (b1[0], b1[1], z0))
+    # the quads above wind inward; flip them so the normals face out
+    m.tris = [(a, c, b) for a, b, c in m.tris]
+    return m
+
+
+def cylinder(r, cx, cy, z0, z1, seg=48):
+    outline = [(2.0 * math.pi * i / seg, r) for i in range(seg)]
+    return extrude_star(outline, 0.0, cx, cy, z0, z1)
+
+
+# ---------------------------------------------------------------- phases
+
+def wrap_half(x):
+    """Wrap a phase (in teeth) to -0.5 .. 0.5."""
+    return (x + 0.5) % 1.0 - 0.5
+
+
+def ext_phase(rot, z, direction):
+    """Tooth phase of an external gear at a world direction, in teeth:
+    0 means a tooth is centered there, 0.5 a space."""
+    return (direction - rot) * z / (2.0 * math.pi)
+
+
+def int_phase(rot, z, direction):
+    """Tooth phase of a ring (spaces centered at rot + 2 pi i / z), shifted
+    so 0 means a ring tooth is centered at that direction."""
+    return (direction - rot) * z / (2.0 * math.pi) - 0.5
+
+
+def planet_rot_from_sun(sun_rot, s, p, phi):
+    """Planet rotation that meshes with a sun at contact direction phi."""
+    u_s = ext_phase(sun_rot, s, phi)
+    # external pair: sun phase + planet phase = 1/2 at the pitch point
+    return phi + math.pi - (0.5 - u_s) * 2.0 * math.pi / p
+
+
+def planet_rot_from_ring(ring_rot, r, p, phi):
+    """Planet rotation that meshes with a ring at contact direction phi."""
+    u_r = int_phase(ring_rot, r, phi)
+    # internal pair: planet phase = ring phase + 1/2 at the pitch point
+    return phi - (u_r + 0.5) * 2.0 * math.pi / p
+
+
+def sun_mesh_error(sun_rot, s, p_rot, p, phi):
+    return wrap_half(ext_phase(sun_rot, s, phi)
+                     + ext_phase(p_rot, p, phi + math.pi) - 0.5)
+
+
+def ring_mesh_error(ring_rot, r, p_rot, p, phi):
+    return wrap_half(ext_phase(p_rot, p, phi)
+                     - int_phase(ring_rot, r, phi) - 0.5)
+
+
+# ---------------------------------------------------------------- main
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--s1", type=int, required=True, help="sun 1 teeth")
+    ap.add_argument("--p1", type=int, required=True, help="planet gear 1 teeth")
+    ap.add_argument("--s2", type=int, required=True,
+                    help="sun 2 teeth (sets ring 2 = 2*P2 + S2, real or virtual)")
+    ap.add_argument("--p2", type=int, required=True, help="planet gear 2 teeth")
+    ap.add_argument("--n", type=int, default=3, help="number of planets")
+    ap.add_argument("--m1", type=float, default=1.0, help="stage 1 module, mm")
+    ap.add_argument("--h1", type=float, default=8.0, help="stage 1 face width, mm")
+    ap.add_argument("--h2", type=float, default=8.0, help="stage 2 face width, mm")
+    ap.add_argument("--gap", type=float, default=1.0, help="axle length between gears, mm")
+    ap.add_argument("--wall", type=float, default=3.0, help="ring wall past the root, mm")
+    ap.add_argument("--alpha", type=float, default=20.0, help="pressure angle, deg")
+    ap.add_argument("--backlash", type=float, default=0.1,
+                    help="backlash at the pitch circle, in modules")
+    ap.add_argument("--no-sun2", action="store_true", help="leave out sun 2")
+    ap.add_argument("--angle", type=float, default=0.0,
+                    help="rotate the input sun by this many degrees and pose "
+                         "every part from the gear speed equations")
+    ap.add_argument("--out", default="split_ring_out", help="output folder")
+    ap.add_argument("--png", action="store_true", help="also save a top view PNG")
+    a = ap.parse_args()
+
+    S1, P1, S2, P2, N = a.s1, a.p1, a.s2, a.p2, a.n
+    R1, R2 = 2 * P1 + S1, 2 * P2 + S2
+    m1 = a.m1
+    m2 = m1 * (S1 + P1) / float(S2 + P2)
+    alpha = math.radians(a.alpha)
+    cd = m1 * (S1 + P1) / 2.0
+    sun2 = not a.no_sun2
+
+    print("teeth: S1=%d P1=%d R1=%d | S2=%d P2=%d R2=%d | planets=%d"
+          % (S1, P1, R1, S2, P2, R2, N))
+    print("module: m1=%.4f mm  m2=%.4f mm  (m2/m1=%.4f)  center distance=%.4f mm"
+          % (m1, m2, m2 / m1, cd))
+
+    # gear speed equations: w = wc + k*q (sun -P/S, ring P/R, carrier 0)
+    k = {"s1": -P1 / float(S1), "r1": P1 / float(R1),
+         "s2": -P2 / float(S2), "r2": P2 / float(R2)}
+    ratio = (k["r2"] - k["r1"]) / (k["s1"] - k["r1"])
+    print("ratio ring2/sun1 = %.8f  (1/%.2f)" % (ratio, 1.0 / ratio if ratio else float("inf")))
+
+    # planet tip clearance (positive is clear), each stage
+    for tag, s, p, m in (("stage 1", S1, P1, m1), ("stage 2", S2, P2, m2)):
+        gap = 2.0 * cd * math.sin(math.pi / N) - m * (p + 2)
+        print("%s planet tip gap: %.3f mm%s" % (tag, gap, "" if gap > 0 else "  <-- PLANETS COLLIDE"))
+
+    # pose: sun 1 turned by theta, ring 1 held at 0
+    th = math.radians(a.angle)
+    q = th / (k["s1"] - k["r1"])          # planet spin relative to carrier
+    wc = -k["r1"] * q                      # carrier angle
+    sun1_rot = th
+    sun2_rot_kin = wc + k["s2"] * q
+    ring2_rot_kin = wc + k["r2"] * q
+
+    # reference phases at angle 0: sun 1 tooth at 0, ring 1 and ring 2 set so
+    # planet 0 meshes; sun 2 (if any) set from planet 0 as well
+    phis = [2.0 * math.pi * i / N for i in range(N)]
+    p1_ref = [planet_rot_from_sun(0.0, S1, P1, f) for f in phis]
+    # ring 1 rotation that meshes with planet 0 (planet phase = ring phase + 1/2)
+    u_p0 = ext_phase(p1_ref[0], P1, phis[0])
+    ring1_ref = phis[0] - u_p0 * 2.0 * math.pi / R1
+    # each P2 is set by ring 2, so every planet gets its own P1 to P2 offset
+    ring2_ref = 0.0
+    p2_ref = [planet_rot_from_ring(ring2_ref, R2, P2, f) for f in phis]
+    sun2_ref = 0.0
+    if sun2:
+        # sun 2 tooth phase that meshes with planet 0
+        u_p = ext_phase(p2_ref[0], P2, phis[0] + math.pi)
+        sun2_ref = phis[0] - (0.5 - u_p) * 2.0 * math.pi / S2
+
+    print("per-planet offset of gear P2 vs gear P1 (deg, at angle 0):")
+    for i in range(N):
+        off = math.degrees(p2_ref[i] - p1_ref[i]) % 360.0
+        print("  planet %d: %.4f" % (i, off))
+
+    # posed rotations
+    ring1_rot = ring1_ref
+    ring2_rot = ring2_ref + ring2_rot_kin
+    sun2_rot = sun2_ref + sun2_rot_kin
+    p_pos = [f + wc for f in phis]
+    p1_rot = [p1_ref[i] + wc + q for i in range(N)]
+    p2_rot = [p2_ref[i] + wc + q for i in range(N)]
+
+    # mesh check on the posed model
+    worst = 0.0
+    for i in range(N):
+        f = p_pos[i]
+        errs = [sun_mesh_error(sun1_rot, S1, p1_rot[i], P1, f),
+                ring_mesh_error(ring1_rot, R1, p1_rot[i], P1, f),
+                ring_mesh_error(ring2_rot, R2, p2_rot[i], P2, f)]
+        if sun2:
+            errs.append(sun_mesh_error(sun2_rot, S2, p2_rot[i], P2, f))
+        worst = max(worst, max(abs(e) for e in errs))
+        print("  planet %d mesh error (teeth): sun1 %+.4f ring1 %+.4f ring2 %+.4f%s"
+              % (i, errs[0], errs[1], errs[2],
+                 (" sun2 %+.4f" % errs[3]) if sun2 else ""))
+    print("worst mesh error: %.4f teeth %s"
+          % (worst, "(OK)" if worst < 1e-6 else "<-- does not assemble or does not turn"))
+    if a.angle:
+        print("posed at sun %.3f deg: carrier %.6f deg, ring 2 %.6f deg, measured ratio %.8f"
+              % (a.angle, math.degrees(wc), math.degrees(ring2_rot_kin), ring2_rot_kin / th))
+
+    # geometry
+    bl1, bl2 = a.backlash * m1, a.backlash * m2
+    z0, z1 = 0.0, a.h1
+    z2, z3 = a.h1 + a.gap, a.h1 + a.gap + a.h2
+    parts = {}
+    parts["sun1"] = extrude_star(gear_outline(S1, m1, alpha, bl1, False), sun1_rot, 0, 0, z0, z1)
+    r1_root = m1 * R1 / 2.0 + 1.25 * m1
+    r2_root = m2 * R2 / 2.0 + 1.25 * m2
+    parts["ring1"] = extrude_ring(gear_outline(R1, m1, alpha, bl1, True), ring1_rot,
+                                  r1_root + a.wall, z0, z1)
+    parts["ring2"] = extrude_ring(gear_outline(R2, m2, alpha, bl2, True), ring2_rot,
+                                  r2_root + a.wall, z2, z3)
+    if sun2:
+        parts["sun2"] = extrude_star(gear_outline(S2, m2, alpha, bl2, False), sun2_rot, 0, 0, z2, z3)
+    axle_r = 0.8 * min(m1 * P1 / 2.0 - 1.25 * m1, m2 * P2 / 2.0 - 1.25 * m2)
+    for i in range(N):
+        cx, cy = cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i])
+        pm = Mesh()
+        pm.add(extrude_star(gear_outline(P1, m1, alpha, bl1, False), p1_rot[i], cx, cy, z0, z1))
+        if axle_r > 0 and a.gap > 0:
+            pm.add(cylinder(axle_r, cx, cy, z1, z2))
+        pm.add(extrude_star(gear_outline(P2, m2, alpha, bl2, False), p2_rot[i], cx, cy, z2, z3))
+        parts["planet%d" % i] = pm
+
+    os.makedirs(a.out, exist_ok=True)
+    allm = Mesh()
+    for name, pm in parts.items():
+        pm.write_stl(os.path.join(a.out, name + ".stl"), name)
+        allm.add(pm)
+    allm.write_stl(os.path.join(a.out, "assembly.stl"), "split ring assembly")
+    print("wrote %d parts and assembly.stl to %s" % (len(parts), a.out))
+
+    if a.png:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, axs = plt.subplots(1, 2, figsize=(12, 6))
+        for ax, title, items in (
+            (axs[0], "stage 1 (sun 1, P1, ring 1)",
+             [(gear_outline(S1, m1, alpha, bl1, False), sun1_rot, 0, 0)]
+             + [(gear_outline(P1, m1, alpha, bl1, False), p1_rot[i],
+                 cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i])) for i in range(N)]
+             + [(gear_outline(R1, m1, alpha, bl1, True), ring1_rot, 0, 0)]),
+            (axs[1], "stage 2 (%sP2, ring 2)" % ("sun 2, " if sun2 else ""),
+             ([(gear_outline(S2, m2, alpha, bl2, False), sun2_rot, 0, 0)] if sun2 else [])
+             + [(gear_outline(P2, m2, alpha, bl2, False), p2_rot[i],
+                 cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i])) for i in range(N)]
+             + [(gear_outline(R2, m2, alpha, bl2, True), ring2_rot, 0, 0)])):
+            for ol, rot, cx, cy in items:
+                xy = np.array(to_xy(ol, rot, cx, cy) + to_xy(ol[:1], rot, cx, cy))
+                ax.plot(xy[:, 0], xy[:, 1], lw=0.7)
+            ax.set_aspect("equal")
+            ax.set_title(title)
+        fig.suptitle("S1=%d P1=%d S2=%d P2=%d N=%d  ratio 1/%.1f  sun at %.1f deg"
+                     % (S1, P1, S2, P2, N, 1.0 / ratio, a.angle))
+        fig.savefig(os.path.join(a.out, "top_view.png"), dpi=150)
+        print("wrote top_view.png")
+
+
+if __name__ == "__main__":
+    main()
