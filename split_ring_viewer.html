@@ -139,6 +139,9 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <div class="row">
         <label><span class="tip" title="Input shaft speed under load. Sets tooth speed, losses and heat. 0 = off">Motor speed</span><input id="rpm" type="text" value="1000 rpm" inputmode="decimal"></label>
         <label><span class="tip" title="Tooth sliding friction. Dry plastic on plastic: 0.28 to 0.40 (VDI 2736). Oiled: about 0.04">Friction, &mu;</span><input id="mu" type="text" value="0.3" inputmode="decimal"></label>
+        <label class="chk"><input id="oil" type="checkbox"> <span class="tip" title="Sets friction: dry 0.3, oiled 0.04 (VDI 2736). Type a friction to override">Oiled</span></label>
+      </div>
+      <div class="row">
         <label><span class="tip" title="Air around the gears">Ambient, &deg;C</span><input id="amb" type="text" value="25" inputmode="decimal"></label>
         <label><span class="tip" title="Heat the housing skin sheds, per m&sup2; per K. Still air: about 10. 0 = open gears">Housing cooling, W/m&sup2;K</span><input id="hc" type="text" value="10" inputmode="decimal"></label>
       </div>
@@ -166,6 +169,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label>Planets<input id="n" type="number" min="2" max="12" step="1" value="3"></label>
       </div>
       <label class="chk"><input id="sun2" type="checkbox" checked> <span class="tip" title="Real sun 2 gear. Off: stage 2 has no sun.">Sun 2</span></label>
+      <label class="chk"><input id="carrier" type="checkbox"> <span class="tip" title="Planet axles on a carrier hold the planets in place. Off: suns and rings hold them, rubbing on both tooth flanks">Carrier</span></label>
     </fieldset>
     <fieldset id="drivefs"><legend>Drive</legend>
       <div class="row">
@@ -265,7 +269,7 @@ const ringErr = (rr, R, pr, P, f) => wrap(ext(pr, P, f) - intl(rr, R, f) - 0.5);
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "rpm", "mu", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "tip"];
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "rpm", "mu", "oil", "carrier", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "tip"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2) {
   const sn = Math.sin(Math.PI / N), why = [];
@@ -527,7 +531,7 @@ function sizeDesign() {
   const T = LOCK.tin ? Tin : Tout;
   if (!good(T)) { msg.textContent = "Enter the " + (LOCK.tin ? "input" : "output") + " torque, like 5 Nm."; return; }
   if (!good(target) || !good(ks)) { msg.textContent = "Target SF and load sharing must be above 0."; return; }
-  const p = {S1, P1, S2, P2, N, sun2, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat,
+  const p = {S1, P1, S2, P2, N, sun2, carrier: $("carrier").checked, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat,
              m1: good(m1) ? m1 : 1, b: good(b) ? b : 8, t: good(t) ? t : 3,
              rpm: good(rpm) ? rpm : 0, mu: good(mu) ? mu : 0, ambient: isFinite(amb) ? amb : 25, heatLimit: gearMat.heat, housingH: good(hc) ? hc : 0};
   if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
@@ -572,10 +576,17 @@ function renderStrength() {
   rows.push(['<span class="tip" title="Stages push each planet opposite ways; its bearings carry this">Planet tilt moment</span>', UN.fmt(a.tilt.couple, 3) + " Nm"]);
   rows.push(["Outer diameter", UN.format(a.outerDiameter, "length", UNIT.od, 4)]);
   if (a.eff.forward < 1) {
-    const e = a.eff, bk = e.locks ? '<span class="mid">locks</span>' : pct(e.back);
-    rows.push(['<span class="tip" title="Output power / input power. Back-driven: output turned by the load. Locks = it cannot be back-driven">Efficiency</span>',
-               pct(e.forward) + " driven, " + bk + " back-driven"]);
-    if (a.powerIn > 0) rows.push(['<span class="tip" title="Tooth friction loss, turned into heat">Heat made</span>', UN.fmt(a.lossW, 3) + " W of " + UN.fmt(a.powerIn, 3) + " W in"]);
+    const e = a.eff, lk = '<span class="bad">locks</span>';
+    rows.push(['<span class="tip" title="Output power / input power. Back-driven: output turned by the load. Locks = it cannot turn that way">Efficiency</span>',
+               (e.forward > 0 ? pct(e.forward) : lk) + " driven, " + (e.locks ? lk : pct(e.back)) + " back-driven"]);
+    if (a.powerIn > 0 && e.forward > 0) rows.push(['<span class="tip" title="Tooth friction loss, turned into heat. Tooth heat uses VDI 2736 with its plastic-on-plastic constant, the same for every plastic: none is published per plastic">Heat made</span>', UN.fmt(a.lossW, 3) + " W of " + UN.fmt(a.powerIn, 3) + " W in" +
+      (a.support.lossW > 0 ? "<br><small>" + UN.fmt(a.support.lossW, 3) + " W from holding the planets</small>" : "")]);
+  }
+  {
+    const S = a.support, nm = {s1: "sun 1", r1: "ring 1", s2: "sun 2", r2: "ring 2"};
+    const st = i => S.holder[i] ? nm[S.holder[i]] + " (" + UN.fmt(Math.abs(S.R[i]), 3) + " N " + (S.R[i] < 0 ? "in" : "out") + ")" : '<span class="bad">nothing</span>';
+    rows.push(['<span class="tip" title="Net sideways push on each planet from its teeth and its spin, and what stops it">Planets held by</span>',
+               S.carrier ? "carrier" : "stage 1: " + st(1) + "<br>stage 2: " + st(2)]);
   }
   for (const c of a.checks) {
     const used = c.stress / c.allow, k = cls(c.sf);
@@ -741,13 +752,14 @@ sizeDesign();
 D = design();
 renderChecks();
 renderStrength();
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "rpm", "mu", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "tip"].forEach(i => $(i).addEventListener("change", refresh));
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "rpm", "mu", "oil", "carrier", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "tip"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });
   document.querySelector('button.lock[data-f="' + f + '"]').onclick = () => { setLock(f, !LOCK[f]); refresh(); };
 }
 $("sn").addEventListener("change", () => { search(); save(); });
 $("sun2").addEventListener("change", () => { fillSelects(); refresh(); search(); });
+$("oil").addEventListener("change", () => { $("mu").value = $("oil").checked ? "0.04" : "0.3"; refresh(); });
 
 ["min", "mfix", "mout"].forEach(i => $(i).addEventListener("change", refresh));
 ["spd", "fade", "expl"].forEach(i => $(i).addEventListener("input", save));

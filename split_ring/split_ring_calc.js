@@ -101,8 +101,29 @@
     const v = {}, Kv = {}; for (const m of MESHED) { v[m] = Math.abs(rp[m] * k[m] * qw); Kv[m] = GL.speedFactor(v[m]); }
     const gear = p.gearMat, bm = b * mm;
     const checks = [], flags = [];
+    /* radial balance of one planet, per stage, outward positive (N): the sun mesh pushes
+     * it out, the ring mesh pushes it in (Ft tan a each), and spin throws it out
+     * (planet section as a disc at pitch diameter, at carrier speed). A net push in must
+     * be held by that stage's sun, a net push out by its ring; either way that member
+     * meets the planet on both tooth flanks, Fsup = |R| / (2 tan a) on each, and rubs.
+     * A floating sun 2 carries no torque but is what holds stage 2 planets in. */
+    const wc = -k[d.fix] * qw, rho = (gear && gear.rho) || 0;
+    const spin = (mod, z) => rho * Math.PI / 4 * Math.pow(mod * z * mm, 2) * bm * wc * wc * cd;
+    const radial = F => ({1: Math.tan(a) * (Math.abs(F.s1) - Math.abs(F.r1)) + spin(m1, P1),
+                          2: Math.tan(a) * (Math.abs(F.s2) - Math.abs(F.r2)) + spin(m2, P2)});
+    /* a carrier, when there is one (or it is in the drive), holds the planets instead */
+    const carrierHolds = !!p.carrier || [d.inp, d.fix, d.out].includes("c");
+    const Rp = radial(Fp), Fsup = {s1: 0, r1: 0, s2: 0, r2: 0}, holder = {};
+    for (const st of carrierHolds ? [] : [1, 2]) {
+      const sun = "s" + st, ring = "r" + st, R = Rp[st];
+      holder[st] = R < 0 ? sun : ring;
+      if (R < 0 && st === 2 && !p.sun2) {
+        holder[st] = null;
+        flags.push("Stage 2 planets pushed in " + (-R).toFixed(1) + " N each with nothing to hold them in mesh. Add sun 2.");
+      } else Fsup[holder[st]] = Math.abs(R) / (2 * Math.tan(a));
+    }
     function bend(name, mem, z, mod, internal, mat, reversed) {
-      const Ftm = Ft[mem] * Kv[mem];
+      const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem];
       if (!(Ftm > 0)) return;
       const y = GS.lewisY(z, internal, nearTip);
       if (y.extrapolated) flags.push(name.replace(/ bending$/, "") + " (" + z + "-tooth gear): below the Lewis table, bending is extrapolated");
@@ -110,7 +131,7 @@
       checks.push({name, kind: "bend", stress: s, allow, sf: allow / s, exp: 1, Y: y.Y, reversed: !!reversed, fullAllow: mat.bendAllow, Kv: Kv[mem], v: v[mem]});
     }
     function contact(name, mem, z1, z2, mod, internal, mat1, mat2) {
-      const Ftm = Ft[mem] * Kv[mem];
+      const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem];
       if (!(Ftm > 0)) return;
       const s = GS.contactStress(Ftm, bm, mod * mm, z1, z2, internal, mat1, mat2), allow = Math.min(mat1.contactAllow, mat2.contactAllow);
       checks.push({name, kind: "contact", stress: s, allow, sf: allow / s, exp: 2, Kv: Kv[mem], v: v[mem]});
@@ -136,10 +157,22 @@
      * (a closed cylinder, outer diameter by both stages plus end walls) at h W/m^2K.
      * h = 0 means open gears (no housing term). */
     const loss = meshLosses(k, d, Tp, eta, win), heat = [];
+    /* rubbing of the members that hold the planets in place (both flanks, so 2 Fsup) */
+    const supLoss = (F, sup) => { let L = 0; for (const m of MESHED) L += N * (1 - eta[m]) * 2 * sup[m] * (v[m] || 0); return L; };
+    const supF = R => { const f = {s1: 0, r1: 0, s2: 0, r2: 0}; for (const st of carrierHolds ? [] : [1, 2]) { const h = R[st] < 0 ? "s" + st : "r" + st; if (st === 2 && R[st] < 0 && !p.sun2) continue; f[h] = Math.abs(R[st]) / (2 * Math.tan(a)); } return f; };
+    const supFw = {}; for (const m of MESHED) { supFw[m] = N * (1 - eta[m]) * 2 * Fsup[m] * (v[m] || 0); loss[m] += supFw[m]; }
+    const lossSupFw = MESHED.reduce((acc, m) => acc + supFw[m], 0);
+    /* back-drive carrying the same output torque */
+    const Tb = {}; for (const m of MEMBERS) Tb[m] = bk.T[m] * Math.abs(T[d.out]);
+    const Fpb = {}; for (const m of MESHED) Fpb[m] = Tb[m] / (N * rp[m]);
+    const lossSupBk = supLoss(null, supF(radial(Fpb)));
+    const pInFw = Tp[d.inp] * win, pInBk = Math.abs(T[d.out] * (k[d.out] - k[d.fix]) * qw);
+    const effFw = fw.eff - (pInFw > 0 ? lossSupFw / pInFw : 0), effBk = bk.eff - (pInBk > 0 ? lossSupBk / pInBk : 0);
     const rOutM = (Math.max(m1 * R1 / 2 + 1.25 * m1, m2 * R2 / 2 + 1.25 * m2) + t) * mm;
     const lenM = (2 * b + GAP_MM + 2 * t) * mm, areaM2 = 2 * Math.PI * rOutM * lenM + 2 * Math.PI * rOutM * rOutM;
     let housingRise = 0;
-    if (mu > 0 && win > 0) {
+    if (mu > 0 && win > 0 && !(effFw > 0)) flags.push("Locks when driven: friction beats the input. Add a carrier, oil it or lower the ratio.");
+    if (mu > 0 && win > 0 && effFw > 0) {
       const amb = p.ambient === undefined ? 25 : p.ambient, lim = p.heatLimit === undefined ? Infinity : p.heatLimit;
       const totalLoss = MESHED.reduce((acc, m) => acc + loss[m], 0), h = p.housingH || 0;
       if (h > 0 && totalLoss > 0) {
@@ -165,7 +198,7 @@
       {name: "Ring 1 wall", ring: "r1", z: R1, mod: m1, mat: gear},
       {name: "Ring 2 wall", ring: "r2", z: R2, mod: m2, mat: gear}
     ].filter(w => Ft[w.ring] > 0 || T[w.ring] !== 0).map(w => {
-      const q = {n: N, rRoot: (w.mod * w.z / 2 + 1.25 * w.mod) * mm, Wr: Ft[w.ring] * Math.tan(a), Wt: Ft[w.ring], b: bm, T: T[w.ring]};
+      const q = {n: N, rRoot: (w.mod * w.z / 2 + 1.25 * w.mod) * mm, Wr: Ft[w.ring] * Math.tan(a) + 2 * Fsup[w.ring] * Math.tan(a), Wt: Ft[w.ring], b: bm, T: T[w.ring]};
       const r = HS.ringWall(Object.assign({t: t * mm}, q));
       const allow = w.mat.bendAllow;
       checks.push({name: w.name, kind: "wall", stress: r.vm, allow, sf: allow / r.vm, exp: 0, rim: r.rim.sigma, tau: r.tau});
@@ -180,7 +213,8 @@
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
     return {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
             housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(a)}, outerDiameter: 2 * rOut,
-            eta, eff: {forward: fw.eff, back: bk.eff, locks: !(bk.eff > 0)}, v, Kv, loss, heat,
+            eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), meshForward: fw.eff, meshBack: bk.eff},
+            support: {carrier: carrierHolds, R: Rp, holder, Fsup, lossW: lossSupFw, spinRpm: wc * 30 / Math.PI}, v, Kv, loss, heat,
             lossW: MESHED.reduce((acc, m) => acc + loss[m], 0), powerIn: Tp[d.inp] * win, housingRise, housingArea: areaM2};
   }
 
@@ -197,11 +231,19 @@
     for (let pass = 0; pass < 4; pass++) {
       const before = [q.m1, q.b, q.t].join();
       if (key && isFinite(gearSf(r))) {
-        let lo = Math.log(key === "m1" ? 0.02 : 0.05), hi = Math.log(key === "m1" ? 500 : 5000);
+        /* safety need not grow with size (spin force grows faster than the teeth), so
+         * scan a log grid for the first size that meets the target, then bisect */
+        const lo0 = Math.log(key === "m1" ? 0.02 : 0.05), hi0 = Math.log(key === "m1" ? 500 : 5000), n = 60;
         const at = x => { q[key] = Math.exp(x); return gearSf(analyse(q)); };
-        if (at(hi) < target) { q[key] = Math.exp(hi); r = analyse(q); r.gearUnreachable = true; }
+        let lo = null, hi = null, best = lo0, bestSf = -Infinity;
+        for (let i = 0; i <= n; i++) {
+          const x = lo0 + (hi0 - lo0) * i / n, sf = at(x);
+          if (sf > bestSf) { bestSf = sf; best = x; }
+          if (sf >= target) { hi = x; lo = i > 0 ? lo0 + (hi0 - lo0) * (i - 1) / n : x; break; }
+        }
+        if (hi === null) { q[key] = Math.exp(best); r = analyse(q); r.gearUnreachable = true; }
         else {
-          for (let i = 0; i < 80; i++) { const mid = (lo + hi) / 2; if (at(mid) >= target) hi = mid; else lo = mid; }
+          for (let i = 0; i < 60 && hi - lo > 1e-12; i++) { const mid = (lo + hi) / 2; if (at(mid) >= target) hi = mid; else lo = mid; }
           q[key] = Math.exp(hi); r = analyse(q);
         }
       }

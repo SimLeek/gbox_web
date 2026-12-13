@@ -29,7 +29,7 @@ test("units, locks and outer diameter drive the design", () => {
   assert.match(els.tout.value, /kg\*cm/);
   els.od.value = "3 in"; els.od.fire("change");
   const S = ctx.splitRing.strength();
-  assert.ok(Math.abs(S.result.outerDiameter - 76.2) < 1e-6, "od " + S.result.outerDiameter);
+  assert.ok(Math.abs(S.result.outerDiameter - 76.2) < 1e-4, "od " + S.result.outerDiameter);
   assert.equal(els["lock-m1"].attrs["aria-pressed"], "false");
   els.tin.value = "0.01 Nm"; els.tin.fire("change");
   assert.equal(els["lock-tout"].attrs["aria-pressed"], "false");

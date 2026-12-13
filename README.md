@@ -61,13 +61,28 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
 - Checked against Arnaudov and Karaivanov, "Torque method investigation of Wolfrom
   gear trains" (z 18/22/60/63, eta0 0.97 and 0.98): 69.8% here vs 70.8% published,
   and against the closed form for a plain planetary (tests).
+- Holding the planets: per stage, the sun mesh pushes each planet out and the ring mesh
+  pushes it in (Ft tan 20 each), and spin throws it out (planet section as a disc at
+  pitch diameter, density from the datasheet, at carrier speed). With no carrier, a net
+  push in is held by that stage's sun and a net push out by its ring, on both tooth
+  flanks (Fsup = |R| / (2 tan 20) each). That member's mesh then rubs with
+  loss = N (1 - eta) * 2 Fsup * v, which comes off the output and goes into the heat,
+  and Fsup is added to its tooth and wall loads. A floating sun 2 carries no torque but
+  is what holds stage 2 in; without it the page flags that nothing does. Tick Carrier
+  (or put the carrier in the drive) and the carrier holds the planets instead; its pin
+  losses are not counted yet. Driven efficiency at or below 0% means it locks driven,
+  and heat is then not checked.
+- Oiled sets friction to 0.04 (VDI 2736 oil value); off sets 0.3 (dry). Typing a friction overrides it.
 - Tooth speed: v = r_pitch * |k q| in the carrier frame. Speed factor Kv =
   (3.05 + v) / 3.05, v in m/s (Barth, cast profile, Shigley 14-6a), for printed teeth.
 - Heat: VDI 2736 root temperature, T = T_amb + P mu H_V (k / (b z (v m)^0.75) ED^0.64
   + R/A), k = 2100 (the guideline's POM/PA value), ED = 1. The housing term R/A is taken
   as 1 / (h A): all loss leaves through the housing skin (outer cylinder plus ends) at h
   W/m^2K. Still air is about 10; 0 means open gears. Sun and ring take the loss of all N
-  meshes, a planet the loss of one.
+  meshes, a planet the loss of one. The constant depends on the gear pairing, not the plastic: 2100 for
+  plastic on plastic (900 for plastic on steel), so no PETG-specific value exists. Open
+  gears (h = 0) keep only the tooth-to-air term, the guideline's fit for gears running
+  in free air, which includes the air the spinning gears move.
 - Heat limit: heat deflection temperature at 0.455 MPa where the datasheet gives it,
   else glass transition (PETG 76.2 C, Nylon 89.2 C, PC 104.5 C, PLA 60 C, ABS 97 C).
 - Friction: VDI 2736 dry values are 0.28 (POM/POM) to 0.40 (PA/PA); oiled about 0.04.

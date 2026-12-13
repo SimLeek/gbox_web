@@ -84,7 +84,7 @@ test("every planet is in force and moment balance under the mesh forces", () => 
 
 test("hand case: sun 1 bending, Lewis tip load", () => {
   const mat = M.resolve("PLA (Ultimaker)");
-  const a = SR.analyse({S1: 20, P1: 20, S2: 20, P2: 20 + 1, N: 3, sun2: false, drive: {inp: "s1", fix: "r1", out: "r2"},
+  const a = SR.analyse({S1: 20, P1: 20, S2: 20, P2: 20 + 1, N: 3, sun2: false, carrier: true, drive: {inp: "s1", fix: "r1", out: "r2"},
                         Tin: 1, m1: 1, b: 10, t: 3, gearMat: mat});
   const c = a.checks.find(x => x.name === "Sun 1 / P1 mesh: sun 1 bending");
   close(c.stress, (1 / (3 * 0.010)) / (0.010 * 0.001 * 0.32), 1e-9);   /* 10.42 MPa */
@@ -149,7 +149,7 @@ test("Wolfrom case of Arnaudov and Karaivanov: about 70.8% at 90.9:1", () => {
 });
 
 test("losses balance the power, and a high ratio locks when back-driven", () => {
-  const p = {S1: 8, P1: 13, S2: 15, P2: 24, N: 3, sun2: true, drive: {inp: "s1", fix: "r1", out: "r2"},
+  const p = {S1: 8, P1: 13, S2: 15, P2: 24, N: 3, sun2: true, carrier: true, drive: {inp: "s1", fix: "r1", out: "r2"},
     m1: 2.7, b: 8, t: 3, Tin: 0.01, rpm: 1000, mu: 0.3, ambient: 25, heatLimit: 76.2,
     gearMat: M.resolve("PETG")};
   const r = SR.analyse(p);
@@ -159,4 +159,26 @@ test("losses balance the power, and a high ratio locks when back-driven", () => 
   const r0 = SR.analyse(Object.assign({}, p, {mu: 0}));
   close(r0.eff.forward, 1, 1e-9);
   assert.ok(!r0.checks.some(c => c.kind === "heat"));
+});
+
+test("with no carrier, the suns or rings hold the planets, and that friction counts", () => {
+  const base = {S1: 8, P1: 13, S2: 15, P2: 24, N: 3, sun2: true, drive: {inp: "s1", fix: "r1", out: "r2"},
+    m1: 2.7, b: 8, t: 3, Tout: 5, rpm: 1000, ambient: 25, heatLimit: 76.2, gearMat: M.resolve("PETG")};
+  /* ring meshes push each planet in more than the sun pushes it out */
+  const f = SR.analyse(Object.assign({mu: 0.04}, base));
+  assert.ok(f.support.R[1] < 0 && f.support.R[2] < 0);
+  assert.equal(f.support.holder[2], "s2");
+  assert.ok(f.support.lossW > 0 && f.eff.forward < f.eff.meshForward);
+  close(f.lossW, f.powerIn * (1 - f.eff.forward), 1e-6);
+  /* without sun 2 nothing holds stage 2 */
+  const n = SR.analyse(Object.assign({}, base, {mu: 0.04, sun2: false}));
+  assert.ok(n.flags.some(x => /Add sun 2/.test(x)));
+  /* dry, the rubbing beats the input: it locks driven and skips heat */
+  const d = SR.analyse(Object.assign({mu: 0.3}, base));
+  assert.ok(!(d.eff.forward > 0) && !d.checks.some(c => c.kind === "heat"));
+  /* no friction: no loss either way */
+  close(SR.analyse(Object.assign({mu: 0}, base)).eff.forward, 1, 1e-9);
+  /* fast enough, spin throws the planets out onto the rings */
+  const s = SR.analyse(Object.assign({mu: 0.04}, base, {rpm: 200000}));
+  assert.ok(s.support.R[1] > 0 && s.support.holder[1] === "r1");
 });
