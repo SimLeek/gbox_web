@@ -109,8 +109,18 @@
      * A floating sun 2 carries no torque but is what holds stage 2 planets in. */
     const wc = -k[d.fix] * qw, rho = (gear && gear.rho) || 0;
     const spin = (mod, z) => rho * Math.PI / 4 * Math.pow(mod * z * mm, 2) * bm * wc * wc * cd;
-    const radial = F => ({1: Math.tan(a) * (Math.abs(F.s1) - Math.abs(F.r1)) + spin(m1, P1),
-                          2: Math.tan(a) * (Math.abs(F.s2) - Math.abs(F.r2)) + spin(m2, P2)});
+    /* P1 and P2 are one rigid body. Its loads (radial push of each stage's teeth and
+     * spin) give a net force and a tilting moment; the only things that can push back
+     * are the teeth, which lie in the two stage planes (z = -L/2 and +L/2). Two
+     * equations (force, moment), two unknown plane reactions: solved below. */
+    const Lp = (b + GAP_MM) * mm, z1 = -Lp / 2, z2 = Lp / 2;
+    const radial = F => {
+      const q1 = Math.tan(a) * (Math.abs(F.s1) - Math.abs(F.r1)) + spin(m1, P1);
+      const q2 = Math.tan(a) * (Math.abs(F.s2) - Math.abs(F.r2)) + spin(m2, P2);
+      const Fn = q1 + q2, M = q1 * z1 + q2 * z2;         /* body force and moment */
+      const S2 = (Fn * z1 - M) / (z2 - z1), S1 = -Fn - S2; /* plane reactions */
+      return {1: -S1, 2: -S2, force: Fn, moment: M};       /* push each plane must hold */
+    };
     /* a carrier, when there is one (or it is in the drive), holds the planets instead */
     const carrierHolds = !!p.carrier || [d.inp, d.fix, d.out].includes("c");
     const Rp = radial(Fp), Fsup = {s1: 0, r1: 0, s2: 0, r2: 0}, holder = {};
@@ -180,17 +190,20 @@
         checks.push({name: "Housing heat", kind: "heat", stress: housingRise, allow: lim - amb, sf: (lim - amb) / housingRise, temp: amb + housingRise, limit: lim, ambient: amb});
       }
       const gearsHot = [
-        ["Sun 1", [["s1", 1]], S1, m1, "s1"], ["P1", [["s1", N], ["r1", N]], P1, m1, "r1"], ["Ring 1", [["r1", 1]], R1, m1, "r1"],
-        ["P2", [["r2", N], ["s2", N]], P2, m2, "r2"], ["Ring 2", [["r2", 1]], R2, m2, "r2"]];
-      if (p.sun2) gearsHot.push(["Sun 2", [["s2", 1]], S2, m2, "s2"]);
-      for (const [nm, parts, z, mod, vm] of gearsHot) {
-        let rise = 0;
-        for (const [m, div] of parts) rise += GL.rootTempRise(loss[m] / div, b, z, v[m], mod);
+        ["Sun 1", [["s1", 1]], [[S1, m1, "s1"]]], ["Ring 1", [["r1", 1]], [[R1, m1, "r1"]]],
+        /* P1 and P2 are one body: all four of its meshes heat it, and both its gears cool it */
+        ["Planet (P1 + P2)", [["s1", N], ["r1", N], ["s2", N], ["r2", N]], [[P1, m1, "r1"], [P2, m2, "r2"]]],
+        ["Ring 2", [["r2", 1]], [[R2, m2, "r2"]]]];
+      if (p.sun2) gearsHot.push(["Sun 2", [["s2", 1]], [[S2, m2, "s2"]]]);
+      for (const [nm, parts, cools] of gearsHot) {
+        let P = 0; for (const [m, div] of parts) if (v[m] > 0) P += loss[m] / div;
+        let cool = 0; for (const [z, mod, vm] of cools) if (v[vm] > 0) cool += 1 / GL.rootTempRise(1, b, z, v[vm], mod);
+        const rise = cool > 0 ? P / cool : 0;
         if (!(rise > 0)) continue;
-        rise += housingRise;
-        heat.push({gear: nm, rise, temp: amb + rise});
+        const tot = rise + housingRise;
+        heat.push({gear: nm, rise: tot, temp: amb + tot});
         const allow = lim - amb;
-        checks.push({name: nm + " tooth root heat", kind: "heat", stress: rise, allow, sf: allow / rise, temp: amb + rise, limit: lim, ambient: amb});
+        checks.push({name: nm + " tooth root heat", kind: "heat", stress: tot, allow, sf: allow / tot, temp: amb + tot, limit: lim, ambient: amb});
       }
     }
     /* ring walls: rim bending from the planet loads plus twist from the ring torque */
@@ -207,8 +220,13 @@
     /* per planet: stage 1 and stage 2 push sideways at the middles of their faces, a
      * distance b + gap apart, and the carrier takes the rest at the middle of the
      * axle. Their moment about that middle tilts the planet on its supports. */
-    const F1 = (Fp.s1 + Fp.r1), F2 = (Fp.s2 + Fp.r2), L = (b + GAP_MM) * mm;
-    const tilt = {F1, F2, Fc, couple: Math.abs(F2 - F1) * L / 2};
+    const F1 = (Fp.s1 + Fp.r1), F2 = (Fp.s2 + Fp.r2), L = Lp;
+    const tilt = {F1, F2, Fc, couple: Math.abs(F2 - F1) * L / 2, held: carrierHolds};
+    /* with no carrier, the stages' sideways tooth forces twist the joined planet and
+     * spur teeth cannot push back sideways: shifting load along the faces moves each
+     * stage's force at most b/2, less than the L/2 needed */
+    if (!carrierHolds && tilt.couple > 1e-9 && Math.abs(F1 - F2) > 1e-9)
+      flags.push("Each planet is twisted " + tilt.couple.toFixed(2) + " Nm by its two stages, and spur teeth alone cannot hold it straight. Add a carrier or support rings at both stages.");
     const rOut = Math.max(m1 * R1 / 2 + 1.25 * m1, m2 * R2 / 2 + 1.25 * m2) + t;
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
     return {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,

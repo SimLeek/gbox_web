@@ -169,7 +169,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label>Planets<input id="n" type="number" min="2" max="12" step="1" value="3"></label>
       </div>
       <label class="chk"><input id="sun2" type="checkbox" checked> <span class="tip" title="Real sun 2 gear. Off: stage 2 has no sun.">Sun 2</span></label>
-      <label class="chk"><input id="carrier" type="checkbox"> <span class="tip" title="Planet axles on a carrier hold the planets in place. Off: suns and rings hold them, rubbing on both tooth flanks">Carrier</span></label>
+      <label class="chk"><input id="carrier" type="checkbox"> <span class="tip" title="A free frame with bearings on each joined planet's axle. No torque, ratio unchanged: it only holds the planets in place and straight. Off: suns and rings hold them, rubbing on both tooth flanks">Carrier</span></label>
     </fieldset>
     <fieldset id="drivefs"><legend>Drive</legend>
       <div class="row">
@@ -573,7 +573,7 @@ function renderStrength() {
   rows.push(["Torque in / out", Nm(a.T[d.inp]) + " / " + Nm(a.T[d.out])]);
   rows.push(['<span class="tip" title="Torque on the fixed gear, passed to the frame">Housing holds</span> (' + NAMES[d.fix] + ")", Nm(a.housingTorque)]);
   rows.push(['<span class="tip" title="Tooth force each planet puts on ring 1">Push on ring 1, per planet</span>', UN.fmt(a.ringLoad.Ft, 3) + " N around, " + UN.fmt(a.ringLoad.Fr, 3) + " N out"]);
-  rows.push(['<span class="tip" title="Stages push each planet opposite ways; its bearings carry this">Planet tilt moment</span>', UN.fmt(a.tilt.couple, 3) + " Nm"]);
+  rows.push(['<span class="tip" title="The two stages push each joined planet opposite ways around. Only a carrier (or support rings) can hold it straight">Planet twist</span>', UN.fmt(a.tilt.couple, 3) + " Nm" + (a.tilt.held ? ", carrier holds it" : ', <span class="bad">nothing holds it</span>')]);
   rows.push(["Outer diameter", UN.format(a.outerDiameter, "length", UNIT.od, 4)]);
   if (a.eff.forward < 1) {
     const e = a.eff, lk = '<span class="bad">locks</span>';

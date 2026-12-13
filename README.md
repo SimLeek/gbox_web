@@ -61,7 +61,17 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
 - Checked against Arnaudov and Karaivanov, "Torque method investigation of Wolfrom
   gear trains" (z 18/22/60/63, eta0 0.97 and 0.98): 69.8% here vs 70.8% published,
   and against the closed form for a plain planetary (tests).
-- Holding the planets: per stage, the sun mesh pushes each planet out and the ring mesh
+- P1 and P2 are one rigid body. "Carrier" means only a free frame with bearings on
+  each joined planet's axle: no torque, not in the gear train, ratio and mesh
+  efficiency unchanged. The carrier-frame speed used in the equations is just the
+  planets' orbit, with or without that frame.
+- Twist: the two stages push each joined planet opposite ways around (net zero, since
+  nothing else takes torque), a distance b + gap apart. Spur teeth can only shift that
+  load b/2 along each face, so with no carrier the page flags that nothing holds the
+  planet straight.
+- Holding the planets: the body's radial loads give a net force and a tilting moment,
+  and only the teeth in the two stage planes push back, so the two plane reactions
+  follow from force and moment balance. Per plane, the sun mesh pushes each planet out and the ring mesh
   pushes it in (Ft tan 20 each), and spin throws it out (planet section as a disc at
   pitch diameter, density from the datasheet, at carrier speed). With no carrier, a net
   push in is held by that stage's sun and a net push out by its ring, on both tooth
@@ -79,7 +89,8 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
   + R/A), k = 2100 (the guideline's POM/PA value), ED = 1. The housing term R/A is taken
   as 1 / (h A): all loss leaves through the housing skin (outer cylinder plus ends) at h
   W/m^2K. Still air is about 10; 0 means open gears. Sun and ring take the loss of all N
-  meshes, a planet the loss of one. The constant depends on the gear pairing, not the plastic: 2100 for
+  meshes. The joined planet is one heat body: the loss of its four meshes over the
+  cooling terms of both its gears. The constant depends on the gear pairing, not the plastic: 2100 for
   plastic on plastic (900 for plastic on steel), so no PETG-specific value exists. Open
   gears (h = 0) keep only the tooth-to-air term, the guideline's fit for gears running
   in free air, which includes the air the spinning gears move.

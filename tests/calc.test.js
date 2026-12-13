@@ -182,3 +182,22 @@ test("with no carrier, the suns or rings hold the planets, and that friction cou
   const s = SR.analyse(Object.assign({mu: 0.04}, base, {rpm: 200000}));
   assert.ok(s.support.R[1] > 0 && s.support.holder[1] === "r1");
 });
+
+test("joined planet: one body for support, twist and heat", () => {
+  const p = {S1: 12, P1: 8, S2: 22, P2: 14, N: 4, sun2: true, drive: {inp: "s1", fix: "r1", out: "r2"},
+    m1: 3.6, b: 38, t: 5, Tin: 0.19, rpm: 3000, mu: 0.04, ambient: 25, heatLimit: 76.2, gearMat: M.resolve("PETG")};
+  const f = SR.analyse(p), R = f.support.R, L = (p.b + SR.GAP_MM) * 1e-3;
+  /* plane pushes add up to the body force and moment */
+  close(R[1] + R[2], R.force, 1e-9);
+  close(-R[1] * L / 2 + R[2] * L / 2, R.moment, 1e-9);
+  /* one heat check for the joined planet, none for P1 or P2 alone */
+  assert.ok(f.checks.some(c => c.name === "Planet (P1 + P2) tooth root heat"));
+  assert.ok(!f.checks.some(c => /^P[12] tooth root heat/.test(c.name)));
+  /* the two stages twist the planet; with no carrier that is flagged */
+  assert.ok(f.tilt.couple > 0 && f.flags.some(x => /twisted/.test(x)));
+  const c = SR.analyse(Object.assign({}, p, {carrier: true}));
+  assert.ok(c.tilt.held && !c.flags.some(x => /twisted/.test(x)));
+  /* a carrier holds the planets but is not in the gear train */
+  close(c.ratio, f.ratio, 1e-12);
+  close(c.eff.meshForward, f.eff.meshForward, 1e-12);
+});
