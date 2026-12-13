@@ -10,13 +10,13 @@ rotation offset between P1 and P2.
 | File | What it is |
 | --- | --- |
 | `split_ring_viewer.html` | Interactive 3D viewer. Turns the gears at their exact speeds, checks assembly, planet spacing and tooth phase, and searches tooth counts and drives for a target ratio at a chosen planet count. Input is on stage 1 (sun 1 or ring 1), output on stage 2 (sun 2 or ring 2), and any other member can be fixed. Ratios show as input turns : output turns. |
-| `split_ring_model.py` | Builds STL files of a design (both stages, joined planets, rings, suns, optional carrier, optional profile shift) and prints the same checks. |
+| `split_ring_model.py` | Builds STL files of a design (both stages, joined planets, rings, suns, optional mid-plate or end-plate carrier with pins, optional profile shift) and prints the same checks. |
 | `model_example/` | Output of the model script for S1=8, P1=13, S2=15, P2=24, 3 planets. |
 | `ratio.py` | Exact ratio for any input, fixed and output member, from the gear speed equations. |
 | `check.py`, `best.py`, `sun2.py` | Scripts used to check the original SEAMuscle selector against these rules. |
 | `lib/` | Shared code for other gearbox pages: `units.js` (values typed with units, no eval), `materials.js` (printed PLA, PETG, ABS, Nylon, PC), `gear_strength.js` (Lewis bending, Hertz contact), `housing.js` (ring and housing wall stress), `gear_losses.js` (mesh efficiency, speed factor, VDI 2736 tooth heat), `profile_shift.js` (working angle, tip thickness, undercut). |
 | `split_ring/split_ring_calc.js` | Split ring loads, strength checks and sizing, used by the viewer and the tests. |
-| `tests/` | `node --test tests/*.test.js`. Hand cases, Roark, Hertz, torque and planet balance for every drive, sizing, the Bilateral Drive Gear checks, and the page run without a browser. |
+| `tests/` | `node --test tests/*.test.js`. Hand cases, carrier bearing loads and pin sizes, Roark, Hertz, torque and planet balance for every drive, sizing, the Bilateral Drive Gear checks, and the page run without a browser. |
 | `derivations/` | `ring.py` derives the ring wall formulas (sympy); `ring_fe.py` checks them with a frame model (numpy). |
 | `lean/` | Lean4 + Mathlib proofs of the ratio formulas and the assembly rule. `SplitRingLoads.lean` proves the torque and planet balance used for the loads. |
 | `bend/` | Bend2 proofs of the sun-in, ring-1-fixed ratio and the assembly rule. |
@@ -79,15 +79,10 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
   flanks (Fsup = |R| / (2 tan 20) each). That member's mesh then rubs with
   loss = N (1 - eta) * 2 Fsup * v, which comes off the output and goes into the heat,
   and Fsup is added to its tooth and wall loads. A floating sun 2 carries no torque but
-  is what holds stage 2 in; without it the page flags that nothing does. Tick Carrier
-  (or put the carrier in the drive) and the carrier holds the planets instead; its pin
-  losses are not counted yet. The carrier is drawn in the 3D view (and `--carrier` adds
-  it to the STL output) as a 3 mm plate in the gap between P1 and P2, 0.5 mm clear of
-  each gear face, with a hole 0.25 mm over each planet axle and 2 mm of plate round it.
-  That makes the gap 4 mm instead of 1 mm, which lengthens the twist arm and the
-  housing. To fit a closed plate, split the joined planet at the axle or print it in
-  place. Driven efficiency at or below 0% means it locks driven,
-  and heat is then not checked.
+  is what holds stage 2 in; without it the page flags that nothing does. Pick a
+  carrier (or put the carrier in the drive) and the carrier holds the planets instead
+  (see Carriers). Driven efficiency at or below 0% means it locks driven, and heat is
+  then not checked.
 - Oiled sets friction to 0.04 (VDI 2736 oil value); off sets 0.3 (dry). Typing a friction overrides it.
 - Tooth speed: v = r_pitch * |k q| in the carrier frame. Speed factor Kv =
   (3.05 + v) / 3.05, v in m/s (Barth, cast profile, Shigley 14-6a), for printed teeth.
@@ -103,6 +98,78 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
 - Heat limit: heat deflection temperature at 0.455 MPa where the datasheet gives it,
   else glass transition (PETG 76.2 C, Nylon 89.2 C, PC 104.5 C, PLA 60 C, ABS 97 C).
 - Friction: VDI 2736 dry values are 0.28 (POM/POM) to 0.40 (PA/PA); oiled about 0.04.
+
+## Carriers
+
+The carrier select has three choices. Both carriers are free frames: no torque, ratio
+and mesh efficiency unchanged. They differ in how they hold each joined planet.
+
+- Mid plate: a 3 mm plate in the gap between P1 and P2, 0.5 mm clear of each face,
+  a hole 0.25 mm over each planet axle (axle radius 0.8 x the smaller planet root
+  radius), 2 mm of plate round it. The gap grows to 4 mm. To fit it, split the
+  planet at the axle or print in place.
+- Ends + pins: a 3 mm plate under stage 1 and one over stage 2 (0.5 mm clear), a
+  steel pin through a bore in each joined planet, bore 0.2 mm over the pin. The gap
+  stays 1 mm; the plates add 2 x 3.5 mm to the housing length. Blank pin = the
+  smallest common size (1.5 to 30 mm) that meets the target SF.
+
+Loads. Per planet, each stage's teeth (and spin) push it with a sideways force spread
+over that face. With a free carrier the two stages push it opposite ways around, so
+the carrier must hold a moment M = F x (b + gap) as well as the net force. The bearing
+is a stiff shaft in a stiff bush of length Lb with a linear pressure
+p(z) = -F/Lb - 12 M z / Lb^3 (force and moment balance). Lb = 3 mm for the mid plate,
+2b + gap for the pin (the planet turns on the pin along its whole length).
+
+Friction. Plain bearing friction moment = mu x r x normal load: "The magnitude of this
+moment will be equal to the magnitude of the friction force times the radius of the
+shaft." (Penn State Mechanics Map, Bearing Friction,
+https://mechanicsmap.psu.edu/websites/7_friction/7-5_bearing_friction/bearingfriction.html).
+Loss = N mu r |w_planet| x integral |p| dz, mu = the page's friction, r = axle radius
+(mid) or bore radius (pin), w_planet = planet spin in the carrier frame. For a pure
+moment, integral |p| dz = 3 M / Lb, so the short mid plate on the wide axle pays twice:
+short Lb and large r. The loss comes off both efficiencies and goes into the heat.
+
+Checks on the page:
+- Bearing pressure: peak p / (2 r), against the gear material's bending limit.
+- Planet axle / tube between the stages: bending (from the load distribution) and the
+  torque the planet passes from stage 1 to stage 2, r_P2 x |F_r2 - F_s2|, by von Mises.
+  Tube = axle with the bore removed.
+- Pin bending (pins): pin held at the plates' mid planes, 32 M / (pi d^3) against S235
+  yield, 235 MPa. Steel pin assumed.
+- Rim under the planet teeth (pins): AGMA 2001 rim thickness factor
+  K_B = 1.6 ln(2.242 / m_B) for m_B < 1.2, else 1; m_B = (root radius - bore radius) /
+  whole tooth depth. P1 and P2 bending stress are multiplied by K_B. Background: Bibel,
+  Reddy, Savage, Handschuh, "Effects of Rim Thickness on Spur Gear Bending Stress",
+  NASA TM-104388 (https://ntrs.nasa.gov/citations/19910014187): "Below this value, the
+  tensile stress rises with further reductions in rim thickness." (their value: a backup
+  ratio of about 0.7).
+- Pin range: smallest pin that keeps the pin and its bore pressure at the target, to
+  the largest that keeps the planet rim (or K_B = 1) and the tube at it.
+- Free tilt: diametral play / bearing length. Mid plate: 0.5 / 3 mm = 9.5 deg, 1.7 mm
+  at the face ends of an 8 mm face, so the teeth meet at their ends before the plate
+  holds. Pin: 0.2 / 17 mm = 0.67 deg. Flagged above 0.1 mm at the face ends.
+
+Published background on carriers: a flexible-pin paper notes that a cramped carrier
+"becomes soft", that "Planet gear (blue) does tilt if a simple cantilevered pin (grey)
+is used (left).", and lists a "Flexible conventional planet pin supported on both
+sides" among pin designs (AGMA / Gear Technology,
+https://ik.imagekit.io/agmamedia/gt/issues/0524x/flexible-planet-pins-for-high-torque-epicyclic-gears-experience-with-design-manufacturing-and-application.pdf).
+A carrier patent: "Flexibility of the planet carrier is critical to the alignment of
+the planet gear meshes." (US 8,827,863, https://patents.justia.com/patent/8827863).
+Neither covers a split ring's opposed stage forces; the numbers above come from the
+balance, not from those papers.
+
+Results, OD 120 mm locked, PETG, 4 planets, no sun 2, oiled (mu 0.04), 5 Nm out, sun 1
+in, ring 1 fixed, ring 2 out (driven / back-driven):
+
+| Design | rpm | None | Mid plate | Ends + pins |
+|---|---|---|---|---|
+| 19-37-23-38 | 1000 | 79.4% / 77.9% | locks | 83.2% / 82.1% (2 mm pin) |
+| 19-37-23-38 | 10000 | 90.7% / 90.1% | locks | 86.4% / 85.5% |
+| 12-8-22-14 | 1000 | 23.6% / locks | locks | 48.9% / 23.5% (2 mm pin) |
+| 12-8-22-14 | 10000 | 0.2% / locks | locks | 43.3% / 15.2% |
+
+"None" leaves the planets unheld against twist (flagged), so it is not a build option.
 
 ## Profile shift
 
@@ -168,7 +235,7 @@ Model script (needs numpy; matplotlib only for `--png`):
 ```
 python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --png
 python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --angle 90
-python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --carrier
+python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --carrier pin --pin 2
 ```
 
 Lean4 proofs (first build compiles the needed parts of Mathlib, about 4 minutes

@@ -149,8 +149,8 @@ test("Wolfrom case of Arnaudov and Karaivanov: about 70.8% at 90.9:1", () => {
 });
 
 test("losses balance the power, and a high ratio locks when back-driven", () => {
-  const p = {S1: 8, P1: 13, S2: 15, P2: 24, N: 3, sun2: true, carrier: true, drive: {inp: "s1", fix: "r1", out: "r2"},
-    m1: 2.7, b: 8, t: 3, Tin: 0.01, rpm: 1000, mu: 0.3, ambient: 25, heatLimit: 76.2,
+  const p = {S1: 12, P1: 8, S2: 22, P2: 14, N: 4, sun2: false, carrier: "pin", pin: 3, drive: {inp: "s1", fix: "r1", out: "r2"},
+    m1: 2, b: 8, t: 3, Tin: 1, rpm: 1000, mu: 0.04, ambient: 25, heatLimit: 76.2,
     gearMat: M.resolve("PETG")};
   const r = SR.analyse(p);
   close(r.lossW, r.powerIn * (1 - r.eff.forward), 1e-6);

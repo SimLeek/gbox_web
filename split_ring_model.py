@@ -249,6 +249,30 @@ def cylinder(r, cx, cy, z0, z1, seg=48):
     return extrude_star(outline, 0.0, cx, cy, z0, z1)
 
 
+def extrude_bored(outline, rot, cx, cy, z0, z1, bore_r):
+    """Star shaped outline (gear or circle) with a round bore of bore_r at its
+    center, joined point by point along the same angle."""
+    m = Mesh()
+    outer = to_xy(outline, rot, cx, cy)
+    inner = [(cx + bore_r * math.cos(t + rot), cy + bore_r * math.sin(t + rot))
+             for t, _ in outline]
+    n = len(outer)
+    for i in range(n):
+        j = (i + 1) % n
+        a0, a1 = inner[i], inner[j]
+        b0, b1 = outer[i], outer[j]
+        m.quad((a0[0], a0[1], z0), (a1[0], a1[1], z0), (b1[0], b1[1], z0), (b0[0], b0[1], z0))
+        m.quad((a0[0], a0[1], z1), (b0[0], b0[1], z1), (b1[0], b1[1], z1), (a1[0], a1[1], z1))
+        m.quad((a0[0], a0[1], z0), (a0[0], a0[1], z1), (a1[0], a1[1], z1), (a1[0], a1[1], z0))
+        m.quad((b0[0], b0[1], z0), (b1[0], b1[1], z0), (b1[0], b1[1], z1), (b0[0], b0[1], z1))
+    return m
+
+
+def tube(r_out, r_in, cx, cy, z0, z1, seg=48):
+    outline = [(2.0 * math.pi * i / seg, r_out) for i in range(seg)]
+    return extrude_bored(outline, 0.0, cx, cy, z0, z1, r_in)
+
+
 # ---------------------------------------------------------------- phases
 
 def wrap_half(x):
@@ -307,11 +331,14 @@ def main():
     ap.add_argument("--h1", type=float, default=8.0, help="stage 1 face width, mm")
     ap.add_argument("--h2", type=float, default=8.0, help="stage 2 face width, mm")
     ap.add_argument("--gap", type=float, default=None,
-                    help="axle length between gears, mm (default 1, or 4 with --carrier)")
-    ap.add_argument("--carrier", action="store_true",
-                    help="add the carrier: a 3 mm plate in the gap with a bearing hole on each "
-                         "joined planet's axle (to fit it, split the planet at the axle or print "
-                         "in place)")
+                    help="axle length between gears, mm (default 1, or 4 with --carrier mid)")
+    ap.add_argument("--carrier", choices=["none", "mid", "pin"], default="none",
+                    help="mid: a 3 mm plate in the gap with a bearing hole on each joined "
+                         "planet's axle (split the planet at the axle or print in place). "
+                         "pin: a 3 mm plate under stage 1 and one over stage 2, 0.5 mm clear, "
+                         "a pin through a bore in each joined planet")
+    ap.add_argument("--pin", type=float, default=2.0,
+                    help="pin diameter for --carrier pin, mm (bore is 0.2 mm over it)")
     ap.add_argument("--wall", type=float, default=3.0, help="ring wall past the root, mm")
     ap.add_argument("--alpha", type=float, default=20.0, help="pressure angle, deg")
     ap.add_argument("--backlash", type=float, default=0.1,
@@ -414,7 +441,7 @@ def main():
     # geometry
     bl1, bl2 = a.backlash * m1, a.backlash * m2
     if a.gap is None:
-        a.gap = 4.0 if a.carrier else 1.0
+        a.gap = 4.0 if a.carrier == "mid" else 1.0
     z0, z1 = 0.0, a.h1
     z2, z3 = a.h1 + a.gap, a.h1 + a.gap + a.h2
     parts = {}
@@ -430,17 +457,37 @@ def main():
         parts["sun2"] = extrude_star(gear_outline(S2, m2, alpha, bl2, False, X["s2"], HA["s2"]),
                                      sun2_rot, 0, 0, z2, z3)
     axle_r = 0.8 * min(m1 * P1 / 2.0 - (1.25 - X["p1"]) * m1, m2 * P2 / 2.0 - (1.25 - X["p2"]) * m2)
+    bore = a.pin / 2.0 + 0.1 if a.carrier == "pin" else 0.0
+    if bore >= axle_r:
+        raise SystemExit("pin %.2f mm does not fit: the planet axle is %.2f mm across"
+                         % (a.pin, 2 * axle_r))
     for i in range(N):
         cx, cy = cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i])
         pm = Mesh()
-        pm.add(extrude_star(gear_outline(P1, m1, alpha, bl1, False, X["p1"], HA["p1"]),
-                            p1_rot[i], cx, cy, z0, z1))
-        if axle_r > 0 and a.gap > 0:
-            pm.add(cylinder(axle_r, cx, cy, z1, z2))
-        pm.add(extrude_star(gear_outline(P2, m2, alpha, bl2, False, X["p2"], HA["p2"]),
-                            p2_rot[i], cx, cy, z2, z3))
+        g1 = gear_outline(P1, m1, alpha, bl1, False, X["p1"], HA["p1"])
+        g2 = gear_outline(P2, m2, alpha, bl2, False, X["p2"], HA["p2"])
+        if bore > 0:
+            pm.add(extrude_bored(g1, p1_rot[i], cx, cy, z0, z1, bore))
+            pm.add(tube(axle_r, bore, cx, cy, z1, z2))
+            pm.add(extrude_bored(g2, p2_rot[i], cx, cy, z2, z3, bore))
+        else:
+            pm.add(extrude_star(g1, p1_rot[i], cx, cy, z0, z1))
+            if axle_r > 0 and a.gap > 0:
+                pm.add(cylinder(axle_r, cx, cy, z1, z2))
+            pm.add(extrude_star(g2, p2_rot[i], cx, cy, z2, z3))
         parts["planet%d" % i] = pm
-    if a.carrier:
+    if a.carrier == "pin":
+        # same sizes as split_ring_calc.js carrierPlate with a pin: the plate hole
+        # holds the pin, 2 mm of plate round it, 3 mm thick, 0.5 mm off the gears
+        pr, t, cl = a.pin / 2.0, 3.0, 0.5
+        for nm, za in (("carrier_bottom", z0 - cl - t), ("carrier_top", z3 + cl)):
+            parts[nm] = carrier_plate(cd, p_pos, pr, max(0.0, cd - pr - 2.0), cd + pr + 2.0, za, za + t)
+        pins = Mesh()
+        for i in range(N):
+            pins.add(cylinder(pr, cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i]),
+                              z0 - cl - t, z3 + cl + t))
+        parts["pins"] = pins
+    if a.carrier == "mid":
         # same sizes as split_ring_calc.js carrierPlate: 0.25 mm over the axle,
         # 2 mm of plate round each hole, 3 mm thick, centered in the gap
         hole = axle_r + 0.25
