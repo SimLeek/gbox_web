@@ -429,7 +429,17 @@ Results for the default design (`mu 0.05`, 1 ms steps):
 | `--test hold --old` | FAIL. Ring 2 first comes loose during the yaw on its side and ends 0.9 m away. Nothing holds it along the axis but gear friction. |
 | `--test hold` | PASS. Worst: planets 1.28 mm along the axis (their end play), carrier 0.53 mm, ring 2 0.39 mm, tilt under 1.8 deg. |
 | `--test hold --sun free` | PASS. Sun 1 with its pin and cap moves 2.4 mm along the axis (exempt as the driving gear); everything else as above. |
+| `--mu 0` and `--mu 0.005` | Same as above: the old layout loses ring 2 (first in the pitch or the yaw on its side), the new one passes (planets 1.18 mm worst). |
 | `--test spin` | Friction loss at all contacts as drag at sun 1: 0.36 mNm with no gravity, 0.88 upright, 0.50 sideways, 2.7 upside down. The holder (sleeve, lips, bands) is 0%, 1%, 4% and 47% of that. |
+
+In the old layout the carrier and planets stay in even with no friction,
+because the joined planets are trapped by tooth faces, not friction. Toward
+stage 1, P2 (tips out to 28.9 mm and in to 11.1 mm from the axis) sits on the
+end of ring 1's teeth (tips at 26 mm) and sun 1 (tips at 14 mm). Toward
+stage 2, P1 (in to 10 mm) runs into sun 2 (tips at 13.3 mm), which the pin and
+cap hold on sun 1. Their only travel is the 1 mm gap between stages. A design
+with P2 much smaller than P1, or sun 2 much smaller than sun 1, could lose
+them.
 
 Upside down, ring 2 hangs on the sleeve lip. The sim's 1.2 mNm there comes
 from contact chatter: ring 2 weighs 18.8 g, so at mu 0.05 on a 33 mm lip it
