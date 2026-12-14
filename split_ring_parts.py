@@ -291,6 +291,7 @@ def build(a):
     sb = sp + PIN_CLR                           # sun 2 bore
     rs1, rs2 = root_ext(S1, m1, "s1"), root_ext(S2, m2, "s2")
     cap_r = max(sb + 0.5, min(rs2 - 0.5, sp + 3.0))
+    hub_r = min(rs1, rs2) - 0.5                 # sun 1 hub across the stage gap, sun 2 sits on it
 
     problems = []
     if bore >= axle_r:
@@ -299,11 +300,21 @@ def build(a):
         problems.append("sun 2 pin %.2f mm does not fit the suns" % a.sun2_pin)
     if plate_out + 0.5 > min(r1_tip, r2_tip):
         problems.append("carrier plates (%.2f mm) reach the ring teeth (%.2f mm)" % (plate_out, min(r1_tip, r2_tip)))
+    if hub_r > cd - axle_r - 0.5:
+        problems.append("sun 1 hub (%.2f mm) reaches the planet axles (%.2f mm)" % (hub_r, cd - axle_r))
+    if hub_r < sb + 0.5:
+        problems.append("sun 1 hub (%.2f mm) is too small for sun 2 to sit on" % hub_r)
     if cap_r > plate_in - 0.5:
         problems.append("sun 2 cap (%.2f mm) reaches the top plate (%.2f mm)" % (cap_r, plate_in))
     grv_r = R2_out - GRV_D - SLV_CLR             # groove bottom radius
-    if grv_r < r2_root + 1.0:
+    if not a.old and grv_r < r2_root + 1.0:
         problems.append("ring 2 is too thin for the groove (%.2f mm left)" % (grv_r - r2_root))
+    # Upside down or on end, a planet can sit CL off its plate and the carrier CL off its lip,
+    # so P1/P2 move 2*CL towards the other stage. Keep a margin so the planets hang on the
+    # carrier and never on the tooth ends of ring 1, sun 1, sun 2 or ring 2.
+    if not a.old and gap < 2.0 * CL + 0.5:
+        problems.append("stage gap %.2f mm is under planet + carrier end play %.2f mm + 0.5 mm, "
+                        "so the planets would rest on tooth ends" % (gap, 2.0 * CL))
     for tag, s, p, m, k in (("stage 1", S1, P1, m1, "p1"), ("stage 2", S2, P2, m2, "p2")):
         g = 2.0 * cd * math.sin(math.pi / N) - 2.0 * tip_ext(p, m, k)
         if g <= 0:
@@ -411,8 +422,10 @@ def build(a):
     # ---- suns, sun 2 pin and cap
     hulls = ext_teeth_hulls(S1, m1, alpha, bl1, X["s1"], HA["s1"], 0.0, 0, 0, z0, z1)
     hulls += sector_hulls(0.0, rs1, z0, z1, 48)
-    solid = solid_gear(S1, m1, alpha, bl1, X["s1"], HA["s1"], 0.0, 0, 0, z0, z1)
-    solid = solid - solid_tube(sp, 0.0, z1 / 2.0, z1 + 1.0, seg=48)     # press fit hole
+    hulls += sector_hulls(0.0, hub_r, z1 - 0.01, z2, 48)               # hub sun 2 sits on
+    solid = (solid_gear(S1, m1, alpha, bl1, X["s1"], HA["s1"], 0.0, 0, 0, z0, z1)
+             + solid_tube(hub_r, 0.0, z1 - 0.01, z2, seg=96))
+    solid = solid - solid_tube(sp, 0.0, z1 / 2.0, z2 + 1.0, seg=48)     # press fit hole
     parts["sun1"] = Part("sun1", "plastic", solid, hulls)
 
     hulls = ext_teeth_hulls(S2, m2, alpha, bl2, X["s2"], HA["s2"], sun2_rot, 0, 0, z2, z3)
@@ -453,7 +466,9 @@ def add_args(ap):
     ap.add_argument("--m1", type=float, default=2.0, help="stage 1 module, mm")
     ap.add_argument("--h1", type=float, default=8.0, help="stage 1 face width, mm")
     ap.add_argument("--h2", type=float, default=8.0, help="stage 2 face width, mm")
-    ap.add_argument("--gap", type=float, default=1.0, help="axle between P1 and P2, mm")
+    ap.add_argument("--gap", type=float, default=2.0,
+                    help="axle between P1 and P2, mm (over planet + carrier end play, 1 mm, "
+                         "so planet tooth ends never rest on the other stage's teeth)")
     ap.add_argument("--pin", type=float, default=2.0, help="carrier pin, mm")
     ap.add_argument("--lining", type=float, default=0.5, help="lining wall, mm (0 = none)")
     ap.add_argument("--sun2-pin", type=float, default=2.0, help="sun 2 pin, mm")

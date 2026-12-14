@@ -422,12 +422,13 @@ The physics model:
   exempt, as the driving gear.
 
 
-Results for the default design (`mu 0.05`, 1 ms steps):
+Results for the default design (`mu 0.05`, 1 ms steps). The new-layout hold rows use the
+2 mm stage gap and sun 1 hub; the rest were run with the earlier 1 mm gap:
 
 | Test | Result |
 | --- | --- |
 | `--test hold --old` | FAIL. Ring 2 first comes loose during the yaw on its side and ends 0.9 m away. Nothing holds it along the axis but gear friction. |
-| `--test hold` | PASS. Worst: planets 1.28 mm along the axis (their end play), carrier 0.53 mm, ring 2 0.39 mm, tilt under 1.8 deg. |
+| `--test hold` | PASS. Worst: planets 1.02 mm along the axis (their end play), carrier 0.52 mm, ring 2 0.28 mm, sun 2 0.25 mm, tilt under 2 deg. With `--mu 0`: planets 1.09 mm, carrier 0.61 mm, sun 2 0.50 mm. |
 | `--test hold --sun free` | PASS. Sun 1 with its pin and cap moves 2.4 mm along the axis (exempt as the driving gear); everything else as above. |
 | `--mu 0` and `--mu 0.005` | Same as above: the old layout loses ring 2 (first in the pitch or the yaw on its side), the new one passes (planets 1.18 mm worst). |
 | `--test spin` | Friction loss at all contacts as drag at sun 1: 0.36 mNm with no gravity, 0.88 upright, 0.50 sideways, 2.7 upside down. The holder (sleeve, lips, bands) is 0%, 1%, 4% and 47% of that. |
@@ -437,9 +438,47 @@ because the joined planets are trapped by tooth faces, not friction. Toward
 stage 1, P2 (tips out to 28.9 mm and in to 11.1 mm from the axis) sits on the
 end of ring 1's teeth (tips at 26 mm) and sun 1 (tips at 14 mm). Toward
 stage 2, P1 (in to 10 mm) runs into sun 2 (tips at 13.3 mm), which the pin and
-cap hold on sun 1. Their only travel is the 1 mm gap between stages. A design
-with P2 much smaller than P1, or sun 2 much smaller than sun 1, could lose
-them.
+cap hold on sun 1. Their only travel is the gap between stages. With a
+shallower overlap (below) they slip past.
+
+### Second design: 25-37-20-34, sun 2 smaller than sun 1
+
+`--s1 25 --p1 37 --s2 20 --p2 34 --n 4 --m1 1 --xs1 0.6 --xp1 0.7 --xp2 0.7 --wall 4`
+(m2 1.148 mm, OD 122 mm, 1/-146.8 sun 1 in, ring 2 out; the groove needs `--wall 4`).
+
+- Old layout, held upside down with no friction (1 s flip, 1.5 s hold): the
+  carrier, planets and ring 2 all fall out (116 mm, 131 mm and 184 mm away).
+  Here the tooth-end trap is shallow: P1 reaches in to 12.10 mm and sun 2's
+  tips are at 12.98 mm (0.88 mm overlap); P1 reaches out to 52.21 mm and
+  ring 2's tips are at 51.48 mm (0.73 mm). The tips slip through the other
+  gear's tooth gaps.
+- Old layout, full hold sequence (mu 0.05, 0.005 and 0): nothing leaves. The
+  hold sequence never dwells upside down and nothing turns the gears, so the
+  tips stay on tooth ends. A running motor would line them up with the gaps.
+  The carrier's 1.53 mm at settle is the marginal limit, not a fall.
+- New layout: PASS at mu 0.05 (planets 1.00 mm, carrier 0.50 mm, ring 2 0.24 mm)
+  with the old 1 mm gap, and PASS with no friction with the 2 mm gap and hub
+  (planets 1.19 mm, carrier 0.51 mm, ring 2 0.33 mm, sun 2 0.49 mm).
+
+### Stage gap
+
+Upside down or on its end, a planet can sit 0.5 mm off its plate and the
+carrier 0.5 mm off its lip, so the planets move up to 1 mm toward the other
+stage. With the old 1 mm gap that put P1 or P2 on the tooth ends of the other
+stage. The gap now defaults to 2 mm and the builder refuses a gap under
+1.5 mm in the new layout. In the full hold tests with no friction the
+planets travel at most 1.19 mm along the axis, so they stay clear of the
+other stage's teeth. What holds each part along the axis:
+
+- Ring 2: the sleeve lip in its groove (sleeves screwed to ring 1).
+- Carrier: ring 1's bottom lip one way, ring 2's top lip the other.
+- Planets: the two carrier plates, 0.5 mm clear each side.
+- Sun 2: a hub on sun 1 that fills the stage gap one way, the pin's cap
+  the other (before the hub, sun 2 dropped the whole gap onto sun 1).
+
+Bullet still reports some axial push on same-stage tooth flanks (its
+contact normals on the hull edges of the teeth), but no planet rests on a
+tooth end.
 
 Upside down, ring 2 hangs on the sleeve lip. The sim's 1.2 mNm there comes
 from contact chatter: ring 2 weighs 18.8 g, so at mu 0.05 on a 33 mm lip it
