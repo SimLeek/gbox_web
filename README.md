@@ -377,6 +377,7 @@ python3 split_ring_physics.py --test hold          # roll, pitch, yaw, side, tum
 python3 split_ring_physics.py --test hold --sun free
 python3 split_ring_physics.py --test spin          # friction by contact
 python3 split_ring_physics.py --test hold --old    # layout before the sleeve
+python3 split_ring_physics.py --test flip --mu 0   # turn upside down and stay 2 s
 python3 split_ring_physics.py --test hold --gui    # watch it
 ```
 
@@ -459,6 +460,20 @@ shallower overlap (below) they slip past.
 - New layout: PASS at mu 0.05 (planets 1.00 mm, carrier 0.50 mm, ring 2 0.24 mm)
   with the old 1 mm gap, and PASS with no friction with the 2 mm gap and hub
   (planets 1.19 mm, carrier 0.51 mm, ring 2 0.33 mm, sun 2 0.49 mm).
+
+### Flip test
+
+`--test flip` turns ring 1 upside down in 3 s and holds it there 2 s, which
+the hold sequence never does. With `--mu 0`:
+
+| Layout | Default design | 25-37-20-34 |
+| --- | --- | --- |
+| old | FAIL: carrier 2.47 mm, planets 2.0 mm (the whole stage gap), ring 2 1.99 mm | FAIL: ring 2 falls off (153 mm), carrier 2.49 mm, planets 2.0 mm |
+| new | PASS: planets 1.15 mm, carrier 0.53 mm, ring 2 0.19 mm, sun 2 0.49 mm | PASS: planets 1.00 mm, carrier 0.49 mm, ring 2 0.19 mm, sun 2 0.17 mm |
+
+In the old layout the planets then sit on the other stage's tooth ends.
+Whether they drop past depends on where the teeth stop, since nothing turns
+the gears in the test; a running motor turns them.
 
 ### Stage gap
 

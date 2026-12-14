@@ -281,7 +281,19 @@ def schedule(T):
     ]
 
 
-def run_hold(a, parts, joints, info):
+def flip_schedule(a):
+    """Turn upside down slowly, then stay there. The hold sequence never stays
+    upside down, so a part held only by shallow tooth-end overlaps can ride
+    through it; this one gives it time to drop out."""
+    X = (1, 0, 0)
+    return [
+        ("settle", 0.3, lambda u: [0, 0, 0, 1]),
+        ("flip 180", a.turn * 0.75, lambda u: quat_axis(X, math.pi * ease(u))),
+        ("upside down", a.dwell, lambda u: quat_axis(X, math.pi)),
+    ]
+
+
+def run_hold(a, parts, joints, info, sched=None):
     sim = Sim(a, parts, joints, info)
     P = sim.p
     nom = sim.where()
@@ -292,7 +304,7 @@ def run_hold(a, parts, joints, info):
     first = {n: "" for n in parts}
     t0 = time.time()
     steps = 0
-    for name, dur, f in schedule(a.turn):
+    for name, dur, f in (sched or schedule(a.turn)):
         n_steps = int(round(dur / a.dt))
         for i in range(n_steps):
             sim.set_ring1(f((i + 1) / float(n_steps)))
@@ -330,7 +342,7 @@ def run_hold(a, parts, joints, info):
         if bad and n not in exempt:
             ok = False
         print("  %-10s %8.3f %8.3f %8.2f  %-16s %-16s %s" % (n, dz, dr, tl, when[n], first[n] or "-", tag))
-    print("\nhold test: %s" % ("PASS" if ok else "FAIL"))
+    print("\n%s test: %s" % ("flip" if sched else "hold", "PASS" if ok else "FAIL"))
     return ok
 
 
@@ -426,11 +438,12 @@ HOLDER = ("carrier / ring1", "carrier / ring2", "ring2 / sleeve", "carrier / sun
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     SP.add_args(ap)
-    ap.add_argument("--test", choices=["hold", "spin", "both"], default="both")
+    ap.add_argument("--test", choices=["hold", "flip", "spin", "both"], default="both")
     ap.add_argument("--sun", choices=["shaft", "free"], default="shaft",
                     help="shaft: sun 1 can only turn about the axis (on a motor); free: loose")
     ap.add_argument("--mu", type=float, default=0.05, help="friction at every contact")
     ap.add_argument("--turn", type=float, default=4.0, help="seconds per 360 deg turn of ring 1")
+    ap.add_argument("--dwell", type=float, default=2.0, help="flip test: seconds upside down")
     ap.add_argument("--dt", type=float, default=1.0 / 1000.0, help="time step, s")
     ap.add_argument("--iters", type=int, default=100, help="solver iterations per step")
     ap.add_argument("--margin", type=float, default=0.01, help="collision margin, mm")
@@ -450,6 +463,9 @@ def main():
     if a.test in ("hold", "both"):
         print("\nhold test: ring 1 turns 360 deg in %.1f s per move" % a.turn)
         ok = run_hold(a, parts, joints, info) and ok
+    if a.test == "flip":
+        print("\nflip test: ring 1 turns upside down in %.1f s, then stays %.1f s" % (a.turn * 0.75, a.dwell))
+        ok = run_hold(a, parts, joints, info, flip_schedule(a)) and ok
     if a.test in ("spin", "both"):
         print("\nspin test: sun 1 at %.0f rpm, ring 2 free, ring 1 held" % a.rpm)
         print("  friction loss in mW (and as drag torque at sun 1, mNm), by contact:")
