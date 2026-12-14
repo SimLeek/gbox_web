@@ -17,6 +17,8 @@ rotation offset between P1 and P2.
 | `lib/` | Shared code for other gearbox pages: `units.js` (values typed with units, no eval), `materials.js` (printed PLA, PETG, ABS, Nylon, PC; metal pins), `gear_strength.js` (Lewis bending, Hertz contact), `housing.js` (ring and housing wall stress), `gear_losses.js` (mesh efficiency, speed factor, VDI 2736 tooth heat), `profile_shift.js` (working angle, tip thickness, undercut). |
 | `split_ring/split_ring_calc.js` | Split ring loads, strength checks and sizing, used by the viewer and the tests. |
 | `tests/` | `node --test tests/*.test.js`. Hand cases, carrier bearing loads and pin sizes, Roark, Hertz, torque and planet balance for every drive, sizing, the Bilateral Drive Gear checks, and the page run without a browser. |
+| `split_ring_parts.py` | Builds the printable parts of one design as separate STL files: ring 1 and ring 2 with retaining lips, the 4-piece sleeve that screws ring 2's holder to ring 1, the one-piece carrier with its pins, each planet and its brass lining, sun 1, sun 2, the sun 2 pin and cap, and the M3 screws. `--old` builds the layout from before the sleeve (no lips, no sleeve). |
+| `split_ring_physics.py` | Loads those parts into Bullet (pybullet). `hold` turns ring 1 through roll, pitch, yaw, onto its side and a tumble and checks that no part leaves its place. `spin` drives sun 1 and adds up friction power at every contact, by part pair. |
 | `derivations/` | `ring.py` derives the ring wall formulas (sympy); `ring_fe.py` checks them with a frame model (numpy); `bore_spread_fd.py` checks the bore hot spot series with a finite volume grid (numpy, scipy). |
 | `lean/` | Lean4 + Mathlib proofs of the ratio formulas and the assembly rule. `SplitRingLoads.lean` proves the torque and planet balance used for the loads. |
 | `bend/` | Bend2 proofs of the sun-in, ring-1-fixed ratio and the assembly rule. |
@@ -365,3 +367,72 @@ bun /path/to/bend/bend2/main.ts bend/SplitRing.bend --verdict
 The Bend file covers only whole-number arithmetic, the sun-in ring-1-fixed
 ratio and the assembly rule. The general ratio is proved in Lean only, and
 planet spacing is in neither proof yet.
+
+## Parts and physics test
+
+```
+pip install numpy manifold3d pybullet
+python3 split_ring_parts.py --out parts            # STL per part, and the checks
+python3 split_ring_physics.py --test hold          # roll, pitch, yaw, side, tumble
+python3 split_ring_physics.py --test hold --sun free
+python3 split_ring_physics.py --test spin          # friction by contact
+python3 split_ring_physics.py --test hold --old    # layout before the sleeve
+python3 split_ring_physics.py --test hold --gui    # watch it
+```
+
+pybullet 3.2.7 has no wheel for Python 3.13 and its setup.py still imports
+distutils. Either use Python 3.12 or older, or build the sdist after changing
+its distutils imports to setuptools (`import setuptools._distutils.ccompiler`
+for the parallel compile patch) and run `pip install --no-build-isolation .`.
+
+Default design: S1=12, P1=8, S2=22, P2=14, 4 planets, m1 2 mm (m2 1.111 mm),
+both faces 8 mm, ratio 1:166.67, OD 73 mm over the sleeve.
+
+How ring 2 is held:
+
+- Ring 1 has a band under its teeth (open to the tooth root, so planets never
+  rub it) and an outer lip below that.
+- Ring 2 has a band above its teeth with a groove 1.5 mm deep, and a lip on top.
+- 4 sleeve segments (a tube cut like pie slices, 3 mm wall, 0.3 mm gaps) cover
+  both rings. Each is screwed into ring 1 with 2 radial M3 screws (2.5 mm tap
+  hole in ring 1, 3.4 mm clearance in the sleeve), and its top lip sits in
+  ring 2's groove with 0.2 mm axial and 0.3 mm radial play, so ring 2 can turn
+  but not leave.
+- The carrier is one solid (both plates and the pins). It is trapped between
+  ring 1's band and ring 2's band with 0.5 mm play each side.
+- Sun 2 turns on a brass pin pressed into sun 1, with a cap on top.
+
+The physics model:
+
+- Each part is a compound of convex hulls (one per tooth, ring teeth in 3
+  slices, rings and plates in sectors); pins are cylinders. Masses and
+  inertias come from the STL solids (PLA 1.27 g/cm3, brass 8.5, steel 7.85).
+- Parts pressed or screwed together (ring 1 and the sleeves, each planet and
+  its lining, sun 1 with the sun 2 pin and cap) are one rigid body. Bullet's
+  fixed joints were too soft: in a quick flip the sleeves lagged ring 1 by
+  several mm. Ring 1 is held by a stiff joint that follows the commanded turn.
+- Units are mm, kg and s. Time step 1 ms, 100 solver iterations, friction 0.05
+  at every contact, no damping and no sleeping.
+- Backlash is 0.25 module. With 0.1 module, Bullet's contact overlap (about
+  0.03 mm) preloads the spur meshes, and their friction holds parts that are
+  really loose: the old layout's ring 2 then stays on even upside down.
+- A part fails if its center moves more than 1.5 mm along the axis or 1.0 mm
+  off its circle, or it tilts more than 5 deg. Planets may orbit and every
+  gear may spin. With `--sun free`, sun 1, sun 2 and their pin and cap are
+  exempt, as the driving gear.
+
+
+Results for the default design (`mu 0.05`, 1 ms steps):
+
+| Test | Result |
+| --- | --- |
+| `--test hold --old` | FAIL. Ring 2 first comes loose during the yaw on its side and ends 0.9 m away. Nothing holds it along the axis but gear friction. |
+| `--test hold` | PASS. Worst: planets 1.28 mm along the axis (their end play), carrier 0.53 mm, ring 2 0.39 mm, tilt under 1.8 deg. |
+| `--test hold --sun free` | PASS. Sun 1 with its pin and cap moves 2.4 mm along the axis (exempt as the driving gear); everything else as above. |
+| `--test spin` | Friction loss at all contacts as drag at sun 1: 0.36 mNm with no gravity, 0.88 upright, 0.50 sideways, 2.7 upside down. The holder (sleeve, lips, bands) is 0%, 1%, 4% and 47% of that. |
+
+Upside down, ring 2 hangs on the sleeve lip. The sim's 1.2 mNm there comes
+from contact chatter: ring 2 weighs 18.8 g, so at mu 0.05 on a 33 mm lip it
+needs about 0.3 N mm at ring 2, which is about 0.002 mNm at sun 1. The
+measured ratio in the spin test is only rough: in 1 s of measuring, ring 2
+turns about 2 deg, which is close to the slack from 0.25 module backlash.

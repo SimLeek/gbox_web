@@ -1,0 +1,495 @@
+"""
+split_ring_parts.py - a split ring gearbox as separate parts: one STL per part
+for printing or CAD, and convex collision pieces for the physics test in
+split_ring_physics.py.
+
+ASCII only. Needs numpy and manifold3d (pip install numpy manifold3d).
+Uses the tooth math in split_ring_model.py (same folder).
+
+Parts (z up, ring 1 frame, mm):
+  ring1          held member. Teeth z 0..h1, then a band (inside at the
+                 tooth root, so planet tips clear it) under the bottom
+                 carrier plate and a bottom lip that keeps the carrier in.
+                 Tapped holes for the sleeve screws.
+  ring2          output. Teeth, a band over the top carrier plate, a top lip
+                 that keeps the carrier in, and a groove round the outside
+                 for the sleeve lip.
+  sleeve0..K-1   the ring 2 holder: a tube cut into K equal pie segments.
+                 Each is screwed into ring 1 (2 radial screws) and its top lip
+                 sits in ring 2's groove, so ring 2 turns but cannot come off.
+  carrier        one solid: bottom plate, top plate and the planet pins.
+  planet0..N-1   P1 + axle + P2, one body, bored for the lining.
+  lining0..N-1   metal tube pressed into each planet bore, runs on the pin.
+  sun1           input. Blind hole for the sun 2 pin.
+  sun2           free on the sun 2 pin.
+  sun2_pin       pressed into sun 1.
+  sun2_cap       pressed onto the pin over sun 2.
+  screw0..       radial screws (STL only; the physics test treats each
+                 sleeve segment as fixed to ring 1).
+
+Clearances: 0.5 mm between each carrier plate and the gears and between each
+plate and the ring lip, 0.1 mm radial between pin and lining, 0.3 mm radial
+between ring 2 and the sleeve, 0.3 mm radial and 0.2 mm axial between the
+sleeve lip and the groove.
+
+Example:
+  python3 split_ring_parts.py --s1 12 --p1 8 --s2 22 --p2 14 --n 4 --m1 2 --out parts_12_8
+"""
+
+import argparse
+import math
+import os
+import struct
+
+import numpy as np
+
+import split_ring_model as M
+
+CL = 0.5        # gear to plate and plate to lip, mm
+TP = 3.0        # carrier plate thickness, mm
+TL = 2.0        # ring lip thickness, mm
+PIN_CLR = 0.1   # pin to bore, radial, mm
+SLV_T = 3.0     # sleeve wall, mm
+SLV_CLR = 0.3   # ring 2 to sleeve, radial, mm
+GRV_D = 1.5     # sleeve lip depth into the groove past ring 2's outside, mm
+GRV_H = 2.4     # groove height, mm
+LIP_AX = 0.2    # sleeve lip to groove, axial, each side, mm
+SCREW_D = 3.0   # M3
+TAP_D = 2.5     # tap drill for M3 in plastic
+SCREW_CLR_D = 3.4
+
+DENSITY = {"plastic": 1.27e-6, "brass": 8.5e-6, "steel": 7.85e-6}   # kg / mm^3 (PETG, C360)
+
+
+def deps():
+    try:
+        import manifold3d  # noqa: F401
+    except ImportError:
+        raise SystemExit("needs manifold3d: pip install manifold3d")
+
+
+# ------------------------------------------------------------ convex pieces
+
+def polar(t, r, cx=0.0, cy=0.0):
+    return (cx + r * math.cos(t), cy + r * math.sin(t))
+
+
+def prism(pts2, z0, z1):
+    """Convex 2D point set -> 3D hull point set."""
+    p = np.array(pts2, dtype=float)
+    return np.vstack([np.c_[p, np.full(len(p), z0)], np.c_[p, np.full(len(p), z1)]])
+
+
+def sector_hulls(r_in, r_out, z0, z1, n, a0=0.0, span=2 * math.pi, cx=0.0, cy=0.0):
+    """Annulus (or disc when r_in == 0) as n convex wedges. The inner corners
+    sit at r_in / cos(da/2), so a wedge never reaches into the hole; the outer
+    corners sit on r_out, so it never reaches past the outside."""
+    if r_in <= 0 and span >= 2 * math.pi - 1e-9:
+        return [prism([polar(2 * math.pi * j / n, r_out, cx, cy) for j in range(n)], z0, z1)]
+    out = []
+    da = span / n
+    ri = r_in / math.cos(da / 2.0) if r_in > 0 else 0.0
+    for j in range(n):
+        a, b = a0 + j * da, a0 + (j + 1) * da
+        pts = [polar(a, r_out, cx, cy), polar((a + b) / 2, r_out, cx, cy), polar(b, r_out, cx, cy)]
+        pts += [polar(b, ri, cx, cy), polar(a, ri, cx, cy)] if ri > 0 else [(cx, cy)]
+        out.append(prism(pts, z0, z1))
+    return out
+
+
+def ext_teeth_hulls(z, m, alpha, bl, x, ha, rot, cx, cy, z0, z1, n=10):
+    """One convex piece per external tooth (same profile as gear_outline)."""
+    rp = m * z / 2.0
+    rb = rp * math.cos(alpha)
+    s = math.pi * m / 2.0 + 2.0 * x * m * math.tan(alpha) - bl / 2.0
+    r_lo, r_hi = rp - (1.25 - x) * m, rp + (ha + x) * m
+    out = []
+    for i in range(z):
+        c = rot + 2.0 * math.pi * i / z
+        pts = []
+        for r in np.linspace(r_lo, r_hi, n):
+            h = max(M.half_angle(r, rb, rp, alpha, s), 0.0)
+            pts += [polar(c - h, r, cx, cy), polar(c + h, r, cx, cy)]
+        pts.append(polar(c, r_hi, cx, cy))
+        out.append(prism(pts, z0, z1))
+    return out
+
+
+def int_teeth_hulls(z, m, alpha, bl, x, rot, z0, z1, n=4, slices=3):
+    """Ring teeth, each cut into radial slices so the concave flanks stay
+    close to the true profile (convex hull of a slice)."""
+    rp = m * z / 2.0
+    rb = rp * math.cos(alpha)
+    s = math.pi * m / 2.0 + 2.0 * x * m * math.tan(alpha) + bl / 2.0
+    r_lo, r_hi = rp - (1.0 - x) * m, rp + (1.25 + x) * m
+    step = 2.0 * math.pi / z
+    edges = np.linspace(r_lo, r_hi, slices + 1)
+    edges[-1] = r_hi + 0.2 * m      # overlap the backing ring
+    out = []
+    for i in range(z):
+        c0 = rot + i * step
+        c1 = c0 + step
+        for k in range(slices):
+            pts = []
+            for r in np.linspace(edges[k], edges[k + 1], n):
+                h = max(M.half_angle(min(r, r_hi), rb, rp, alpha, s), 0.0)
+                pts += [polar(c0 + h, r), polar(c1 - h, r)]
+            out.append(prism(pts, z0, z1))
+    return out
+
+
+def cyl(r, cx, cy, z0, z1):
+    return {"r": r, "c": (cx, cy, (z0 + z1) / 2.0), "h": z1 - z0}
+
+
+# ------------------------------------------------------------ solids (STL)
+
+def solid_extrude(poly2, z0, z1):
+    from manifold3d import CrossSection
+    return CrossSection([poly2]).extrude(z1 - z0).translate([0, 0, z0])
+
+
+def solid_tube(r_out, r_in, z0, z1, cx=0.0, cy=0.0, seg=96):
+    from manifold3d import Manifold
+    s = Manifold.cylinder(z1 - z0, r_out, r_out, seg)
+    if r_in > 0:
+        s = s - Manifold.cylinder(z1 - z0, r_in, r_in, seg)
+    return s.translate([cx, cy, z0])
+
+
+def solid_gear(z, m, alpha, bl, x, ha, rot, cx, cy, z0, z1):
+    ol = M.gear_outline(z, m, alpha, bl, False, x, ha)
+    return solid_extrude(M.to_xy(ol, rot, cx, cy), z0, z1)
+
+
+def solid_ring_teeth(z, m, alpha, bl, x, rot, r_out, z0, z1):
+    from manifold3d import CrossSection
+    ol = M.gear_outline(z, m, alpha, bl, True, x)
+    cs = CrossSection.circle(r_out, 360) - CrossSection([M.to_xy(ol, rot, 0, 0)])
+    return cs.extrude(z1 - z0).translate([0, 0, z0])
+
+
+def radial_hole(r, t, z, r_from, r_to):
+    """Cylinder along the radius at angle t, height z, from r_from to r_to."""
+    from manifold3d import Manifold
+    h = r_to - r_from
+    c = Manifold.cylinder(h, r, r, 32)                     # along +z from 0
+    c = c.rotate([0, 90, 0]).translate([r_from, 0, 0])     # now along +x
+    return c.rotate([0, 0, math.degrees(t)]).translate([0, 0, z])
+
+
+def mesh_of(solid):
+    mm = solid.to_mesh()
+    v = np.asarray(mm.vert_properties)[:, :3].astype(float)
+    f = np.asarray(mm.tri_verts).astype(int)
+    return v, f
+
+
+def write_stl(path, name, solid):
+    v, f = mesh_of(solid)
+    with open(path, "wb") as fh:
+        fh.write(name.encode("ascii")[:80].ljust(80, b" "))
+        fh.write(struct.pack("<I", len(f)))
+        for a, b, c in f:
+            A, B, C = v[a], v[b], v[c]
+            nrm = np.cross(B - A, C - A)
+            ln = np.linalg.norm(nrm)
+            nrm = nrm / ln if ln > 0 else nrm
+            fh.write(struct.pack("<12fH", *nrm, *A, *B, *C, 0))
+
+
+def mass_props(solid, density):
+    """Mass (kg), center (mm) and inertia tensor about the center (kg mm^2)
+    of a closed triangle mesh, by signed tetrahedra from the origin."""
+    v, f = mesh_of(solid)
+    A, B, C = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]
+    dV = np.einsum("ij,ij->i", A, np.cross(B, C)) / 6.0
+    V = dV.sum()
+    com = ((A + B + C) * dV[:, None]).sum(0) / (4.0 * V)
+    # second moments of each tetrahedron (0, A, B, C)
+    S = np.zeros((3, 3))
+    for i in range(3):
+        for j in range(3):
+            s = (2 * (A[:, i] * A[:, j] + B[:, i] * B[:, j] + C[:, i] * C[:, j])
+                 + A[:, i] * B[:, j] + B[:, i] * A[:, j] + A[:, i] * C[:, j] + C[:, i] * A[:, j]
+                 + B[:, i] * C[:, j] + C[:, i] * B[:, j])
+            S[i, j] = (dV * s).sum() / 20.0
+    S = S * density
+    mass = V * density
+    S = S - mass * np.outer(com, com)
+    inertia = np.trace(S) * np.eye(3) - S
+    return mass, com, inertia, V
+
+
+# ------------------------------------------------------------ the design
+
+class Part:
+    def __init__(self, name, material, solid, hulls=None, cyls=None):
+        self.name, self.material, self.solid = name, material, solid
+        self.hulls = hulls or []
+        self.cyls = cyls or []
+
+
+def build(a):
+    """Return (parts, joints, info). joints: (child, parent) pairs fixed
+    together (press fits and screws)."""
+    deps()
+    from manifold3d import Manifold, CrossSection  # noqa: F401
+
+    S1, P1, S2, P2, N = a.s1, a.p1, a.s2, a.p2, a.n
+    R1, R2 = 2 * P1 + S1, 2 * P2 + S2
+    m1 = a.m1
+    m2 = m1 * (S1 + P1) / float(S2 + P2)
+    alpha = math.radians(a.alpha)
+    if (S1 + R1) % N or (S2 + R2) % N:
+        raise SystemExit("does not assemble with %d planets and sun 2: (S+R) must divide by N in "
+                         "both stages (%d, %d)" % (N, S1 + R1, S2 + R2))
+    X, aw, cdr, HA = M.shift_set(S1, P1, S2, P2, a.xs1, a.xp1, a.xp2, alpha, True)
+    cd = m1 * (S1 + P1) / 2.0 * cdr
+    bl1, bl2 = a.backlash * m1, a.backlash * m2
+    h1, h2, gap = a.h1, a.h2, a.gap
+    z0, z1, z2, z3 = 0.0, h1, h1 + gap, h1 + gap + h2
+
+    # reference pose (sun 1 at 0, ring 1 fixed), as split_ring_model.py
+    phis = [2.0 * math.pi * i / N for i in range(N)]
+    p1_rot = [M.planet_rot_from_sun(0.0, S1, P1, f) for f in phis]
+    u_p0 = M.ext_phase(p1_rot[0], P1, phis[0])
+    ring1_rot = phis[0] - u_p0 * 2.0 * math.pi / R1
+    ring2_rot = 0.0
+    p2_rot = [M.planet_rot_from_ring(ring2_rot, R2, P2, f) for f in phis]
+    u_p = M.ext_phase(p2_rot[0], P2, phis[0] + math.pi)
+    sun2_rot = phis[0] - (0.5 - u_p) * 2.0 * math.pi / S2
+    worst = 0.0
+    for i, f in enumerate(phis):
+        worst = max(worst, abs(M.sun_mesh_error(0.0, S1, p1_rot[i], P1, f)),
+                    abs(M.ring_mesh_error(ring1_rot, R1, p1_rot[i], P1, f)),
+                    abs(M.ring_mesh_error(ring2_rot, R2, p2_rot[i], P2, f)),
+                    abs(M.sun_mesh_error(sun2_rot, S2, p2_rot[i], P2, f)))
+    if worst > 1e-6:
+        raise SystemExit("teeth do not mesh (%.4f teeth off)" % worst)
+
+    # radii
+    def tip_ext(z, m, k):
+        return m * z / 2.0 + (HA[k] + X[k]) * m
+
+    def root_ext(z, m, k):
+        return m * z / 2.0 - (1.25 - X[k]) * m
+
+    r1_tip = m1 * R1 / 2.0 - (1.0 - X["r1"]) * m1
+    r2_tip = m2 * R2 / 2.0 - (1.0 - X["r2"]) * m2
+    r1_root = m1 * R1 / 2.0 + (1.25 + X["r1"]) * m1
+    r2_root = m2 * R2 / 2.0 + (1.25 + X["r2"]) * m2
+    R_out = max(r1_root, r2_root) + a.wall
+    R2_out = R_out - SLV_CLR
+    pr = a.pin / 2.0
+    pin_bore = pr + PIN_CLR
+    bore = pin_bore + a.lining
+    axle_r = 0.8 * min(root_ext(P1, m1, "p1"), root_ext(P2, m2, "p2"))
+    plate_in, plate_out = max(0.0, cd - pr - 2.0), cd + pr + 2.0
+    r_lip = cd                                  # lips cover the outer half of each plate
+    sp = a.sun2_pin / 2.0
+    sb = sp + PIN_CLR                           # sun 2 bore
+    rs1, rs2 = root_ext(S1, m1, "s1"), root_ext(S2, m2, "s2")
+    cap_r = max(sb + 0.5, min(rs2 - 0.5, sp + 3.0))
+
+    problems = []
+    if bore >= axle_r:
+        problems.append("pin %.2f mm + lining does not fit the planet axle (%.2f mm)" % (a.pin, 2 * axle_r))
+    if sb + 0.5 > min(rs1, rs2):
+        problems.append("sun 2 pin %.2f mm does not fit the suns" % a.sun2_pin)
+    if plate_out + 0.5 > min(r1_tip, r2_tip):
+        problems.append("carrier plates (%.2f mm) reach the ring teeth (%.2f mm)" % (plate_out, min(r1_tip, r2_tip)))
+    if cap_r > plate_in - 0.5:
+        problems.append("sun 2 cap (%.2f mm) reaches the top plate (%.2f mm)" % (cap_r, plate_in))
+    grv_r = R2_out - GRV_D - SLV_CLR             # groove bottom radius
+    if grv_r < r2_root + 1.0:
+        problems.append("ring 2 is too thin for the groove (%.2f mm left)" % (grv_r - r2_root))
+    for tag, s, p, m, k in (("stage 1", S1, P1, m1, "p1"), ("stage 2", S2, P2, m2, "p2")):
+        g = 2.0 * cd * math.sin(math.pi / N) - 2.0 * tip_ext(p, m, k)
+        if g <= 0:
+            problems.append("%s planets collide" % tag)
+    if problems:
+        raise SystemExit("; ".join(problems))
+
+    parts = {}
+    joints = []
+
+    # ---- ring 1
+    zb = -(CL + TP + CL)              # bottom of the band under the bottom plate
+    zl = zb - TL                      # bottom of ring 1 (lip)
+    hulls = int_teeth_hulls(R1, m1, alpha, bl1, X["r1"], ring1_rot, z0, z1)
+    hulls += sector_hulls(r1_root, R_out, z0, z1, 2 * R1)
+    solid = solid_ring_teeth(R1, m1, alpha, bl1, X["r1"], ring1_rot, R_out, z0, z1)
+    if not a.old:
+        hulls += sector_hulls(r1_root, R_out, zb, z0, 96)
+        hulls += sector_hulls(r_lip, R_out, zl, zb, 96)
+        solid = solid + solid_tube(R_out, r1_root, zb, z0, seg=360) + solid_tube(R_out, r_lip, zl, zb, seg=360)
+    K = 0 if a.old else a.segments
+    screw_z = zb / 2.0
+    screw_t = []
+    for k in range(K):
+        mid = 2.0 * math.pi * (k + 0.5) / K
+        for d in (-0.25, 0.25):
+            screw_t.append(mid + d * 2.0 * math.pi / K)
+    for t in screw_t:
+        solid = solid - radial_hole(TAP_D / 2.0, t, screw_z, r1_root + 1.0, R_out + 1.0)
+    parts["ring1"] = Part("ring1", "plastic", solid, hulls)
+
+    # ---- ring 2, with the outside groove for the sleeve lip
+    zt = z3 + CL + TP + CL            # top of the band over the top plate
+    ztop = zt + TL
+    zg0 = z3 + 0.8
+    zg1 = zg0 + GRV_H
+    if zg1 > zt - 0.5:
+        raise SystemExit("no room for the groove")
+    hulls = int_teeth_hulls(R2, m2, alpha, bl2, X["r2"], ring2_rot, z2, z3)
+    hulls += sector_hulls(r2_root, R2_out, z2, z3, 2 * R2)
+    solid = solid_ring_teeth(R2, m2, alpha, bl2, X["r2"], ring2_rot, R2_out, z2, z3)
+    if not a.old:
+        hulls += sector_hulls(r2_root, R2_out, z3, zg0, 96)
+        hulls += sector_hulls(r2_root, grv_r, zg0, zg1, 96)
+        hulls += sector_hulls(r2_root, R2_out, zg1, zt, 96)
+        hulls += sector_hulls(r_lip, R2_out, zt, ztop, 96)
+        solid = solid + solid_tube(R2_out, r2_root, z3, zt, seg=360) + solid_tube(R2_out, r_lip, zt, ztop, seg=360)
+        solid = solid - (solid_tube(R_out + 1.0, grv_r, zg0, zg1, seg=360))
+    else:
+        zl, ztop = z0 - CL - TP, z3 + CL + TP
+    parts["ring2"] = Part("ring2", "plastic", solid, hulls)
+
+    # ---- sleeve segments
+    gap_a = 0.15 / R_out              # 0.3 mm between segments
+    s_in, s_out = R_out, R_out + SLV_T
+    lip_in = grv_r + SLV_CLR
+    for k in range(K):
+        a0 = 2.0 * math.pi * k / K + gap_a
+        span = 2.0 * math.pi / K - 2.0 * gap_a
+        nseg = max(8, int(64 / K) * 2)
+        hulls = sector_hulls(s_in, s_out, zl, ztop, nseg, a0, span)
+        hulls += sector_hulls(lip_in, s_in, zg0 + LIP_AX, zg1 - LIP_AX, nseg, a0, span)
+        tube = solid_tube(s_out, s_in, zl, ztop, seg=360) + solid_tube(s_in + 0.01, lip_in, zg0 + LIP_AX, zg1 - LIP_AX, seg=360)
+        # keep only the wedge a0 .. a0 + span
+        rw = s_out * 2.0
+        wpts = [(0.0, 0.0)] + [polar(a0 + span * j / 32.0, rw) for j in range(33)]
+        w = CrossSection([wpts]).extrude(ztop - zl + 2.0).translate([0, 0, zl - 1.0])
+        seg_solid = tube ^ w
+        for t in screw_t[2 * k: 2 * k + 2]:
+            seg_solid = seg_solid - radial_hole(SCREW_CLR_D / 2.0, t, screw_z, s_in - 1.0, s_out + 1.0)
+        parts["sleeve%d" % k] = Part("sleeve%d" % k, "plastic", seg_solid, hulls)
+        joints.append(("sleeve%d" % k, "ring1"))
+
+    # ---- carrier: plates + pins, one solid
+    zp0, zp1 = z0 - CL - TP, z0 - CL
+    zq0, zq1 = z3 + CL, z3 + CL + TP
+    centers = [(cd * math.cos(f), cd * math.sin(f)) for f in phis]
+    hulls = sector_hulls(plate_in, plate_out, zp0, zp1, 96) + sector_hulls(plate_in, plate_out, zq0, zq1, 96)
+    cyls = [cyl(pr, cx, cy, zp0, zq1) for cx, cy in centers]
+    solid = solid_tube(plate_out, plate_in, zp0, zp1, seg=360) + solid_tube(plate_out, plate_in, zq0, zq1, seg=360)
+    for cx, cy in centers:
+        solid = solid + solid_tube(pr, 0.0, zp0, zq1, cx, cy, seg=48)
+    parts["carrier"] = Part("carrier", "plastic", solid, hulls, cyls)
+    # (the pins are brass in the calc; one material per body here, so the
+    # carrier mass is a little low. Only matters for inertia.)
+
+    # ---- planets and linings
+    for i, (cx, cy) in enumerate(centers):
+        hulls = ext_teeth_hulls(P1, m1, alpha, bl1, X["p1"], HA["p1"], p1_rot[i], cx, cy, z0, z1)
+        hulls += sector_hulls(bore, root_ext(P1, m1, "p1"), z0, z1, 24, cx=cx, cy=cy)
+        hulls += sector_hulls(bore, axle_r, z1, z2, 24, cx=cx, cy=cy)
+        hulls += ext_teeth_hulls(P2, m2, alpha, bl2, X["p2"], HA["p2"], p2_rot[i], cx, cy, z2, z3)
+        hulls += sector_hulls(bore, root_ext(P2, m2, "p2"), z2, z3, 24, cx=cx, cy=cy)
+        solid = (solid_gear(P1, m1, alpha, bl1, X["p1"], HA["p1"], p1_rot[i], cx, cy, z0, z1)
+                 + solid_tube(axle_r, 0.0, z1 - 0.01, z2 + 0.01, cx, cy)
+                 + solid_gear(P2, m2, alpha, bl2, X["p2"], HA["p2"], p2_rot[i], cx, cy, z2, z3))
+        solid = solid - solid_tube(bore, 0.0, z0 - 1.0, z3 + 1.0, cx, cy, seg=64)
+        parts["planet%d" % i] = Part("planet%d" % i, "plastic", solid, hulls)
+        if a.lining > 0:
+            parts["lining%d" % i] = Part("lining%d" % i, "brass",
+                                         solid_tube(bore, pin_bore, z0, z3, cx, cy, seg=64),
+                                         sector_hulls(pin_bore, bore, z0, z3, 24, cx=cx, cy=cy))
+            joints.append(("lining%d" % i, "planet%d" % i))
+
+    # ---- suns, sun 2 pin and cap
+    hulls = ext_teeth_hulls(S1, m1, alpha, bl1, X["s1"], HA["s1"], 0.0, 0, 0, z0, z1)
+    hulls += sector_hulls(0.0, rs1, z0, z1, 48)
+    solid = solid_gear(S1, m1, alpha, bl1, X["s1"], HA["s1"], 0.0, 0, 0, z0, z1)
+    solid = solid - solid_tube(sp, 0.0, z1 / 2.0, z1 + 1.0, seg=48)     # press fit hole
+    parts["sun1"] = Part("sun1", "plastic", solid, hulls)
+
+    hulls = ext_teeth_hulls(S2, m2, alpha, bl2, X["s2"], HA["s2"], sun2_rot, 0, 0, z2, z3)
+    hulls += sector_hulls(sb, rs2, z2, z3, 24)
+    solid = solid_gear(S2, m2, alpha, bl2, X["s2"], HA["s2"], sun2_rot, 0, 0, z2, z3)
+    solid = solid - solid_tube(sb, 0.0, z2 - 1.0, z3 + 1.0, seg=48)
+    parts["sun2"] = Part("sun2", "plastic", solid, hulls)
+
+    parts["sun2_pin"] = Part("sun2_pin", "brass", solid_tube(sp, 0.0, z1 / 2.0, zq1, seg=48),
+                             cyls=[cyl(sp, 0, 0, z1 / 2.0, zq1)])
+    joints.append(("sun2_pin", "sun1"))
+    parts["sun2_cap"] = Part("sun2_cap", "plastic", solid_tube(cap_r, sp, zq0, zq1, seg=96),
+                             sector_hulls(sp, cap_r, zq0, zq1, 24))
+    joints.append(("sun2_cap", "sun2_pin"))
+
+    # ---- screws (STL only): M3, shank into ring 1, pan head on the sleeve
+    screws = []
+    for j, t in enumerate(screw_t):
+        sh = radial_hole(SCREW_D / 2.0, t, screw_z, r1_root + 1.5, s_out)
+        hd = radial_hole(2.75, t, screw_z, s_out - 0.3, s_out + 1.8)
+        screws.append(("screw%d" % j, sh + hd))
+
+    info = {"S1": S1, "P1": P1, "S2": S2, "P2": P2, "N": N, "R1": R1, "R2": R2,
+            "m1": m1, "m2": m2, "cd": cd, "R_out": R_out, "z": (zl, z0, z1, z2, z3, ztop),
+            "ratio": (P2 / float(R2) - P1 / float(R1)) / (-P1 / float(S1) - P1 / float(R1)),
+            "k": {"s1": -P1 / float(S1), "r1": P1 / float(R1), "s2": -P2 / float(S2), "r2": P2 / float(R2)},
+            "pin": a.pin, "lining": a.lining, "sun2_pin": a.sun2_pin, "segments": K,
+            "screw_z": screw_z, "groove": (zg0, zg1), "phis": phis}
+    return parts, joints, screws, info
+
+
+def add_args(ap):
+    ap.add_argument("--s1", type=int, default=12, help="sun 1 teeth")
+    ap.add_argument("--p1", type=int, default=8, help="planet gear 1 teeth")
+    ap.add_argument("--s2", type=int, default=22, help="sun 2 teeth")
+    ap.add_argument("--p2", type=int, default=14, help="planet gear 2 teeth")
+    ap.add_argument("--n", type=int, default=4, help="planets")
+    ap.add_argument("--m1", type=float, default=2.0, help="stage 1 module, mm")
+    ap.add_argument("--h1", type=float, default=8.0, help="stage 1 face width, mm")
+    ap.add_argument("--h2", type=float, default=8.0, help="stage 2 face width, mm")
+    ap.add_argument("--gap", type=float, default=1.0, help="axle between P1 and P2, mm")
+    ap.add_argument("--pin", type=float, default=2.0, help="carrier pin, mm")
+    ap.add_argument("--lining", type=float, default=0.5, help="lining wall, mm (0 = none)")
+    ap.add_argument("--sun2-pin", type=float, default=2.0, help="sun 2 pin, mm")
+    ap.add_argument("--wall", type=float, default=3.0, help="ring wall past the root, mm")
+    ap.add_argument("--segments", type=int, default=4, help="sleeve segments")
+    ap.add_argument("--alpha", type=float, default=20.0, help="pressure angle, deg")
+    ap.add_argument("--backlash", type=float, default=0.25,
+                    help="backlash, modules (0.25: printable, and tighter jams spur meshes in Bullet)")
+    ap.add_argument("--old", action="store_true",
+                    help="layout as on main before this change: no sleeve, no ring lips or bands "
+                         "(for checking that the test catches parts coming loose)")
+    ap.add_argument("--xs1", type=float, default=0.0)
+    ap.add_argument("--xp1", type=float, default=0.0)
+    ap.add_argument("--xp2", type=float, default=0.0)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_args(ap)
+    ap.add_argument("--out", default="split_ring_parts_out", help="output folder")
+    a = ap.parse_args()
+    parts, joints, screws, info = build(a)
+    os.makedirs(a.out, exist_ok=True)
+    print("S1=%d P1=%d S2=%d P2=%d N=%d  m1 %.3f mm m2 %.3f mm  OD %.2f mm  ratio 1/%.2f"
+          % (info["S1"], info["P1"], info["S2"], info["P2"], info["N"], info["m1"], info["m2"],
+             2 * info["R_out"] + 2 * SLV_T, 1.0 / info["ratio"]))
+    for name, p in parts.items():
+        mass, com, _, vol = mass_props(p.solid, DENSITY[p.material])
+        write_stl(os.path.join(a.out, name + ".stl"), name, p.solid)
+        print("  %-10s %-7s %8.1f mm^3 %7.2f g  %4d collision pieces"
+              % (name, p.material, vol, mass * 1000, len(p.hulls) + len(p.cyls)))
+    for name, s in screws:
+        write_stl(os.path.join(a.out, name + ".stl"), name, s)
+    print("fixed together:", ", ".join("%s in %s" % j for j in joints))
+    print("wrote %d parts and %d screws to %s" % (len(parts), len(screws), a.out))
+
+
+if __name__ == "__main__":
+    main()
