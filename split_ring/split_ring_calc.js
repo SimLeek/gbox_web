@@ -883,10 +883,16 @@
     for (const s of pts.filter(x => x.ok).sort((u, w) => w.eff - u.eff).slice(0, 3)) {
       const x = climb(s, y => y.eff, () => true); if (!best || x.eff > best.eff) best = x;
     }
-    /* what each outer diameter can reach: the best efficiency at or below it */
+    /* what each outer diameter can reach: the best efficiency at or below it. Sizes
+     * within 0.05 mm of OD count as one: face width alone does not move the OD, and a
+     * column of face widths at one OD is no trade to pick from */
     const frontier = () => {
       const f = [...cache.values()].filter(x => x.ok).sort((u, w) => u.od - w.od), out = [];
-      for (const x of f) if (!out.length || x.eff > out[out.length - 1].eff + 0.0005) out.push({od: x.od, eff: x.eff, m1: M1(x.lm), b: B(x.lb)});
+      for (const x of f) {
+        const y = {od: x.od, eff: x.eff, m1: M1(x.lm), b: B(x.lb)}, last = out[out.length - 1];
+        if (last && x.od - last.od < 0.05) { if (x.eff > last.eff) out[out.length - 1] = y; }
+        else if (!last || x.eff > last.eff + 0.0005) out.push(y);
+      }
       return out;
     };
     const start = {eff: base.result.eff.forward, od: base.result.outerDiameter, ok: pts[0].ok};

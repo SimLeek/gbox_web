@@ -88,8 +88,39 @@ test("page: Max efficiency line starts from the design shown and ends at the one
   assert.ok(Math.abs(s1.params.m1 - 0.8) < 1e-9);
   const pct = x => UN.fmt(100 * x, 4) + "%", od = x => UN.fmt(x, 4);
   assert.equal(els.optmsg.textContent, pct(s0.result.eff.forward) + " \u2192 " + pct(s1.result.eff.forward) + ", OD " + od(s0.result.outerDiameter) +
-                                       " \u2192 " + od(s1.result.outerDiameter) + " mm. Tap the curve for a smaller size.");
+                                       " \u2192 " + od(s1.result.outerDiameter) + " mm. No smaller size passes, so the smallest is also the most efficient.");
+  /* face width alone does not move the OD: one OD, so no curve to pick from */
+  assert.equal(F.pts.length, 1);
+  assert.equal(els.effchart.style.display, "none");
   /* a second press finds nothing more and says so */
   ctx.splitRing.optimize();
   assert.match(els.optmsg.textContent, /^Already the most efficient size that passes: [0-9.]+%, OD [0-9.]+ mm\.$/);
+});
+
+test("page: module typed at 0.9 mm, then unlocked: Max efficiency goes back to the 0.8 mm floor and says no smaller size passes", () => {
+  const {ctx, els} = load(path.join(__dirname, "..", "split_ring_viewer.html"), USER);
+  ctx.splitRing.refresh();
+  els.m1.value = "0.9 mm"; els.m1.fire("change");
+  assert.equal(els["lock-m1"].attrs["aria-pressed"], "true");
+  ctx.splitRing.optimize();
+  assert.ok(Math.abs(ctx.splitRing.strength().params.m1 - 0.9) < 1e-9, "a locked module stays");
+  els["lock-m1"].onclick();
+  const s0 = ctx.splitRing.strength();
+  assert.ok(s0.params.m1 > 0.85, "auto sizing starts from the face width shown");
+  ctx.splitRing.optimize();
+  const s1 = ctx.splitRing.strength();
+  assert.ok(Math.abs(s1.params.m1 - 0.8) < 1e-9 && s1.result.outerDiameter < s0.result.outerDiameter - 5);
+  assert.match(els.optmsg.textContent, /OD [0-9.]+ \u2192 [0-9.]+ mm\. No smaller size passes/);
+});
+
+test("page: the curve's axes hold the start and the now dots", () => {
+  const {ctx, els} = load(path.join(__dirname, "..", "split_ring_viewer.html"));
+  ctx.splitRing.refresh();
+  ctx.splitRing.optimize();
+  const svg = els.effchart.innerHTML;
+  assert.match(svg, /polyline/);
+  for (const m of svg.matchAll(/<circle[^>]* cx="([0-9.-]+)" cy="([0-9.-]+)"/g)) {
+    const x = +m[1], y = +m[2];
+    assert.ok(x >= 40 - 1e-6 && x <= 290 + 1e-6 && y >= 10 - 1e-6 && y <= 125 + 1e-6, "dot inside the plot: " + x + ", " + y);
+  }
 });

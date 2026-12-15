@@ -8,7 +8,7 @@ const els = {};
 function el(id) {
   if (els[id]) return els[id];
   const cl = new Set();
-  return els[id] = {id, value: "", checked: false, type: "text", textContent: "", innerHTML: "", hidden: false, title: "", placeholder: "", dataset: {},
+  return els[id] = {id, value: "", checked: false, type: "text", textContent: "", innerHTML: "", hidden: false, title: "", placeholder: "", dataset: {}, style: {},
     classList: {add: c => cl.add(c), remove: c => cl.delete(c), toggle: (c, on) => on ? cl.add(c) : cl.delete(c), contains: c => cl.has(c)},
     attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, listeners: {}, addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
     fire(t) { for (const f of this.listeners[t] || []) f({preventDefault() {}}); }, scrollIntoView() {}, remove() {}, prepend() {}, querySelectorAll: () => [],

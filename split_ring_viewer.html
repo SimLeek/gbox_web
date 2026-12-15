@@ -267,7 +267,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/housing.js?v=b171bfb5e4"></script>
 <script src="lib/profile_shift.js?v=81f560a79a"></script>
 <script src="lib/gear_losses.js?v=f3fd5fe4c5"></script>
-<script src="split_ring/split_ring_calc.js?v=90a1fb5da0"></script>
+<script src="split_ring/split_ring_calc.js?v=41ca2b0aa9"></script>
 <script src="split_ring/split_ring_housing.js?v=aaaf241f52"></script>
 <script>
 {
@@ -821,8 +821,13 @@ function drawFront(F) {
   if (!F) { box.hidden = true; return; }
   box.hidden = false; $("optmsg").textContent = F.text;
   const P = F.pts, svg = $("effchart");
-  if (!P.length) { svg.innerHTML = ""; return; }
-  const x0 = Math.min(P[0].od, F.before.od), x1 = Math.max(P[P.length - 1].od, F.before.od), y0 = Math.min(P[0].eff, F.before.eff), y1 = P[P.length - 1].eff;
+  /* one OD is no trade to pick from: no chart */
+  svg.style.display = P.length < 2 ? "none" : "";
+  if (P.length < 2) { svg.innerHTML = ""; return; }
+  const at = P.find(q => q.m1 === F.picked.m1 && q.b === F.picked.b) || F.best;
+  /* the axes hold every dot: curve, start and now */
+  const all = P.concat([F.before], at ? [at] : []);
+  const x0 = Math.min(...all.map(q => q.od)), x1 = Math.max(...all.map(q => q.od)), y0 = Math.min(...all.map(q => q.eff)), y1 = Math.max(...all.map(q => q.eff));
   const X = v => 40 + 250 * (Math.log(v) - Math.log(x0)) / (Math.log(x1) - Math.log(x0) || 1), Y = v => 125 - 115 * (v - y0) / (y1 - y0 || 1);
   const pct = v => UN.fmt(100 * v, 3) + "%", mm = v => UN.fmt(v, 3);
   let h = '<g stroke="currentColor" stroke-opacity=".35"><line x1="40" y1="125" x2="290" y2="125"/><line x1="40" y1="10" x2="40" y2="125"/></g>' +
@@ -831,7 +836,6 @@ function drawFront(F) {
     '<polyline fill="none" stroke="#e0b800" stroke-width="2" points="' + P.map(q => X(q.od).toFixed(1) + "," + Y(q.eff).toFixed(1)).join(" ") + '"/>';
   P.forEach((q, i) => { h += '<circle data-i="' + i + '" cx="' + X(q.od).toFixed(1) + '" cy="' + Y(q.eff).toFixed(1) + '" r="5" fill="#e0b800" fill-opacity=".25" style="cursor:pointer"><title>' + pct(q.eff) + ", " + mm(q.od) + ' mm</title></circle>'; });
   h += '<circle cx="' + X(F.before.od).toFixed(1) + '" cy="' + Y(F.before.eff).toFixed(1) + '" r="4" fill="#c62f35"><title>Start</title></circle>';
-  const at = P.find(q => q.m1 === F.picked.m1 && q.b === F.picked.b) || F.best;
   if (at) h += '<circle cx="' + X(at.od).toFixed(1) + '" cy="' + Y(at.eff).toFixed(1) + '" r="5" fill="#1f8a4c"><title>Now</title></circle>';
   svg.innerHTML = h;
 }
@@ -921,7 +925,8 @@ function sizeDesign() {
     F.best = Object.assign({}, F.best, {od: d1, eff: e1});
     F.text = e1 - e0 < 0.0001 && Math.abs(d1 - d0) < 0.05
       ? "Already the most efficient size that passes: " + UN.fmt(100 * e1, 4) + "%, OD " + UN.fmt(d1, 4) + " mm."
-      : UN.fmt(100 * e0, 4) + "% \u2192 " + UN.fmt(100 * e1, 4) + "%, OD " + UN.fmt(d0, 4) + " \u2192 " + UN.fmt(d1, 4) + " mm. Tap the curve for a smaller size.";
+      : UN.fmt(100 * e0, 4) + "% \u2192 " + UN.fmt(100 * e1, 4) + "%, OD " + UN.fmt(d0, 4) + " \u2192 " + UN.fmt(d1, 4) + " mm. " +
+        (F.pts.length > 1 && F.pts[0].od < d1 - 0.05 ? "Tap the curve for a smaller size." : "No smaller size passes, so the smallest is also the most efficient.");
   }
   drawFront(F);
   const q = s.params, a = s.result;
