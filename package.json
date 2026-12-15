@@ -1,0 +1,14 @@
+{
+  "name": "gbox_web",
+  "private": true,
+  "description": "Split ring gearbox designer",
+  "scripts": {
+    "lint": "eslint . && ruff check .",
+    "test": "node --test tests/*.test.js"
+  },
+  "devDependencies": {
+    "eslint": "^10.17.0",
+    "eslint-plugin-html": "^8.2.1",
+    "globals": "^17.15.0"
+  }
+}

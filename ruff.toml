@@ -1,0 +1,6 @@
+# ruff check . : unused and undefined names (pyflakes) and syntax errors
+line-length = 140
+extend-exclude = ["lean", "bend", "node_modules", "split_ring_parts_out"]
+
+[lint]
+select = ["F", "E9"]

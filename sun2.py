@@ -1,4 +1,4 @@
-import sys, math
+import sys
 from fractions import Fraction as F
 sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
 import split_ring_gearbox_selector as sel
