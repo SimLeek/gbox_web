@@ -704,7 +704,74 @@
     return {params: q, result: r};
   }
 
-  const api = {boreSpread, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
+  /* most efficient size: varies the unlocked module 1 and face width (lock: {m1, b, t})
+   * for the highest driven efficiency with every gear, pin and heat check at the target.
+   * Efficiency against size is mostly one hill, but pin and needle sizes come in steps and
+   * the best point usually sits on a check's limit, so a log grid finds the hill and a
+   * pattern search climbs it. Sizes within 0.1% of the best efficiency are then shrunk
+   * to the least material (module^2 x face). Returns null when nothing is free. */
+  function optimize(p, lock, target) {
+    const vm = !lock.m1, vb = !lock.b;
+    if (!vm && !vb) return null;
+    const base = size(p, lock, target), q0 = base.params;
+    const ok = r => !r.eff.lockFw && r.checks.every(c => c.kind === "wall" || c.sf >= target);
+    const m0 = Math.log(q0.m1), b0 = Math.log(q0.b);
+    /* module within 5x of the sized one, face 2 to 80 mm */
+    const mr = vm ? [m0 - Math.log(5), m0 + Math.log(5)] : [m0, m0], br = vb ? [Math.log(2), Math.log(80)] : [b0, b0];
+    const clamp = (x, r) => Math.min(r[1], Math.max(r[0], x));
+    const M1 = lm => vm ? Math.exp(lm) : q0.m1, B = lb => vb ? Math.exp(lb) : q0.b;  /* a locked one stays exact */
+    const cache = new Map();
+    const run = (lm, lb) => {
+      lm = clamp(lm, mr); lb = clamp(lb, br);
+      const k = lm.toFixed(5) + "," + lb.toFixed(5);
+      if (!cache.has(k)) {
+        const r = analyse(Object.assign({}, q0, {m1: M1(lm), b: B(lb)}));
+        cache.set(k, {lm, lb, eff: r.eff.forward, ok: ok(r), vol: 2 * lm + lb, od: r.outerDiameter});
+      }
+      return cache.get(k);
+    };
+    const nm = vm ? 16 : 0, nb = vb ? 10 : 0;
+    const pts = [run(m0, b0)];
+    for (let i = 0; i <= nm; i++) for (let j = 0; j <= nb; j++)
+      pts.push(run(mr[0] + (mr[1] - mr[0]) * (nm ? i / nm : 0), br[0] + (br[1] - br[0]) * (nb ? j / nb : 0)));
+    /* pattern search from a start: f to maximise, g extra feasibility */
+    const climb = (start, f, g) => {
+      let x = start, st = vm ? (mr[1] - mr[0]) / nm : (br[1] - br[0]) / nb;
+      while (st > 2e-4) {
+        let moved = false;
+        for (const [dm, db] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+          if ((dm && !vm) || (db && !vb)) continue;
+          const y = run(x.lm + dm * st, x.lb + db * st);
+          if (y.ok && g(y) && f(y) > f(x) + 1e-12) { x = y; moved = true; break; }
+        }
+        if (!moved) st /= 2;
+      }
+      return x;
+    };
+    let best = null;
+    for (const s of pts.filter(x => x.ok).sort((u, w) => w.eff - u.eff).slice(0, 3)) {
+      const x = climb(s, y => y.eff, () => true); if (!best || x.eff > best.eff) best = x;
+    }
+    /* what each outer diameter can reach: the best efficiency at or below it */
+    const frontier = () => {
+      const f = [...cache.values()].filter(x => x.ok).sort((u, w) => u.od - w.od), out = [];
+      for (const x of f) if (!out.length || x.eff > out[out.length - 1].eff + 0.0005) out.push({od: x.od, eff: x.eff, m1: M1(x.lm), b: B(x.lb)});
+      return out;
+    };
+    const start = {eff: base.result.eff.forward, od: base.result.outerDiameter, ok: pts[0].ok};
+    if (!best) return {params: q0, result: base.result, before: start, found: false, frontier: []};
+    const floor = Math.max(best.eff - 0.001, pts[0].ok ? pts[0].eff : 0);  /* never below where it started */
+    let lean = best;
+    for (const s of [best].concat(pts.filter(x => x.ok && x.eff >= floor))) {
+      const x = climb(s, y => -y.vol, y => y.eff >= floor);
+      if (x.vol < lean.vol) lean = x;
+    }
+    const out = size(Object.assign({}, q0, {m1: M1(lean.lm), b: B(lean.lb)}), {m1: true, b: true, t: lock.t}, target);
+    out.before = start; out.found = true; out.frontier = frontier();
+    return out;
+  }
+
+  const api = {boreSpread, optimize, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;

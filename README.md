@@ -219,6 +219,39 @@ planet tube between the stages and the largest pin that fits all use the plastic
 and the pressure on the plastic is spread over the lining's outside (peak / (2 r_hole)).
 Friction (and so the heat made) stays at the pin radius.
 
+### Max efficiency
+
+The Max efficiency button at the top of Size and strength changes only what is unlocked:
+module 1 (unless module or outer diameter is locked) and face width (unless locked). It
+finds the highest driven efficiency where every gear, pin, bearing and heat check still
+meets the target SF and the drive does not lock, then the wall is sized as usual. The
+lock buttons are not touched; the chosen sizes hold until any other input or lock
+changes. Among sizes within 0.1% of the best efficiency it takes the least material
+(module^2 x face), and it never ends below the efficiency it started from. Module is
+searched within 5x of the sized one, face width 2 to 80 mm.
+
+Efficiency against size is mostly one hill, but pin and needle sizes come in steps, and
+the best point usually sits on a check's limit, so a log grid finds the hill and a
+pattern search climbs it (a fine grid never beat it by more than 0.2% in the tests).
+The chart under the button shows the best efficiency at each outer diameter; tap a point
+to take that size instead.
+
+Size changes bearing losses, not tooth friction, so the gain is large only where pin
+friction dominates. Start = page sizing (smallest that passes), target SF 1.5, 5 Nm out:
+
+| Design | Face locked 8 mm | Face free |
+|---|---|---|
+| 1,000 rpm, PETG 4 planets 23-39-25-37 plain, oiled | 77.8% to 90.5%, OD 90 to 328 mm | 90.8%, OD 436 mm |
+| 1,000 rpm, PETG 4 planets 22-40-25-39 plain, dry | 48.3% to 58.1%, OD 185 to 344 mm | 59.2%, OD 497 mm |
+| 1,000 rpm, default 8-13-15-24, oiled | 25.4% to 31.3%, OD 131 to 341 mm | 31.7%, OD 492 mm |
+| 10,000 rpm, PETG 3 planets 9-39-10-26 plain, oiled | 92.0% to 92.1%, OD 156 to 158 mm | 92.3%, OD 186 mm |
+| 10,000 rpm, PETG 3 planets 11-40-14-34 needle, dry | 73.9%, no change | 73.9%, no change |
+| 10,000 rpm, nylon 4 planets 18-34-23-37 needle, oiled | 89.8%, no change | 91.9%, OD 190 to 92 mm (module 0.97 mm, face 19.7 mm) |
+
+At 10,000 rpm the sized design is already at or near the peak, because heat and spin
+already push the size there. Dry designs stay near their tooth friction limit (about
+74% for 11-40-14-34) whatever the size.
+
 ### Needle bearings
 
 Planet bearing: Needle puts a drawn cup needle bearing (bought, caged HK series) in

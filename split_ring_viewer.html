@@ -126,6 +126,13 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
     <fieldset><legend>Size and strength</legend>
       <div id="sizeerr" class="err" hidden></div>
       <div class="row">
+        <button id="opt" type="button" class="go" title="Sets the unlocked module and face width for the best driven efficiency that passes every check. Locked sizes stay">Max efficiency</button>
+      </div>
+      <div id="optbox" hidden>
+        <svg id="effchart" viewBox="0 0 300 150" width="100%" role="img" aria-label="Best efficiency for each outer diameter"></svg>
+        <p class="note" id="optmsg"></p>
+      </div>
+      <div class="row">
         <label><span class="tip" title="Torque into the input gear">Input torque</span><span class="lk"><input id="tin" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="tin" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
         <label><span class="tip" title="Torque the load needs at the output">Output torque</span><span class="lk"><input id="tout" type="text" value="5 Nm" inputmode="decimal"><button type="button" class="lock" data-f="tout" aria-pressed="true" aria-label="Locked" title="Locked">&#x1F512;</button></span></label>
       </div>
@@ -780,6 +787,28 @@ function material(sel, e, b, c, h, k) {
   $(k).placeholder = String(base.k);
   return MA.resolve($(sel).value, {E: val(e), bendAllow: val(b), contactAllow: val(c), heat: val(h), k: val(k)});
 }
+/* efficiency against outer diameter, from the last Max efficiency run */
+let OPT = null, FRONT = null;
+function drawFront(F) {
+  const box = $("optbox");
+  if (!F) { box.hidden = true; return; }
+  box.hidden = false; $("optmsg").textContent = F.text;
+  const P = F.pts, svg = $("effchart");
+  if (!P.length) { svg.innerHTML = ""; return; }
+  const x0 = Math.min(P[0].od, F.before.od), x1 = Math.max(P[P.length - 1].od, F.before.od), y0 = Math.min(P[0].eff, F.before.eff), y1 = P[P.length - 1].eff;
+  const X = v => 40 + 250 * (Math.log(v) - Math.log(x0)) / (Math.log(x1) - Math.log(x0) || 1), Y = v => 125 - 115 * (v - y0) / (y1 - y0 || 1);
+  const pct = v => UN.fmt(100 * v, 3) + "%", mm = v => UN.fmt(v, 3);
+  let h = '<g stroke="currentColor" stroke-opacity=".35"><line x1="40" y1="125" x2="290" y2="125"/><line x1="40" y1="10" x2="40" y2="125"/></g>' +
+    '<g font-size="10" fill="currentColor"><text x="36" y="14" text-anchor="end">' + pct(y1) + '</text><text x="36" y="125" text-anchor="end">' + pct(y0) + '</text>' +
+    '<text x="40" y="140">' + mm(x0) + ' mm</text><text x="290" y="140" text-anchor="end">' + mm(x1) + ' mm OD</text></g>' +
+    '<polyline fill="none" stroke="#e0b800" stroke-width="2" points="' + P.map(q => X(q.od).toFixed(1) + "," + Y(q.eff).toFixed(1)).join(" ") + '"/>';
+  P.forEach((q, i) => { h += '<circle data-i="' + i + '" cx="' + X(q.od).toFixed(1) + '" cy="' + Y(q.eff).toFixed(1) + '" r="5" fill="#e0b800" fill-opacity=".25" style="cursor:pointer"><title>' + pct(q.eff) + ", " + mm(q.od) + ' mm</title></circle>'; });
+  h += '<circle cx="' + X(F.before.od).toFixed(1) + '" cy="' + Y(F.before.eff).toFixed(1) + '" r="4" fill="#c62f35"><title>Start</title></circle>';
+  const at = P.find(q => q.m1 === F.picked.m1 && q.b === F.picked.b) || F.best;
+  if (at) h += '<circle cx="' + X(at.od).toFixed(1) + '" cy="' + Y(at.eff).toFixed(1) + '" r="5" fill="#1f8a4c"><title>Now</title></circle>';
+  svg.innerHTML = h;
+}
+function pickFront(i) { if (FRONT && FRONT.pts[i]) { OPT = {pick: FRONT.pts[i]}; refresh(); } }
 function sizeDesign() {
   STR = null;
   const g = id => Math.round(+$(id).value);
@@ -805,7 +834,30 @@ function sizeDesign() {
              bearing: $("brg").value === "needle" ? "needle" : "plain", lifeH: good(val("life")) ? val("life") : 2000,
              smallestWall, screwEdge};
   if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
-  const lock = {m1: LOCK.m1 || LOCK.od, b: LOCK.h, t: LOCK.t};
+  let lock = {m1: LOCK.m1 || LOCK.od, b: LOCK.h, t: LOCK.t};
+  /* Max efficiency button, or a tap on its chart: fix module 1 and face width there */
+  const fkey = lk => [S1, P1, S2, P2, N, d.inp, d.fix, d.out, sun2, rpm, mu, T, LOCK.tin, target, ks, $("gmat").value, p.bearing, p.carrier, lk.m1, lk.b].join();
+  if (OPT) {
+    const req = OPT; OPT = null;
+    let pick = null;
+    if (req.pick) pick = req.pick;
+    else {
+      const o = SR.optimize(p, lock, target);
+      if (!o) FRONT = {key: fkey(lock), pts: [], text: "Module and face width are both locked. Unlock one."};
+      else if (!o.found) FRONT = {key: fkey(lock), pts: [], text: "No module or face width passes every check."};
+      else {
+        pick = {m1: o.params.m1, b: o.params.b};
+        FRONT = {key: fkey(lock), pts: o.frontier, before: o.before, best: {od: o.result.outerDiameter, eff: o.result.eff.forward},
+                 text: UN.fmt(100 * o.before.eff, 3) + "% \u2192 " + UN.fmt(100 * o.result.eff.forward, 3) + "%, OD " + UN.fmt(o.before.od, 3) + " \u2192 " +
+                       UN.fmt(o.result.outerDiameter, 3) + " mm. Tap the curve for a smaller size."};
+      }
+    }
+    if (pick) { FRONT.picked = pick; if (!req.pick) FRONT.best = Object.assign({}, FRONT.best, pick); }
+  }
+  /* the chosen sizes hold, without touching the locks, until anything else changes */
+  const F = FRONT && FRONT.key === fkey(lock) ? FRONT : null;
+  if (F && F.picked) { p.m1 = F.picked.m1; p.b = F.picked.b; lock = {m1: true, b: true, t: lock.t}; }
+  drawFront(F);
   let s;
   if (LOCK.od) {
     if (!good(od)) { msg.textContent = "Enter the outer diameter, or unlock it."; return; }
@@ -1143,7 +1195,9 @@ $("wt").addEventListener("input", () => { $("wtv").textContent = $("wt").value +
 $("wt").addEventListener("change", () => { $("wtv").textContent = $("wt").value + "%"; search(); save(); });
 $("res").addEventListener("change", () => { if ($("res").value !== "") loadResult(+$("res").value); });
 search();
-window.splitRing = {pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
+$("opt").onclick = () => { OPT = {max: true}; refresh(); };
+$("effchart").addEventListener("click", e => { const i = e.target && e.target.getAttribute && e.target.getAttribute("data-i"); if (i !== null && i !== undefined) pickFront(+i); });
+window.splitRing = {optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
   parseTarget, loadResult, results: () => LAST, driveErr: () => driveErr(drive()), speed: () => SPEED};
 try {
   if (!(window.THREE && THREE.OrbitControls)) throw new Error("no library");

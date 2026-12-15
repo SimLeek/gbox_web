@@ -1,0 +1,71 @@
+/* node --test tests/ : the Max efficiency search over module and face width */
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const path = require("path");
+const SR = require("../split_ring/split_ring_calc.js");
+const M = require("../lib/materials.js");
+const {load} = require("./page_shim.js");
+
+/* 4 planets, PETG, oiled, 1000 rpm: friction on the pins falls as the gears grow */
+const base = o => Object.assign({S1: 23, P1: 39, S2: 25, P2: 37, N: 4, sun2: true, carrier: "pin", drive: {inp: "s1", fix: "r1", out: "r2"},
+  m1: 1, b: 8, t: 3, Tout: 5, rpm: 1000, mu: 0.04, ambient: 25, heatLimit: 76.2, gearMat: M.resolve("PETG"), target: 1.5}, o || {});
+const passes = (r, target) => !r.eff.lockFw && r.checks.every(c => c.kind === "wall" || c.sf >= target);
+
+test("optimize raises efficiency, keeps every check at the target, never ends below the start", () => {
+  const p = base(), lock = {m1: false, b: true, t: false};
+  const s = SR.size(p, lock, 1.5), o = SR.optimize(p, lock, 1.5);
+  assert.ok(o.found && passes(o.result, 1.5) && !o.result.wallUnreachable);
+  assert.ok(o.result.eff.forward >= s.result.eff.forward - 1e-9);
+  assert.ok(o.result.eff.forward > s.result.eff.forward + 0.05, "gain " + s.result.eff.forward + " -> " + o.result.eff.forward);
+  assert.equal(o.params.b, 8);  /* a locked face width stays */
+  /* no point on a fine module grid inside the search range beats it by more than 0.2% */
+  for (let i = 0; i <= 80; i++) {
+    const m1 = s.params.m1 / 5 * Math.pow(25, i / 80), r = SR.analyse(Object.assign({}, s.params, {m1}));
+    if (passes(r, 1.5)) assert.ok(r.eff.forward <= o.result.eff.forward + 0.002, m1 + " mm gives " + r.eff.forward);
+  }
+  /* the curve of best efficiency for each outer diameter only rises */
+  const F = o.frontier;
+  assert.ok(F.length > 3);
+  for (let i = 1; i < F.length; i++) assert.ok(F[i].od >= F[i - 1].od && F[i].eff > F[i - 1].eff);
+});
+
+test("optimize with nothing free returns null; with nothing passing reports not found", () => {
+  assert.equal(SR.optimize(base(), {m1: true, b: true, t: false}, 1.5), null);
+  const o = SR.optimize(base({rpm: 30000, mu: 0.3, S1: 10, P1: 38, S2: 12, P2: 39, N: 3}), {m1: false, b: false, t: false}, 1.5);
+  assert.ok(o && !o.found && o.frontier.length === 0);
+});
+
+test("page: Max efficiency changes only unlocked sizes, draws the curve, a tap picks a size", () => {
+  const {ctx, els} = load(path.join(__dirname, "..", "split_ring_viewer.html"));
+  ctx.splitRing.refresh();
+  const e0 = ctx.splitRing.strength().result.eff.forward;
+  const F = ctx.splitRing.optimize(), S = ctx.splitRing.strength();
+  assert.ok(F.pts.length > 2 && !els.optbox.hidden && /polyline/.test(els.effchart.innerHTML));
+  assert.ok(S.result.eff.forward >= e0 && passes(S.result, S.params.target));
+  assert.match(els.optmsg.textContent, /^[0-9.]+% → [0-9.]+%, OD [0-9.]+ → [0-9.]+ mm\./);
+  /* the locks are as they were: module free, face width locked at 8 mm */
+  assert.equal(els["lock-m1"].attrs["aria-pressed"], "false");
+  assert.equal(els["lock-h"].attrs["aria-pressed"], "true");
+  assert.equal(S.params.b, 8);
+  /* the chosen module holds through a plain refresh */
+  ctx.splitRing.refresh();
+  assert.ok(Math.abs(ctx.splitRing.strength().params.m1 - S.params.m1) < 1e-9);
+  ctx.splitRing.pickFront(0);
+  const P = ctx.splitRing.strength();
+  assert.ok(Math.abs(P.params.m1 - F.pts[0].m1) < 1e-9 && Math.abs(P.result.eff.forward - F.pts[0].eff) < 0.01);
+  /* any other change hides the curve and sizes as before */
+  els.rpm.value = "2000 rpm"; els.rpm.fire("input"); els.rpm.fire("change"); ctx.splitRing.refresh();
+  assert.ok(els.optbox.hidden);
+});
+
+test("page: with module and face width both locked it changes nothing and says so", () => {
+  const {ctx, els} = load(path.join(__dirname, "..", "split_ring_viewer.html"));
+  ctx.splitRing.refresh();
+  els["lock-m1"].onclick();
+  const m = ctx.splitRing.strength().params.m1;
+  ctx.splitRing.optimize();
+  assert.equal(els.optmsg.textContent, "Module and face width are both locked. Unlock one.");
+  assert.equal(ctx.splitRing.strength().params.m1, m);
+  assert.equal(els["lock-m1"].attrs["aria-pressed"], "true");
+});
