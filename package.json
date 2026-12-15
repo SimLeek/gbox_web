@@ -4,7 +4,8 @@
   "description": "Split ring gearbox designer",
   "scripts": {
     "lint": "eslint . && ruff check .",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "stamp": "node tools/stamp_scripts.js"
   },
   "devDependencies": {
     "eslint": "^10.17.0",

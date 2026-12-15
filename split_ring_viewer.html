@@ -261,32 +261,44 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
-<script src="lib/units.js"></script>
-<script src="lib/materials.js"></script>
-<script src="lib/gear_strength.js"></script>
-<script src="lib/housing.js"></script>
-<script src="lib/profile_shift.js"></script>
-<script src="lib/gear_losses.js"></script>
-<script src="split_ring/split_ring_calc.js"></script>
-<script src="split_ring/split_ring_housing.js"></script>
+<script src="lib/units.js?v=254ea87090"></script>
+<script src="lib/materials.js?v=1d35decb43"></script>
+<script src="lib/gear_strength.js?v=c085352e57"></script>
+<script src="lib/housing.js?v=b171bfb5e4"></script>
+<script src="lib/profile_shift.js?v=81f560a79a"></script>
+<script src="lib/gear_losses.js?v=f3fd5fe4c5"></script>
+<script src="split_ring/split_ring_calc.js?v=90a1fb5da0"></script>
+<script src="split_ring/split_ring_housing.js?v=aaaf241f52"></script>
 <script>
 {
 const TAU = Math.PI * 2, ALPHA = 20 * Math.PI / 180, BL = 0.1;
 const G = window.gbox, UN = G.units, MA = G.materials, SR = G.splitRing, SH = G.splitHousing;
 const $ = id => document.getElementById(id);
 /* any error the page hits shows at the top with its details, not only in the console */
-(function () {
+const showPageError = (function () {
+  const seen = [];  /* the first error is often the cause: keep it, add up to 2 more */
   const show = (what, where) => {
     const bar = document.getElementById("pageerr");
     if (!bar) return;
+    const line = what + (where ? " (" + where + ")" : "");
+    if (seen.includes(line) || seen.length >= 3) return;
+    seen.push(line);
     bar.hidden = false;
-    bar.textContent = "Page error: " + what + (where ? " (" + where + ")" : "") + ". The numbers below may be stale.";
+    bar.textContent = "Page error: " + seen.join("; then ") + ". The numbers below may be stale.";
   };
   if (typeof window.addEventListener === "function") {
     window.addEventListener("error", e => show(e.message || String(e.error), e.filename ? e.filename.split("/").pop() + ":" + e.lineno : ""));
     window.addEventListener("unhandledrejection", e => show(String(e.reason && e.reason.message || e.reason), ""));
   }
+  return show;
 })();
+/* a browser that kept an old copy of a script file mixes versions: say so plainly */
+{
+  const need = {"split_ring/split_ring_calc.js": [SR, ["motion", "optimize", "analyse", "size", "isSun1InRing1HeldRing2OutPinCarrier"]],
+                "split_ring/split_ring_housing.js": [SH, ["design", "stallTorques"]]};
+  const old = Object.keys(need).filter(f => { const [o, fs] = need[f]; return !o || fs.some(n => typeof o[n] !== "function"); });
+  if (old.length) showPageError("this browser loaded an old copy of " + old.join(", ") + ". Reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac)", "");
+}
 const NAMES = {s1: "sun 1", r1: "ring 1", s2: "sun 2", r2: "ring 2", c: "planet axles (carrier)"};
 
 /* ---------- exact fractions ---------- */
@@ -825,6 +837,7 @@ function drawFront(F) {
 }
 function pickFront(i) { if (FRONT && FRONT.pts[i]) { OPT = {pick: FRONT.pts[i]}; refresh(); } }
 function sizeDesign() {
+  const shown = STR;  /* what the page showed before this sizing */
   STR = null;
   const g = id => Math.round(+$(id).value);
   const S1 = g("s1"), P1 = g("p1"), S2 = g("s2"), P2 = g("p2"), N = g("n"), d = drive(), sun2 = $("sun2").checked;
@@ -860,14 +873,19 @@ function sizeDesign() {
     let pick = null;
     if (req.pick) pick = req.pick;
     else {
+      /* the housed layout needs a thicker wall: give the search the same floor the page uses */
+      if (SR.isSun1InRing1HeldRing2OutPinCarrier(p) && !LOCK.t && !LOCK.od) {
+        const s0 = SR.size(p, lock, target);
+        const H0 = s0.result.carrier && s0.result.carrier.d > 0 ? housingOf(s0, p, gearMat) : null;
+        if (H0 && H0.minWall > s0.params.t + 1e-9) p.housingMinWall = H0.minWall;
+      }
       const o = SR.optimize(p, lock, target);
       if (!o) FRONT = {key: fkey(lock), pts: [], text: "Module and face width are both locked. Unlock one."};
       else if (!o.found) FRONT = {key: fkey(lock), pts: [], text: "No module or face width passes every check."};
       else {
         pick = {m1: o.params.m1, b: o.params.b};
-        FRONT = {key: fkey(lock), pts: o.frontier, before: o.before, best: {od: o.result.outerDiameter, eff: o.result.eff.forward},
-                 text: UN.fmt(100 * o.before.eff, 3) + "% \u2192 " + UN.fmt(100 * o.result.eff.forward, 3) + "%, OD " + UN.fmt(o.before.od, 3) + " \u2192 " +
-                       UN.fmt(o.result.outerDiameter, 3) + " mm. Tap the curve for a smaller size."};
+        const before = shown && shown.result ? {eff: shown.result.eff.forward, od: shown.result.outerDiameter} : o.before;
+        FRONT = {key: fkey(lock), pts: o.frontier, before, best: {od: o.result.outerDiameter, eff: o.result.eff.forward}, text: "", sayResult: true};
       }
     }
     if (pick) { FRONT.picked = pick; if (!req.pick) FRONT.best = Object.assign({}, FRONT.best, pick); }
@@ -875,7 +893,6 @@ function sizeDesign() {
   /* the chosen sizes hold, without touching the locks, until anything else changes */
   const F = FRONT && FRONT.key === fkey(lock) ? FRONT : null;
   if (F && F.picked) { p.m1 = F.picked.m1; p.b = F.picked.b; lock = {m1: true, b: true, t: lock.t}; }
-  drawFront(F);
   let s;
   if (LOCK.od) {
     if (!good(od)) { msg.textContent = "Enter the outer diameter, or unlock it."; return; }
@@ -897,6 +914,16 @@ function sizeDesign() {
     s.housing = H;
   }
   STR = s;
+  /* the Max efficiency line reads off the design as shown, housing wall included */
+  if (F && F.sayResult) {
+    F.sayResult = false;
+    const e0 = F.before.eff, e1 = s.result.eff.forward, d0 = F.before.od, d1 = s.result.outerDiameter;
+    F.best = Object.assign({}, F.best, {od: d1, eff: e1});
+    F.text = e1 - e0 < 0.0001 && Math.abs(d1 - d0) < 0.05
+      ? "Already the most efficient size that passes: " + UN.fmt(100 * e1, 4) + "%, OD " + UN.fmt(d1, 4) + " mm."
+      : UN.fmt(100 * e0, 4) + "% \u2192 " + UN.fmt(100 * e1, 4) + "%, OD " + UN.fmt(d0, 4) + " \u2192 " + UN.fmt(d1, 4) + " mm. Tap the curve for a smaller size.";
+  }
+  drawFront(F);
   const q = s.params, a = s.result;
   if (!LOCK.m1) show("m1", q.m1);
   if (!LOCK.od) show("od", a.outerDiameter);
@@ -1219,10 +1246,8 @@ function restore() {
 function refresh() { sizeDesign(); D = design(); if (renderer) build(); renderChecks(); renderStrength(); save(); }
 
 restore(); readSpeed();
-sizeDesign();
-D = design();
-renderChecks();
-renderStrength();
+try { sizeDesign(); D = design(); renderChecks(); renderStrength(); }
+catch (e) { showPageError(e.message || String(e), "first sizing"); }  /* the inputs and the 3D view still start */
 ["s1", "p1", "s2", "p2", "n", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {

@@ -5,6 +5,7 @@ const assert = require("node:assert");
 const path = require("path");
 const SR = require("../split_ring/split_ring_calc.js");
 const M = require("../lib/materials.js");
+const UN = require("../lib/units.js");
 const {load} = require("./page_shim.js");
 
 /* 4 planets, PETG, oiled, 1000 rpm: friction on the pins falls as the gears grow */
@@ -68,4 +69,27 @@ test("page: with module and face width both locked it changes nothing and says s
   assert.equal(els.optmsg.textContent, "Module and face width are both locked. Unlock one.");
   assert.equal(ctx.splitRing.strength().params.m1, m);
   assert.equal(els["lock-m1"].attrs["aria-pressed"], "true");
+});
+
+/* the design from the user's browser test: housed, 10,000 rpm, 0.01 Nm in, all sizes free */
+const USER = JSON.stringify({s1: "23", p1: "39", s2: "25", p2: "37", n: "4", xbest: false, xs1: "0.6", xp1: "0.7", xp2: "0.7",
+  tin: "0.01 Nm", rpm: "10000 rpm", mv: 2, locks: {tin: true, tout: false, m1: false, od: false, h: false, t: false}});
+
+test("page: Max efficiency line starts from the design shown and ends at the one shown, housing wall included", () => {
+  const {ctx, els} = load(path.join(__dirname, "..", "split_ring_viewer.html"), USER);
+  ctx.splitRing.refresh();
+  const s0 = ctx.splitRing.strength();
+  assert.ok(s0.params.housingMinWall > 0, "housed: the wall is raised for the sleeve groove");
+  const F = ctx.splitRing.optimize(), s1 = ctx.splitRing.strength();
+  assert.ok(Math.abs(F.before.od - s0.result.outerDiameter) < 1e-9 && Math.abs(F.before.eff - s0.result.eff.forward) < 1e-12);
+  assert.ok(Math.abs(F.best.od - s1.result.outerDiameter) < 1e-9 && Math.abs(F.best.eff - s1.result.eff.forward) < 1e-12);
+  assert.ok(s1.result.eff.forward >= s0.result.eff.forward - 1e-9);
+  /* the module sits on its 0.8 mm floor, so only a sliver is left to gain: 4 digits show it */
+  assert.ok(Math.abs(s1.params.m1 - 0.8) < 1e-9);
+  const pct = x => UN.fmt(100 * x, 4) + "%", od = x => UN.fmt(x, 4);
+  assert.equal(els.optmsg.textContent, pct(s0.result.eff.forward) + " \u2192 " + pct(s1.result.eff.forward) + ", OD " + od(s0.result.outerDiameter) +
+                                       " \u2192 " + od(s1.result.outerDiameter) + " mm. Tap the curve for a smaller size.");
+  /* a second press finds nothing more and says so */
+  ctx.splitRing.optimize();
+  assert.match(els.optmsg.textContent, /^Already the most efficient size that passes: [0-9.]+%, OD [0-9.]+ mm\.$/);
 });

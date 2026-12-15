@@ -154,3 +154,16 @@ test("search shows real digits and a true error", () => {
   assert.equal(ctx.UNITS_PCT(3.4e-6), "3.4 ppm");
   assert.equal(ctx.UNITS_PCT(5e-9), "5 ppb");
 });
+
+test("page: an old cached script is named in the red bar, and a failing first sizing still starts the inputs", () => {
+  /* a calc script from before motion() existed, as a browser cache can serve */
+  const {ctx, els} = load(path.join(__dirname, "..", "split_ring_viewer.html"), null, c => { delete c.gbox.splitRing.motion; });
+  assert.ok(!els.pageerr.hidden);
+  assert.match(els.pageerr.textContent, /old copy of split_ring\/split_ring_calc\.js\. Reload with Ctrl\+Shift\+R/);
+  /* the first sizing threw, yet the page wired up: the hooks and input listeners exist */
+  assert.ok(ctx.splitRing && typeof ctx.splitRing.refresh === "function");
+  assert.ok((els.rpm.listeners.change || []).length > 0);
+  /* a fresh load has no error */
+  const fresh = load(path.join(__dirname, "..", "split_ring_viewer.html"));
+  assert.ok(!fresh.els.pageerr || fresh.els.pageerr.hidden);
+});

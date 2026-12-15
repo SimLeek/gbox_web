@@ -530,7 +530,11 @@ Python physics tests are slow and only run by hand, when a housing changes.
 npm install
 npm run lint      # eslint (JS and the page's script) and ruff: unused and undefined names
 npm test
+npm run stamp     # after changing a script: puts its hash on the page's <script src="...?v=">
 ```
+
+The hash makes a browser fetch a changed script again instead of mixing an old cached
+copy with the new page. `npm test` fails while a hash is out of date.
 
 Lean4 proofs (first build compiles the needed parts of Mathlib, about 4 minutes
 on 4 CPUs without the Mathlib cache; later checks about 1.4 s):
