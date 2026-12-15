@@ -65,6 +65,29 @@ def write_obj(path, hulls):
             vi += len(h)
 
 
+COLOR = {"ring1": (0.6, 0.6, 0.65), "ring2": (0.3, 0.5, 0.9), "carrier": (0.95, 0.6, 0.2),
+         "planet": (0.3, 0.8, 0.4), "sun1": (0.9, 0.3, 0.3), "sun2": (0.7, 0.4, 0.9)}
+
+
+def color_of(n, alpha):
+    for k, c in COLOR.items():
+        if n.startswith(k):
+            return list(c) + [alpha]
+    return [0.7, 0.7, 0.9, alpha]
+
+
+def write_mesh_obj(path, meshes):
+    """Plain triangle mesh OBJ (for drawing only)."""
+    with open(path, "w") as f:
+        vi = 1
+        for v, t in meshes:
+            for x, y, z in v:
+                f.write("v %.5f %.5f %.5f\n" % (x, y, z))
+            for a, b, c in t:
+                f.write("f %d %d %d\n" % (a + vi, b + vi, c + vi))
+            vi += len(v)
+
+
 class Sim:
     def __init__(self, a, parts, joints, info):
         self.p = P = pb()
@@ -93,14 +116,15 @@ class Sim:
         self.gp = {r: self.group_props(ms) for r, ms in self.members.items()}
         self.shape = {r: self.make_shape(ms, self.gp[r][1]) for r, ms in self.members.items()}
         self.cloud = {r: self.make_cloud(ms, self.gp[r][1]) for r, ms in self.members.items() if len(ms) > 1}
+        self.vis = {r: (self.make_visual(ms, self.gp[r][1]) if a.gui else -1) for r, ms in self.members.items()}
         self.rb = {}                      # group root -> (body, link)
         # ring 1 is the base; on a shaft sun 1 is its link 0 (revolute about z)
         m_r, c_r, I_r = self.gp["ring1"]
         if a.sun == "shaft":
             m_s, c_s, I_s = self.gp["sun1"]
-            b = P.createMultiBody(m_r, self.shape["ring1"], -1, list(c_r), [0, 0, 0, 1],
+            b = P.createMultiBody(m_r, self.shape["ring1"], self.vis["ring1"], list(c_r), [0, 0, 0, 1],
                                   linkMasses=[m_s], linkCollisionShapeIndices=[self.shape["sun1"]],
-                                  linkVisualShapeIndices=[-1], linkPositions=[list(c_s - c_r)],
+                                  linkVisualShapeIndices=[self.vis["sun1"]], linkPositions=[list(c_s - c_r)],
                                   linkOrientations=[[0, 0, 0, 1]], linkInertialFramePositions=[[0, 0, 0]],
                                   linkInertialFrameOrientations=[[0, 0, 0, 1]], linkParentIndices=[0],
                                   linkJointTypes=[P.JOINT_REVOLUTE], linkJointAxis=[[0, 0, 1]])
@@ -108,14 +132,14 @@ class Sim:
             P.setJointMotorControl2(b, 0, P.VELOCITY_CONTROL, force=0)
             self.rb["sun1"] = (b, 0)
         else:
-            b = P.createMultiBody(m_r, self.shape["ring1"], -1, list(c_r), [0, 0, 0, 1])
+            b = P.createMultiBody(m_r, self.shape["ring1"], self.vis["ring1"], list(c_r), [0, 0, 0, 1])
         P.changeDynamics(b, -1, localInertiaDiagonal=list(np.diag(I_r)))
         self.rb["ring1"] = (b, -1)
         for r in self.members:
             if r in self.rb:
                 continue
             m, c, I = self.gp[r]
-            bb = P.createMultiBody(m, self.shape[r], -1, list(c), [0, 0, 0, 1])
+            bb = P.createMultiBody(m, self.shape[r], self.vis[r], list(c), [0, 0, 0, 1])
             P.changeDynamics(bb, -1, localInertiaDiagonal=list(np.diag(I)))
             self.rb[r] = (bb, -1)
         for r, (bb, li) in self.rb.items():
@@ -132,6 +156,11 @@ class Sim:
         self.hold = P.createConstraint(b, -1, -1, -1, P.JOINT_FIXED, [0, 0, 0], [0, 0, 0], list(c_r))
         P.changeConstraint(self.hold, maxForce=a.hold_force)
         self.set_ring1([0, 0, 0, 1])
+        if a.gui:                         # frame the gearbox (the sim is in mm, so the
+            od = 2.0 * (info["R_out"] + SP.SLV_T)  # default camera is far too close)
+            P.configureDebugVisualizer(P.COV_ENABLE_GUI, 0)
+            P.resetDebugVisualizerCamera(cameraDistance=1.6 * od, cameraYaw=30, cameraPitch=-25,
+                                         cameraTargetPosition=list(self.pivot))
 
     def group_props(self, ms):
         """Mass, center and inertia (diagonal kept) of parts joined as one body."""
@@ -167,6 +196,18 @@ class Sim:
                 pos.append(list(np.array(cy["c"]) - c))
         return P.createCollisionShapeArray(types, radii=radii, lengths=lengths, fileNames=files,
                                            meshScales=scales, collisionFramePositions=pos)
+
+    def make_visual(self, ms, c):
+        """See-through drawing of a body, from the parts' printable solids."""
+        meshes = []
+        for n in ms:
+            mm = self.parts[n].solid.to_mesh()
+            v = np.asarray(mm.vert_properties)[:, :3].astype(float) - c
+            meshes.append((v, np.asarray(mm.tri_verts).astype(int)))
+        path = os.path.join(self.tmp, ms[0] + "_vis.obj")
+        write_mesh_obj(path, meshes)
+        return self.p.createVisualShape(self.p.GEOM_MESH, fileName=path, meshScale=[1, 1, 1],
+                                        rgbaColor=color_of(ms[0], self.a.opacity))
 
     def make_cloud(self, ms, c):
         """Surface points of each part in a joined body, in the body frame, to
@@ -453,6 +494,7 @@ def main():
     ap.add_argument("--warm", type=float, default=0.5, help="spin test: spin-up, s")
     ap.add_argument("--meas", type=float, default=1.0, help="spin test: measuring time, s")
     ap.add_argument("--gui", action="store_true", help="show the Bullet window")
+    ap.add_argument("--opacity", type=float, default=0.4, help="--gui: part opacity, 0..1")
     a = ap.parse_args()
 
     parts, joints, _, info = SP.build(a)

@@ -19,6 +19,7 @@ rotation offset between P1 and P2.
 | `tests/` | `node --test tests/*.test.js`. Hand cases, carrier bearing loads and pin sizes, Roark, Hertz, torque and planet balance for every drive, sizing, the Bilateral Drive Gear checks, and the page run without a browser. |
 | `split_ring_parts.py` | Builds the printable parts of one design as separate STL files: ring 1 and ring 2 with retaining lips, the 4-piece sleeve that screws ring 2's holder to ring 1, the one-piece carrier with its pins, each planet and its brass lining, sun 1, sun 2, the sun 2 pin and cap, and the M3 screws. `--old` builds the layout from before the sleeve (no lips, no sleeve). |
 | `split_ring_physics.py` | Loads those parts into Bullet (pybullet). `hold` turns ring 1 through roll, pitch, yaw, onto its side and a tumble and checks that no part leaves its place. `spin` drives sun 1 and adds up friction power at every contact, by part pair. |
+| `split_ring_genesis.py` | The `hold` and `flip` tests in Genesis, with see-through parts (`--view`, `--opacity`). Works in meters (parts scaled by 0.001) and turns gravity instead of ring 1. |
 | `derivations/` | `ring.py` derives the ring wall formulas (sympy); `ring_fe.py` checks them with a frame model (numpy); `bore_spread_fd.py` checks the bore hot spot series with a finite volume grid (numpy, scipy). |
 | `lean/` | Lean4 + Mathlib proofs of the ratio formulas and the assembly rule. `SplitRingLoads.lean` proves the torque and planet balance used for the loads. |
 | `bend/` | Bend2 proofs of the sun-in, ring-1-fixed ratio and the assembly rule. |
@@ -378,8 +379,36 @@ python3 split_ring_physics.py --test hold --sun free
 python3 split_ring_physics.py --test spin          # friction by contact
 python3 split_ring_physics.py --test hold --old    # layout before the sleeve
 python3 split_ring_physics.py --test flip --mu 0   # turn upside down and stay 2 s
-python3 split_ring_physics.py --test hold --gui    # watch it
+python3 split_ring_physics.py --test hold --gui    # watch it (see-through, --opacity 0.4)
 ```
+
+Units: the Bullet sim is in millimeters (mm, kg, s; gravity 9810 mm/s^2).
+Bullet's default camera is set for meters, so `--gui` now frames the camera
+at 1.6 times the outer diameter.
+
+Genesis (Python 3.10 or newer, CPU by default, `--gpu` for the GPU):
+
+```
+pip install numpy manifold3d scipy torch genesis-world
+python split_ring_genesis.py --test flip --mu 0 --view   # watch it, parts 40% opaque
+python split_ring_genesis.py --test hold --mu 0.05
+python split_ring_genesis.py --test flip --mu 0 --old    # old layout falls apart
+```
+
+Genesis works in meters, so the parts are scaled by 0.001 and results are
+printed back in mm. Each convex piece is written as its real hull. Contacts
+default to the stiffest Genesis allows (2 x dt): with the default 10 ms
+contact time the planets sank through 0.1 mm pin gaps and tilted. Headless
+Linux needs EGL (`apt install libegl1`), because Genesis builds its renderer
+even with no window.
+
+| run (default design, flip, mu 0) | Bullet (CPU) | Genesis (CPU) |
+|---|---|---|
+| new layout | PASS, 231 s | PASS, 117 s |
+| old layout | FAIL | FAIL, 65 s |
+
+Genesis on the same 4 CPU cores ran the 5.3 s flip about 2x faster than
+Bullet, with worst moves of 1.23 mm (planets, axial) and 0.71 mm (carrier).
 
 pybullet 3.2.7 has no wheel for Python 3.13 and its setup.py still imports
 distutils. Either use Python 3.12 or older, or build the sdist after changing
