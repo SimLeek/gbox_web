@@ -14,7 +14,7 @@
  * equation sum(T k) = 0 becomes sum(f(T_m k_m)) = 0 with f(x) = eta x when member m drives
  * its mesh (x > 0) and x / eta when the planet drives it. Together with sum(T) = 0 this
  * gives the real torques, forward and back-driven. Bearing, holding and air drag losses
- * are added in analyse(); oil bath churning is not counted. */
+ * are added in analyse(); oil bath churning is counted when an oil level is set. */
 (function (root) {
   "use strict";
   const U = root.gbox || {};

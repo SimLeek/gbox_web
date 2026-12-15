@@ -9,7 +9,7 @@ rotation offset between P1 and P2.
 
 | File | What it is |
 | --- | --- |
-| `split_ring_viewer.html` | Interactive 3D viewer. Turns the gears at their exact speeds, checks assembly, planet spacing and tooth phase, and searches tooth counts and drives for a target ratio at a chosen planet count. Input is on stage 1 (sun 1 or ring 1), output on stage 2 (sun 2 or ring 2), and any other member can be fixed. Ratios show as input turns : output turns. |
+| `split_ring_viewer.html` | Interactive 3D viewer. Turns the gears at their exact speeds, checks assembly, planet spacing and tooth phase, and searches tooth counts and drives for a target ratio at a chosen planet count. Input is on stage 1 (sun 1 or ring 1), output on stage 2 (sun 2 or ring 2), and any other member can be fixed. Ratios show as input turns : output turns, to 7 digits, with the error in %, ppm or ppb. Can hold ticks which members the housing may fix (default ring 1, ring 2, carrier; sun 1 needs the motor shaft, sun 2 the end cover). |
 | `split_ring_model.py` | Builds STL files of a design (both stages, joined planets, rings, suns, optional mid-plate or end-plate carrier with pins, optional sun 2 holder pin and cap, optional profile shift) and prints the same checks. |
 | `model_example/` | Output of the model script for S1=8, P1=13, S2=15, P2=24, 3 planets. |
 | `ratio.py` | Exact ratio for any input, fixed and output member, from the gear speed equations. |

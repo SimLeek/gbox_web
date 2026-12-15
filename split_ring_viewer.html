@@ -63,7 +63,7 @@ button.lock[aria-pressed=true]{background:color-mix(in srgb,#c62f35 22%,var(--bg
 .tip{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
 .err{padding:8px 10px;border-radius:4px;background:color-mix(in srgb,var(--bad) 16%,var(--bg));color:var(--ink);font-size:14px}
 .err[hidden]{display:none}
-label.wide{display:block}label.wt{grid-column:1/-1}.wtrow{display:flex;align-items:center;gap:6px}.wtrow input{flex:1}.wtrow output{min-width:3em;text-align:right;font-variant-numeric:tabular-nums}
+label.wide{display:block}label.wt{grid-column:1/-1}.hold{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.wtrow{display:flex;align-items:center;gap:6px}.wtrow input{flex:1}.wtrow output{min-width:3em;text-align:right;font-variant-numeric:tabular-nums}
 label.wide select{width:100%;font-variant-numeric:tabular-nums}
 .bar{display:block;position:relative;height:8px;border-radius:4px;background:var(--line);margin:4px 0 2px;overflow:hidden}
 .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
@@ -117,6 +117,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label>Sun 1 =<input id="fs1" type="number" min="3" step="1" placeholder="any"></label>
         <label><span class="tip" title="How many closest designs to list">Show</span><input id="cnt" type="number" min="1" max="200" step="1" value="10"></label>
         <label class="chk"><input id="neg" type="checkbox"><span class="tip" title="Also list outputs that turn backwards">Negatives OK</span></label>
+        <div class="hold"><span class="tip" title="Parts the housing can hold still. Sun 1: through the motor shaft. Sun 2: the end cover holds it.">Can hold</span><label class="chk"><input id="hs1" type="checkbox">Sun 1</label><label class="chk"><input id="hs2" type="checkbox">Sun 2</label><label class="chk"><input id="hr1" type="checkbox" checked>Ring 1</label><label class="chk"><input id="hr2" type="checkbox" checked>Ring 2</label><label class="chk"><input id="hcar" type="checkbox" checked>Carrier</label></div>
         <label class="wt"><span class="tip" title="Left: closest ratio. Right: best eff% within 2%. Between: ranks by (1 - w) x % off + w x % lost. Eff% uses best shift and the friction under Size and strength">Rank by</span><span class="wtrow">Ratio<input id="wt" type="range" min="0" max="100" step="5" value="50">Eff%<output id="wtv">50%</output></span></label>
         <button class="go" type="submit">Search</button>
       </form>
@@ -303,10 +304,10 @@ function kFloat(S1, P1, S2, P2) {
 }
 
 /* shown as input turns : output turns; r is output speed / input speed */
-function fmtRatio(r) {
+function fmtRatio(r, sig) {
   if (!isFinite(r) || r === 0) return "none";
-  const a = Math.abs(r), sg = r < 0 ? "-" : "";
-  return a < 1 ? sg + (1 / a).toFixed(2) + " : 1" : sg + "1 : " + a.toFixed(2);
+  const a = Math.abs(r), sg = r < 0 ? "-" : "", f = x => sig ? String(+x.toPrecision(sig)) : x.toFixed(2);
+  return a < 1 ? sg + f(1 / a) + " : 1" : sg + "1 : " + f(a);
 }
 
 /* ---------- involute outlines (same as split_ring_model.py) ---------- */
@@ -363,7 +364,7 @@ function pickShift(S1, P1, S2, P2, N, d, mu, sun2) {
 const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
-const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "wt",
+const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "hs1", "hs2", "hr1", "hr2", "hcar", "wt",
   "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
@@ -690,7 +691,7 @@ function renderChecks() {
   const kx = kExact(D.S1, D.P1, D.S2, D.P2), rx = fdiv(fsub(kx[d.out], kx[d.fix]), fsub(kx[d.inp], kx[d.fix]));
   const r = Number(rx.n) / Number(rx.d), a = analyse(), w = pose(theta);
   const meas = theta ? (w[d.out] - w[d.fix]) / (w[d.inp] - w[d.fix]) : null;
-  $("bigratio").textContent = fmtRatio(r);
+  $("bigratio").textContent = fmtRatio(r, 6);
   const as1 = (D.S1 + D.R1) % D.N === 0, as2 = (D.S2 + D.R2) % D.N === 0;
   const offs = D.phis.map((f, i) => ((((D.p2r[i] - D.p1r[i]) * 180 / Math.PI) % 360) + 360) % 360);
   const ok = (b, t) => '<span class="' + (b ? "good" : "bad") + '">' + t + "</span>";
@@ -699,7 +700,7 @@ function renderChecks() {
   $("warn").hidden = !why.length;
   if (why.length) {
     $("warntxt").textContent = "This design does not fit " + D.N + " planets: " + why.join(", ") + ".";
-    $("warnbtn").textContent = "Find " + D.N + "-planet designs near " + fmtRatio(r);
+    $("warnbtn").textContent = "Find " + D.N + "-planet designs near " + fmtRatio(r, 6);
     $("warnbtn").onclick = () => {
       $("sn").value = Math.min(12, Math.max(2, D.N)); $("tgt").value = targetText(r);
       search(); save(); $("res").scrollIntoView({block: "nearest"}); $("res").focus();
@@ -1129,7 +1130,9 @@ function search(ev) {
   const SHOW = Math.min(200, Math.max(1, Math.round(+$("cnt").value) || 10));
   /* with any weight on efficiency, every design within 2% of the target is ranked */
   const KEEP = SHOW, WITHIN = 0.02, muS = +($("mu").value) > 0 ? +$("mu").value : 0.1;
-  const sn = Math.sin(Math.PI / N), drives = allDrives(sun2);
+  const HOLD = {s1: "hs1", s2: "hs2", r1: "hr1", r2: "hr2", c: "hcar"};
+  const sn = Math.sin(Math.PI / N), drives = allDrives(sun2).filter(d => $(HOLD[d.fix]).checked);
+  if (!drives.length) { msg.textContent = "Tick a part under Can hold."; return []; }
   const st1 = [], st2 = [];
   for (let S = lo; S <= hi; S++) for (let P = lo; P <= hi; P++) {
     if ((S + P) * sn <= P + CL) continue;
@@ -1185,11 +1188,16 @@ function search(ev) {
   LAST = best; LASTN = N;
   const ms = (performance.now() - t0).toFixed(0);
   msg.textContent = best.length ? count.toLocaleString() + " gearboxes checked in " + ms + " ms." : "None fit with " + N + " planets. Widen the teeth range.";
-  body.innerHTML = '<option value="">' + (best.length ? "Pick 1 of " + best.length : "None") + "</option>" + best.map((b, i) => '<option value="' + i + '">' + fmtRatio(b.r) + ", " + UNITS_PCT(b.err) + " off, " + b.S1 + "-" + b.P1 + "-" + b.S2 + "-" + b.P2 + ", " + SHORT[b.d.inp] + "/" + SHORT[b.d.fix] + "/" + SHORT[b.d.out] + (b.eff === undefined ? "" : b.eff === null ? ", no good shift" : ", " + (100 * b.eff).toFixed(0) + "% eff") + "</option>").join("");
+  body.innerHTML = '<option value="">' + (best.length ? "Pick 1 of " + best.length : "None") + "</option>" + best.map((b, i) => '<option value="' + i + '">' + fmtRatio(b.r, 7) + ", " + UNITS_PCT(b.err) + " off, " + b.S1 + "-" + b.P1 + "-" + b.S2 + "-" + b.P2 + ", " + SHORT[b.d.inp] + "/" + SHORT[b.d.fix] + "/" + SHORT[b.d.out] + (b.eff === undefined ? "" : b.eff === null ? ", no good shift" : ", " + (100 * b.eff).toFixed(1) + "% eff") + "</option>").join("");
   body.value = "";
   return best;
 }
-function UNITS_PCT(x) { return (100 * x < 0.001 ? "0" : String(+(100 * x).toPrecision(2))) + "%"; }
+/* ratio error: % down to 0.01%, then ppm, then ppb; exact only when the floats match */
+function UNITS_PCT(x) {
+  if (x < 1e-13) return "exact";
+  const g = v => String(+v.toPrecision(2));
+  return x >= 1e-4 ? g(100 * x) + "%" : x >= 1e-7 ? g(1e6 * x) + " ppm" : g(1e9 * x) + " ppb";
+}
 
 /* ---------- wiring ---------- */
 function save() { try { const o = Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])); o.locks = LOCK; o.units = UNIT; o.mv = 2; localStorage.setItem("splitring", JSON.stringify(o)); } catch (e) {} }
