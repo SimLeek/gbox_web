@@ -48,6 +48,30 @@ def gs_mod():
     return gs
 
 
+def gpu_ok():
+    """True if this torch build has kernels for the first CUDA GPU. Older
+    cards (a GTX 1080 is sm_61) are dropped from recent CUDA builds of torch;
+    the sim then falls back to the CPU instead of failing."""
+    try:
+        import torch
+    except ImportError:
+        return False
+    if not torch.cuda.is_available():
+        print("  --gpu: no CUDA GPU that torch can use, running on the CPU")
+        return False
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        maj, mnr = torch.cuda.get_device_capability(0)
+        arch = torch.cuda.get_arch_list()
+    if "sm_%d%d" % (maj, mnr) not in arch:
+        print("  --gpu: this torch build has no kernels for %s (sm_%d%d; it has %s),"
+              % (torch.cuda.get_device_name(0), maj, mnr, " ".join(arch)))
+        print("         running on the CPU. Install a torch build that lists sm_%d%d to use the GPU." % (maj, mnr))
+        return False
+    return True
+
+
 def qrot(q, v):
     """Rotate v by quaternion q = (x, y, z, w)."""
     x, y, z, w = q
@@ -188,7 +212,9 @@ class Model:
 def run(a, parts, joints, info, sched, label):
     gs = gs_mod()
     if not getattr(gs, "_srg_init", False):
-        gs.init(backend=gs.gpu if a.gpu else gs.cpu, logging_level="warning")
+        use_gpu = a.gpu and gpu_ok()
+        gs.init(backend=gs.gpu if use_gpu else gs.cpu, logging_level="warning")
+        print("  backend: %s" % ("GPU" if use_gpu else "CPU"))
         gs._srg_init = True
     mdl = Model(a, parts, joints, info)
     od = 2.0 * (info["R_out"] + SP.SLV_T) * M
@@ -208,15 +234,17 @@ def run(a, parts, joints, info, sched, label):
         rgb = color_of(r, a.opacity)
         surf[r] = gs.surfaces.Smooth(color=tuple(rgb[:3]), opacity=a.opacity, roughness=0.2)
     path = mdl.write(["ring1", "sun1"], "ring1", None)
-    ent["ring1"] = scene.add_entity(gs.morphs.MJCF(file=path, convexify=True, decompose_nonconvex=False), surface=surf["ring1"])
+    ent["ring1"] = scene.add_entity(gs.morphs.MJCF(file=path, convexify=True), surface=surf["ring1"])
     for r in mdl.members:
         if r in ("ring1", "sun1"):
             continue
         path = mdl.write([r], r, "free")
-        ent[r] = scene.add_entity(gs.morphs.MJCF(file=path, convexify=True, decompose_nonconvex=False), surface=surf[r])
+        ent[r] = scene.add_entity(gs.morphs.MJCF(file=path, convexify=True), surface=surf[r])
     t_build = time.time()
+    print("  building the scene (%s, about 30 s to a few minutes; the window opens at the end)"
+          % ("with a window" if a.view else "no window"), flush=True)
     scene.build()
-    print("  built in %.0f s" % (time.time() - t_build))
+    print("  built in %.0f s" % (time.time() - t_build), flush=True)
 
     def link_of(r):
         e = ent["ring1"] if r in ("ring1", "sun1") else ent[r]
@@ -271,7 +299,7 @@ def run(a, parts, joints, info, sched, label):
                     ww[0], ww[1], ww[2] = max(ww[0], dz), max(ww[1], dr), max(ww[2], tl)
                     if not first[n] and (dz > 1.5 or dr > 1.0 or tl > 5.0):
                         first[n] = name
-        print("  %-16s done (%.1f s sim, %.0f s wall)" % (name, steps * a.dt, time.time() - t0))
+        print("  %-16s done (%.1f s sim, %.0f s wall)" % (name, steps * a.dt, time.time() - t0), flush=True)
     ok = True
     print("\nworst over the run (from where each part started):")
     print("  %-10s %8s %8s %8s  %-16s %-16s" % ("part", "dz mm", "dr mm", "tilt deg", "worst during", "first loose"))
@@ -281,7 +309,12 @@ def run(a, parts, joints, info, sched, label):
         ok = ok and not bad
         print("  %-10s %8.3f %8.3f %8.2f  %-16s %-16s %s"
               % (n, dz, dr, tl, when[n], first[n] or "-", "FAIL" if bad else "ok"))
-    print("\n%s test (Genesis): %s" % (label, "PASS" if ok else "FAIL"))
+    print("\n%s test (Genesis): %s" % (label, "PASS" if ok else "FAIL"), flush=True)
+    if a.view:
+        try:
+            input("  window stays open: press Enter to close it ")
+        except EOFError:
+            pass
     return ok
 
 
@@ -299,7 +332,8 @@ def main():
     ap.add_argument("--pairs", type=int, default=20000, help="max collision pairs")
     ap.add_argument("--view", action="store_true", help="show the Genesis viewer")
     ap.add_argument("--opacity", type=float, default=0.4, help="part opacity, 0..1")
-    ap.add_argument("--gpu", action="store_true", help="run on the GPU (default CPU)")
+    ap.add_argument("--gpu", action="store_true",
+                    help="run on the GPU (default CPU); falls back to the CPU if torch has no kernels for it")
     a = ap.parse_args()
     parts, joints, _, info = SP.build(a)
     print("S1=%d P1=%d S2=%d P2=%d N=%d  m1 %.3f mm  OD %.1f mm  ratio 1/%.2f  mu %.3f  (Genesis, meters)"

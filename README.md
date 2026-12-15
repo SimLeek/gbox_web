@@ -395,6 +395,13 @@ python split_ring_genesis.py --test hold --mu 0.05
 python split_ring_genesis.py --test flip --mu 0 --old    # old layout falls apart
 ```
 
+`--view` opens the window at the end of the build (about 30 s here) and keeps
+it open after the test until you press Enter. Ring 1 stays still in the
+window and gravity turns, so the parts slide while the housing does not.
+`--gpu` checks that the installed torch has kernels for the card (a GTX 1080
+is sm_61, which recent CUDA 12.8+ builds of torch dropped) and runs on the
+CPU with a note if not.
+
 Genesis works in meters, so the parts are scaled by 0.001 and results are
 printed back in mm. Each convex piece is written as its real hull. Contacts
 default to the stiffest Genesis allows (2 x dt): with the default 10 ms
