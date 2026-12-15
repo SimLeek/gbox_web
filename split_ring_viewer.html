@@ -161,6 +161,11 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label><span class="tip" title="Air around the gears">Ambient, &deg;C</span><input id="amb" type="text" value="25" inputmode="decimal"></label>
         <label><span class="tip" title="Heat the housing skin sheds, per m&sup2; per K. Still air: about 10. 0 = open gears">Housing cooling, W/m&sup2;K</span><input id="hc" type="text" value="10" inputmode="decimal"></label>
       </div>
+      <div class="row">
+        <label><span class="tip" title="Motor power at full speed; its torque (power / speed) is held from 0 up. Empty = the power this design needs">Motor, W</span><input id="mp" type="text" value="" inputmode="decimal"></label>
+        <label><span class="tip" title="Motor rotor inertia, from its datasheet">Rotor, kg&middot;cm&sup2;</span><input id="mj" type="text" value="" inputmode="decimal"></label>
+        <label><span class="tip" title="What the output turns, about its axis">Load, kg&middot;m&sup2;</span><input id="lj" type="text" value="" inputmode="decimal"></label>
+      </div>
       <label>Gear material<select id="gmat"></select></label>
       <details><summary>Gear Material Overrides</summary>
         <p class="note">Empty = data sheet value.</p>
@@ -350,7 +355,7 @@ const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "wt",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2, sh) {
@@ -723,7 +728,7 @@ let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
 const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", sedge: "plain",
-              gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", life: "plain"};
+              gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", mp: "plain", mj: "plain", lj: "plain", life: "plain"};
 const UNIT = {};
 function setLock(f, on) {
   LOCK[f] = on;
@@ -912,6 +917,11 @@ function housingOf(s, p, gearMat) {
   if (!T) { s.housingError = "Ring 2 turns with ring 1, so it has no output torque: no housing."; return null; }
   return SH.design(g, T, p.target, gearMat.bendAllow / MA.BEND_OF_YIELD);
 }
+function motionOf(S) {
+  if (!S || !S.result || !(S.params.rpm > 0)) return null;
+  const mp = val("mp"), mj = val("mj"), lj = val("lj");
+  return SR.motion(S.result, S.params, {powerW: mp > 0 ? mp : 0, rotorJ: mj > 0 ? mj * 1e-4 : 0, loadJ: lj > 0 ? lj : 0});
+}
 function renderStrength() {
   const ul = $("strength");
   {
@@ -961,10 +971,22 @@ function renderStrength() {
     const e = a.eff, lk = '<span class="bad">locks</span>';
     rows.push(['<span class="tip" title="Output power / input power. Back-driven: output turned by the load. Locks = it cannot turn that way">Efficiency</span>',
                (e.forward > 0 ? pct(e.forward) : lk) + " driven, " + (e.locks ? lk : pct(e.back)) + " back-driven"]);
-    if (a.powerIn > 0 && e.forward > 0) rows.push(['<span class="tip" title="Tooth friction loss, turned into heat. Tooth heat uses VDI 2736 with its plastic-on-plastic constant, the same for every plastic: none is published per plastic">Heat made</span>', UN.fmt(a.lossW, 3) + " W of " + UN.fmt(a.powerIn, 3) + " W in" +
+    if (a.powerIn > 0 && e.forward > 0) rows.push(['<span class="tip" title="Friction and air drag loss, turned into heat. Tooth heat uses VDI 2736 with its plastic-on-plastic constant, the same for every plastic: none is published per plastic">Heat made</span>', UN.fmt(a.lossW, 3) + " W of " + UN.fmt(a.powerIn, 3) + " W in" +
       (a.support.lossW > 0 ? "<br><small>" + UN.fmt(a.support.lossW, 3) + " W from holding the planets</small>" : "") +
       (a.carrier && a.carrier.lossFw > 0 ? "<br><small>" + UN.fmt(a.carrier.lossFw, 3) + " W in carrier bearings</small>" : "") +
-      (e.dragW > 0.005 * a.lossW ? "<br><small>" + UN.fmt(e.dragW, 3) + " W of that from planets flung out by spin: slows it, never locks it</small>" : "")]);
+      (e.windW > 0.005 * a.lossW ? "<br><small>" + UN.fmt(e.windW, 3) + " W air drag</small>" : "") +
+      (e.dragW > 0.005 * a.lossW ? "<br><small>" + UN.fmt(e.dragW, 3) + " W of that from spin and air: slows it, never locks it</small>" : "")]);
+    const mo = motionOf(STR);
+    if (mo) {
+      const NAME = {rotor: "rotor", load: "load", sun1: "sun 1", sun2: "sun 2", ring1: "ring 1", ring2: "ring 2", planets: "planets"};
+      const share = Object.keys(mo.parts).filter(k => mo.parts[k] >= 0.05 * mo.J).sort((x, y) => mo.parts[y] - mo.parts[x])
+        .map(k => NAME[k] + " " + Math.round(100 * mo.parts[k] / mo.J) + "%").join(", ");
+      const sec = x => x === Infinity ? '<span class="bad">never</span>' : UN.fmt(x, 3) + " s";
+      rows.push(['<span class="tip" title="Everything the motor spins, seen at the motor shaft: each part times (its speed / motor speed)&sup2;">Inertia at motor</span>',
+                 UN.fmt(mo.J * 1e4, 3) + " kg&middot;cm&sup2;<br><small>" + share + "</small>"]);
+      rows.push(['<span class="tip" title="No load torque. Motor torque ' + UN.fmt(mo.torque * 1e3, 3) + ' mNm held from 0 up, and the same to brake. Tooth friction and spin and air drag included">0 to ' + UN.fmt(STR.params.rpm, 4) + " rpm</span>",
+                 (mo.stuck ? '<span class="bad">never</span><small> friction takes the torque</small>' : sec(mo.up)) + ", brake to 0 in " + sec(mo.down) + (mo.selfLocks ? "<br><small>Self-locks: the load cannot push back</small>" : "")]);
+    }
   }
   {
     const S = a.support, nm = {s1: "sun 1", r1: "ring 1", s2: "sun 2", r2: "ring 2"};
@@ -1174,7 +1196,7 @@ sizeDesign();
 D = design();
 renderChecks();
 renderStrength();
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });
@@ -1197,7 +1219,7 @@ $("res").addEventListener("change", () => { if ($("res").value !== "") loadResul
 search();
 $("opt").onclick = () => { OPT = {max: true}; refresh(); };
 $("effchart").addEventListener("click", e => { const i = e.target && e.target.getAttribute && e.target.getAttribute("data-i"); if (i !== null && i !== undefined) pickFront(+i); });
-window.splitRing = {optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
+window.splitRing = {motion: () => motionOf(STR), optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
   parseTarget, loadResult, results: () => LAST, driveErr: () => driveErr(drive()), speed: () => SPEED};
 try {
   if (!(window.THREE && THREE.OrbitControls)) throw new Error("no library");

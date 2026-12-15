@@ -94,6 +94,36 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
   checks. Otherwise driven efficiency = P_out / (P_in,mesh + all bearing and holding
   losses), spin drag included, and every heat check runs. Back-driven uses the torque
   part only (spin drag is gone at a standstill, where self-locking is decided).
+- Air drag (windage). Each turning part is a free disk, both faces: power =
+  0.5 Cm rho w^3 R^5 (minus Ri^5 for a ring), Cm = 3.87 / sqrt(Re) laminar,
+  0.146 / Re^0.2 above Re = 3e5, Re = w R^2 / nu, air at 20 C (rho 1.2 kg/m^3, nu
+  1.5e-5 m^2/s). Parts: both suns and rings at their own speeds, each planet (P1 and P2
+  at the planet's own spin), and the planets' orbit as a disk out to the planet tips at
+  carrier speed. Source: DTIC AD0766083, quoted as printed (OCR): "giving a moment
+  coefficient Cm = 3.87/R n/2." (Cochran, laminar), "which yields a moment coefficient
+  Cm = 0.146/Rn 1/5" (von Karman, turbulent), "Reynolds number, Rn = wR2/V". It is spin
+  drag: it costs efficiency and heat, never locks. A real housing traps air that turns
+  with the gears, so this is high. Size check, NASA TM 81426 (jet-oiled spur gears, so
+  more than air alone): "Windage reaches a maximum of 8 percent of the system loss at
+  maximum speed for the 10-cm pinion" and "and 18 percent for the 41-cm pinion."
+- Sliding tooth loss does not change with size at a fixed torque and speed: tooth force
+  goes as T / r and sliding speed as w m, so F v goes as T w m / r = T w 2 / z. That is
+  why mesh efficiency is a fixed 1 - mu H_V. What makes bigger gears more efficient is
+  the planet pins and needles (fixed size, less force), until air drag (R^5) turns it.
+- Not counted: oil churning (the oiled setting means an oil film, not a bath; a bath
+  adds a loss that grows with how deep the gears dip), polymer hysteresis and rolling
+  (EHL) loss in the oil film.
+- Inertia and speed-up. Each part is a solid (or ring) cylinder of the gear material at
+  its pitch (or root and wall) size; at the motor shaft it counts J (w_part / w_motor)^2,
+  and each planet adds its orbit m cd^2. Steady efficiency does not depend on it. With
+  motor power P at full speed w_m (torque T = P / w_m held from 0 up, empty = the power
+  this design needs), rotor inertia and load inertia (at the output, times ratio^2 at
+  the motor), no load torque: J dw/dt = T - c w^2, c = spin and air drag at full speed
+  / w_m^3 (both grow about as w^3). Speeding up, what is behind the teeth costs J /
+  eta_t; braking with the same torque, it pushes back at the back-driven efficiency (0
+  if it self-locks). Closed forms: t_up = J / sqrt(T c) atanh(w_m sqrt(c / T)),
+  t_down = J / sqrt(T c) atan(w_m sqrt(c / T)). "Never" when friction takes 99% of the
+  torque or the motor cannot beat the drag at full speed.
 - Sizing never stops on a locked size: a locked size ranks under every size that turns.
   When no size reaches the target, the page names the reason: locked at every size, or
   too hot (which part, how hot at best, and the limit), or the check that falls short.
@@ -236,21 +266,25 @@ pattern search climbs it (a fine grid never beat it by more than 0.2% in the tes
 The chart under the button shows the best efficiency at each outer diameter; tap a point
 to take that size instead.
 
-Size changes bearing losses, not tooth friction, so the gain is large only where pin
-friction dominates. Start = page sizing (smallest that passes), target SF 1.5, 5 Nm out:
+Size changes bearing losses and air drag, not tooth friction, so the gain is large only
+where pin friction dominates, and air drag (R^5) caps it. Start = page sizing (smallest
+that passes), target SF 1.5, 5 Nm out, air drag counted. Speed-up = 0 to full speed with
+the start design's power, no rotor, no load:
 
-| Design | Face locked 8 mm | Face free |
-|---|---|---|
-| 1,000 rpm, PETG 4 planets 23-39-25-37 plain, oiled | 77.8% to 90.5%, OD 90 to 328 mm | 90.8%, OD 436 mm |
-| 1,000 rpm, PETG 4 planets 22-40-25-39 plain, dry | 48.3% to 58.1%, OD 185 to 344 mm | 59.2%, OD 497 mm |
-| 1,000 rpm, default 8-13-15-24, oiled | 25.4% to 31.3%, OD 131 to 341 mm | 31.7%, OD 492 mm |
-| 10,000 rpm, PETG 3 planets 9-39-10-26 plain, oiled | 92.0% to 92.1%, OD 156 to 158 mm | 92.3%, OD 186 mm |
-| 10,000 rpm, PETG 3 planets 11-40-14-34 needle, dry | 73.9%, no change | 73.9%, no change |
-| 10,000 rpm, nylon 4 planets 18-34-23-37 needle, oiled | 89.8%, no change | 91.9%, OD 190 to 92 mm (module 0.97 mm, face 19.7 mm) |
+| Design | Face locked 8 mm | Face free | Speed-up, start to Max (face free) |
+|---|---|---|---|
+| 1,000 rpm, PETG 4 planets 23-39-25-37 plain, oiled | 77.8% to 90.0%, OD 90 to 306 mm | 90.0%, OD 343 mm | 0.008 to 1.09 s |
+| 1,000 rpm, PETG 4 planets 22-40-25-39 plain, dry | 48.3% to 57.8%, OD 185 to 340 mm | 58.2%, OD 478 mm | 0.21 to 1.34 s |
+| 1,000 rpm, default 8-13-15-24, oiled | 25.4% to 30.5%, OD 131 to 303 mm | 30.6%, OD 318 mm | never (friction) to 8.7 s |
+| 10,000 rpm, PETG 3 planets 9-39-10-26 plain, oiled | 91.9%, no change | 92.1%, OD 156 to 176 mm | 0.12 to 0.17 s |
+| 10,000 rpm, PETG 3 planets 11-40-14-34 needle, dry | 73.7%, no change | 73.7%, no change | 0.29 s |
+| 10,000 rpm, PETG 3 planets 11-40-14-34 needle, oiled | 95.0%, no change | 95.1%, OD 172 to 112 mm (module 1.11 mm, face 14 mm) | 0.25 to 0.077 s |
+| 10,000 rpm, nylon 4 planets 18-34-23-37 needle, oiled | 88.5%, no change | 91.8%, OD 190 to 89 mm (module 0.94 mm, face 20.4 mm) | 1.34 to 0.16 s |
 
-At 10,000 rpm the sized design is already at or near the peak, because heat and spin
-already push the size there. Dry designs stay near their tooth friction limit (about
-74% for 11-40-14-34) whatever the size.
+At 10,000 rpm the best designs are small: air drag and heat cap the size, and a fine
+module with a wide face wins, which also cuts inertia. At 1,000 rpm the gain comes from
+3 to 4x the diameter, and the planets' inertia then makes speed-up 6 to 140x slower.
+Dry designs stay near their tooth friction limit (about 74% for 11-40-14-34).
 
 ### Needle bearings
 

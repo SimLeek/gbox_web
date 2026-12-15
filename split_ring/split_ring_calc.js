@@ -13,8 +13,8 @@
  * lib/gear_losses.js) in the carrier frame. With the planet as the junction, the work
  * equation sum(T k) = 0 becomes sum(f(T_m k_m)) = 0 with f(x) = eta x when member m drives
  * its mesh (x > 0) and x / eta when the planet drives it. Together with sum(T) = 0 this
- * gives the real torques, forward and back-driven. Planet bearing and churning losses
- * are not counted. */
+ * gives the real torques, forward and back-driven. Bearing, holding and air drag losses
+ * are added in analyse(); oil bath churning is not counted. */
 (function (root) {
   "use strict";
   const U = root.gbox || {};
@@ -143,6 +143,21 @@
     if (pin) { out.pin = pin / 2; out.bore = pin / 2 + CARRIER.boreClear / 2; }
     return out;
   }
+  /* air drag (windage) of a part spinning at w (rad/s): a free disk, both faces,
+   * radius R, inner radius Ri for a ring (m). Torque M = 0.5 Cm rho w^2 R^5, so power
+   * w M grows as w^3 R^5. Cm from DTIC AD0766083 (free disk): "Cm = 3.87/R n/2"
+   * (Cochran, laminar) and "Cm = 0.146/Rn 1/5" (von Karman, turbulent), with
+   * "Rn = wR2/V"; laminar below Re 3e5. Air at 20 C. A real housing traps air that
+   * turns with the gears, so this is high (more so when the housing is close). */
+  const AIR = {rho: 1.2, nu: 1.5e-5, reT: 3e5};
+  function windage(w, R, Ri) {
+    w = Math.abs(w); if (!(w > 0) || !(R > 0)) return 0;
+    const Re = w * R * R / AIR.nu, Cm = Re < AIR.reT ? 3.87 / Math.sqrt(Re) : 0.146 / Math.pow(Re, 0.2);
+    const r5 = Math.pow(R, 5) - (Ri > 0 ? Math.pow(Ri, 5) : 0);
+    return 0.5 * Cm * AIR.rho * w * w * w * r5;
+  }
+  /* mass moment of inertia of a solid (or ring) cylinder, density rho, face h (m) */
+  const Jcyl = (rho, R, h, Ri) => rho * Math.PI * h / 2 * (Math.pow(R, 4) - (Ri > 0 ? Math.pow(Ri, 4) : 0));
   const REVERSED_BEND = 0.7;   /* teeth bent both ways each turn (idler-like planets) */
   /* smallest wall when the page gives none (params.smallestWall, mm): two 0.4 mm nozzle lines */
   const DEFAULT_SMALLEST_WALL_MM = 0.8;
@@ -543,7 +558,27 @@
      * friction beats the input at any torque and the drive locks. Spin drag is a fixed
      * power on top: eff = P_out / (P_in,mesh + all bearing and holding losses). Back-driven:
      * torque losses only, since spin drag is gone when it stands still (self-locking). */
-    const lossTot = lossSupFw + car.lossFw, ltFw = Math.min(lossTot, lossSupFwT + car.lossFwT), dragFw = lossTot - ltFw;
+    /* air drag of every turning part, at its speed in the housing (rad/s): suns, rings,
+     * each planet (P1 and P2 faces) and the planets' orbit, taken as a disk out to the
+     * planet tips at carrier speed. Spin drag only: it never locks the drive. */
+    const wOf = m => wc + k[m] * qw, wP = wc + qw, tipP1 = m1 * (P1 / 2 + 1) * mm, tipP2 = m2 * (P2 / 2 + 1) * mm;
+    const ringOut = (R, mod) => mod * (R / 2 + 1.25) * mm + t * mm;
+    const wind = {s1: windage(wOf("s1"), m1 * (S1 / 2 + 1) * mm), s2: p.sun2 ? windage(wOf("s2"), m2 * (S2 / 2 + 1) * mm) : 0,
+      r1: windage(wOf("r1"), ringOut(R1, m1), m1 * (R1 / 2 - 1) * mm), r2: windage(wOf("r2"), ringOut(R2, m2), m2 * (R2 / 2 - 1) * mm),
+      planets: N * (windage(wP, tipP1) + windage(wP, tipP2)), orbit: windage(wc, cd + Math.max(tipP1, tipP2))};
+    const windW = Object.values(wind).reduce((a, x) => a + x, 0);
+    /* inertia seen at the input shaft (kg m^2): each part's J times (its speed / input
+     * speed)^2; planets add their orbit m cd^2. Steady efficiency does not depend on it. */
+    const Jp = {sun1: 0, sun2: 0, ring1: 0, ring2: 0, planets: 0};  /* at the input shaft */
+    if (rho > 0) {
+      const wi = win || 1e-30, add = (part, J, w) => { Jp[part] += J * (w / wi) * (w / wi); };
+      add("sun1", Jcyl(rho, rp.s1 / cr, bm), wOf("s1")); if (p.sun2) add("sun2", Jcyl(rho, rp.s2 / cr, bm), wOf("s2"));
+      add("ring1", Jcyl(rho, ringOut(R1, m1), bm, rp.r1 / cr), wOf("r1")); add("ring2", Jcyl(rho, ringOut(R2, m2), bm, rp.r2 / cr), wOf("r2"));
+      const rP1 = m1 * P1 / 2 * mm, rP2 = m2 * P2 / 2 * mm, mP = rho * Math.PI * bm * (rP1 * rP1 + rP2 * rP2);
+      add("planets", N * (Jcyl(rho, rP1, bm) + Jcyl(rho, rP2, bm)), wP); add("planets", N * mP * cd * cd, wc);
+    }
+    const Jin = Object.values(Jp).reduce((a, x) => a + x, 0), Jout = Jin / (ratio * ratio);
+    const lossTot = lossSupFw + car.lossFw + windW, ltFw = Math.min(lossTot - windW, lossSupFwT + car.lossFwT), dragFw = lossTot - ltFw;
     const etaT = fw.eff - (pInFw > 0 ? ltFw / pInFw : 0), pOut = fw.eff * pInFw;
     const effFw = !(etaT > 0) ? etaT : pInFw > 0 ? pOut / (pInFw + lossTot) : fw.eff;
     const effBk = bk.eff - (pInBk > 0 ? Math.min(lossSupBk + car.lossBk, lossSupBkT + car.lossBkT) / pInBk : 0);
@@ -558,7 +593,7 @@
     }
     if (mu > 0 && win > 0 && etaT > 0) {
       const amb = p.ambient === undefined ? 25 : p.ambient, lim = p.heatLimit === undefined ? Infinity : p.heatLimit;
-      const totalLoss = MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw, h = p.housingH || 0;
+      const totalLoss = MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW, h = p.housingH || 0;
       if (h > 0 && totalLoss > 0) {
         housingRise = totalLoss / (h * areaM2);
         checks.push({name: "Housing heat", kind: "heat", stress: housingRise, allow: lim - amb, sf: (lim - amb) / housingRise, temp: amb + housingRise, limit: lim, ambient: amb});
@@ -649,11 +684,37 @@
     const lockC = checks.find(c => c.kind === "lock"); if (lockC) worst = lockC;  /* nothing else matters if it cannot turn */
     return {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
             housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(aw)}, outerDiameter: 2 * rOut, shift: sh,
-            eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), lockFw: mu > 0 && win > 0 && !(etaT > 0), torquePart: etaT, dragW: dragFw, meshForward: fw.eff, meshBack: bk.eff},
+            eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), lockFw: mu > 0 && win > 0 && !(etaT > 0), torquePart: etaT, dragW: dragFw, windW, wind, meshForward: fw.eff, meshBack: bk.eff},
             support: {carrier: carrierHolds, R: Rp, holder, Fsup, lossW: lossSupFw, spinRpm: wc * 30 / Math.PI}, carrier: car, sunHold, v, Kv, loss, heat,
-            lossW: MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw, powerIn: etaT > 0 ? pInFw + lossTot : pInFw, housingRise, housingArea: areaM2};
+            inertia: {out: Jout, in: Jin, parts: Jp}, lossW: MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW - (etaT > 0 ? 0 : dragFw), powerIn: etaT > 0 ? pInFw + lossTot : pInFw, housingRise, housingArea: areaM2};
   }
 
+  /* speed-up and braking at the input shaft. m: {powerW: motor power at full speed (its
+   * torque P / w is held from 0 to full speed), rotorJ: motor rotor (kg m^2), loadJ: load
+   * at the output (kg m^2)}. No load torque. Speeding up, what sits behind the teeth
+   * costs J / eta (torque part of the driven efficiency); braking, it pushes back through
+   * the teeth at the back-driven efficiency (0 if it self-locks). Spin and air drag
+   * (eff.dragW at full speed) taken as w^3: it slows the speed-up and helps the brake.
+   * J dw/dt = T -/+ c w^2 gives closed forms (atanh up, atan down). */
+  function motion(r, p, m) {
+    const wm = (p.rpm || 0) * Math.PI / 30;
+    if (!(wm > 0) || !r || !r.inertia) return null;
+    const P = m.powerW > 0 ? m.powerW : r.powerIn, T = P / wm, c = (r.eff.dragW || 0) / (wm * wm * wm);
+    const Jr = m.rotorJ > 0 ? m.rotorJ : 0, Jl = (m.loadJ > 0 ? m.loadJ : 0) * r.ratio * r.ratio, Jg = r.inertia.in;
+    const etaU = r.eff.torquePart, etaB = Math.max(0, r.eff.back);
+    const parts = Object.assign({rotor: Jr, load: Jl}, r.inertia.parts);
+    let top = "rotor"; for (const k in parts) if (parts[k] > parts[top]) top = k;
+    const out = {powerW: P, torque: T, J: Jr + Jg + Jl, parts, top, up: Infinity, down: 0};
+    out.stuck = !(etaU > 0.01);  /* friction takes 99% of the torque or more */
+    if (!out.stuck) {
+      const Ju = Jr + (Jg + Jl) / etaU, x = wm * Math.sqrt(c / T);
+      out.up = c > 0 ? (x < 1 ? Ju / Math.sqrt(T * c) * Math.atanh(x) : Infinity) : Ju * wm / T;
+    }
+    const Jd = Jr + (Jg + Jl) * etaB;
+    out.down = c > 0 ? Jd / Math.sqrt(T * c) * Math.atan(wm * Math.sqrt(c / T)) : Jd * wm / T;
+    out.selfLocks = !(r.eff.back > 0);
+    return out;
+  }
   /* sizes what is unlocked. lock: {m1, b, t} booleans. Every gear check (bending,
    * surface, heat) gets safer as the module or face width grows, so the smallest value
    * that meets the target is found by bisection (on a log scale). */
@@ -771,7 +832,7 @@
     return out;
   }
 
-  const api = {boreSpread, optimize, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
+  const api = {boreSpread, optimize, motion, windage, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;
