@@ -194,12 +194,12 @@ def extrude_ring(outline, rot, r_out, z0, z1):
     return m
 
 
-def carrier_plate(cd, phis, hole_r, r_in, r_out, z0, z1, seg=720):
-    """Flat ring from r_in to r_out with a round hole of hole_r at radius cd on
+def carrier_plate(pin_circle_radius, phis, hole_r, r_in, r_out, z0, z1, seg=720):
+    """Flat ring from r_in to r_out with a round hole of hole_r at radius pin_circle_radius on
     each angle in phis. Built in columns of angle: each column holds the plate
     from r_in to a and from b to r_out, where a..b is the hole (a = b off it)."""
     m = Mesh()
-    beta = math.asin(min(1.0, hole_r / cd))
+    beta = math.asin(min(1.0, hole_r / pin_circle_radius))
     tau = 2.0 * math.pi
     angs = set(round((tau * i / seg) % tau, 12) for i in range(seg))
     for f in phis:
@@ -211,13 +211,13 @@ def carrier_plate(cd, phis, hole_r, r_in, r_out, z0, z1, seg=720):
         for k, f in enumerate(phis):
             d = (t - f + math.pi) % tau - math.pi
             if abs(d) <= beta + 1e-9:
-                sd = cd * math.sin(d)
+                sd = pin_circle_radius * math.sin(d)
                 root = math.sqrt(max(0.0, hole_r * hole_r - sd * sd))
                 if abs(d) >= beta - 1e-9:
                     root = 0.0
-                c = cd * math.cos(d)
+                c = pin_circle_radius * math.cos(d)
                 return k, c - root, c + root
-        rm = cd * math.cos(beta)
+        rm = pin_circle_radius * math.cos(beta)
         return None, rm, rm
 
     def P(r, t, z):
@@ -368,12 +368,12 @@ def main():
     alpha = math.radians(a.alpha)
     sun2 = not a.no_sun2
     X, aw, cdr, HA = shift_set(S1, P1, S2, P2, a.xs1, a.xp1, a.xp2, alpha, sun2)
-    cd = m1 * (S1 + P1) / 2.0 * cdr
+    pin_circle_radius = m1 * (S1 + P1) / 2.0 * cdr
 
     print("teeth: S1=%d P1=%d R1=%d | S2=%d P2=%d R2=%d | planets=%d"
           % (S1, P1, R1, S2, P2, R2, N))
     print("module: m1=%.4f mm  m2=%.4f mm  (m2/m1=%.4f)  center distance=%.4f mm"
-          % (m1, m2, m2 / m1, cd))
+          % (m1, m2, m2 / m1, pin_circle_radius))
     print("shift (modules): sun1 %.3f P1 %.3f ring1 %.3f | sun2 %.3f P2 %.3f ring2 %.3f | "
           "working angle %.3f deg, tips sun/P1 %.3f, P2/sun2 %.3f"
           % (X["s1"], X["p1"], X["r1"], X["s2"], X["p2"], X["r2"], math.degrees(aw), HA["p1"], HA["p2"]))
@@ -386,7 +386,7 @@ def main():
 
     # planet tip clearance (positive is clear), each stage
     for tag, s, p, m, key in (("stage 1", S1, P1, m1, "p1"), ("stage 2", S2, P2, m2, "p2")):
-        gap = 2.0 * cd * math.sin(math.pi / N) - m * (p + 2.0 * (HA[key] + X[key]))
+        gap = 2.0 * pin_circle_radius * math.sin(math.pi / N) - m * (p + 2.0 * (HA[key] + X[key]))
         print("%s planet tip gap: %.3f mm%s" % (tag, gap, "" if gap > 0 else "  <-- PLANETS COLLIDE"))
 
     # pose: sun 1 turned by theta, ring 1 held at 0
@@ -489,11 +489,11 @@ def main():
     if lin_t > 0:
         linings = Mesh()
         for i in range(N):
-            linings.add(tube(bore, pin_bore, cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i]), z0, z3))
+            linings.add(tube(bore, pin_bore, pin_circle_radius * math.cos(p_pos[i]), pin_circle_radius * math.sin(p_pos[i]), z0, z3))
         parts["linings"] = linings
         print("linings: %.2f mm bore, %.2f mm outside, %.2f mm long" % (2 * pin_bore, 2 * bore, z3 - z0))
     for i in range(N):
-        cx, cy = cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i])
+        cx, cy = pin_circle_radius * math.cos(p_pos[i]), pin_circle_radius * math.sin(p_pos[i])
         pm = Mesh()
         g1 = gear_outline(P1, m1, alpha, bl1, False, X["p1"], HA["p1"])
         g2 = gear_outline(P2, m2, alpha, bl2, False, X["p2"], HA["p2"])
@@ -512,10 +512,10 @@ def main():
         # holds the pin, 2 mm of plate round it, 3 mm thick, 0.5 mm off the gears
         pr, t, cl = a.pin / 2.0, 3.0, 0.5
         for nm, za in (("carrier_bottom", z0 - cl - t), ("carrier_top", z3 + cl)):
-            parts[nm] = carrier_plate(cd, p_pos, pr, max(0.0, cd - pr - 2.0), cd + pr + 2.0, za, za + t)
+            parts[nm] = carrier_plate(pin_circle_radius, p_pos, pr, max(0.0, pin_circle_radius - pr - 2.0), pin_circle_radius + pr + 2.0, za, za + t)
         pins = Mesh()
         for i in range(N):
-            pins.add(cylinder(pr, cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i]),
+            pins.add(cylinder(pr, pin_circle_radius * math.cos(p_pos[i]), pin_circle_radius * math.sin(p_pos[i]),
                               z0 - cl - t, z3 + cl + t))
         parts["pins"] = pins
     if a.carrier == "mid":
@@ -524,8 +524,8 @@ def main():
         hole = axle_r + 0.25
         t = min(3.0, a.gap)
         zc = z1 + (a.gap - t) / 2.0
-        parts["carrier"] = carrier_plate(cd, p_pos, hole, max(0.0, cd - hole - 2.0),
-                                         cd + hole + 2.0, zc, zc + t)
+        parts["carrier"] = carrier_plate(pin_circle_radius, p_pos, hole, max(0.0, pin_circle_radius - hole - 2.0),
+                                         pin_circle_radius + hole + 2.0, zc, zc + t)
 
     os.makedirs(a.out, exist_ok=True)
     allm = Mesh()
@@ -544,12 +544,12 @@ def main():
             (axs[0], "stage 1 (sun 1, P1, ring 1)",
              [(gear_outline(S1, m1, alpha, bl1, False, X["s1"], HA["s1"]), sun1_rot, 0, 0)]
              + [(gear_outline(P1, m1, alpha, bl1, False, X["p1"], HA["p1"]), p1_rot[i],
-                 cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i])) for i in range(N)]
+                 pin_circle_radius * math.cos(p_pos[i]), pin_circle_radius * math.sin(p_pos[i])) for i in range(N)]
              + [(gear_outline(R1, m1, alpha, bl1, True, X["r1"]), ring1_rot, 0, 0)]),
             (axs[1], "stage 2 (%sP2, ring 2)" % ("sun 2, " if sun2 else ""),
              ([(gear_outline(S2, m2, alpha, bl2, False, X["s2"], HA["s2"]), sun2_rot, 0, 0)] if sun2 else [])
              + [(gear_outline(P2, m2, alpha, bl2, False, X["p2"], HA["p2"]), p2_rot[i],
-                 cd * math.cos(p_pos[i]), cd * math.sin(p_pos[i])) for i in range(N)]
+                 pin_circle_radius * math.cos(p_pos[i]), pin_circle_radius * math.sin(p_pos[i])) for i in range(N)]
              + [(gear_outline(R2, m2, alpha, bl2, True, X["r2"]), ring2_rot, 0, 0)])):
             for ol, rot, cx, cy in items:
                 xy = np.array(to_xy(ol, rot, cx, cy) + to_xy(ol[:1], rot, cx, cy))
