@@ -727,11 +727,13 @@
     for (const pr of sh.problems) flags.push(pr.text + ".");
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
     const lockC = checks.find(c => c.kind === "lock"); if (lockC) worst = lockC;  /* nothing else matters if it cannot turn */
-    return {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
+    const res = {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
             housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(aw)}, outerDiameter: 2 * rOut, shift: sh,
             eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), lockFw: mu > 0 && win > 0 && !(etaT > 0), torquePart: etaT, dragW: dragFw, windW, wind, churnW, churn: churnP, oil: {level: lvl, cSt: nu * 1e6, V0: oilV0}, meshForward: fw.eff, meshBack: bk.eff},
             support: {carrier: carrierHolds, R: Rp, holder, Fsup, lossW: lossSupFw, spinRpm: wc * 30 / Math.PI}, carrier: car, sunHold, v, Kv, loss, heat,
             inertia: {out: Jout, in: Jin, parts: Jp}, lossW: MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW + churnW - (etaT > 0 ? 0 : dragFw), powerIn: etaT > 0 ? pInFw + lossTot : pInFw, housingRise, housingArea: areaM2};
+    speedLimits(res, p);
+    return res;
   }
 
   /* speed-up and braking at the input shaft. m: {powerW: motor power at full speed (its
@@ -760,6 +762,28 @@
     out.selfLocks = !(r.eff.back > 0);
     return out;
   }
+  /* speed-up limits as a check, so sizing and Max efficiency keep to them. p.speedUp =
+   * {min, max} seconds (either may be empty) with p.motor = {powerW, rotorJ, loadJ} as in
+   * motion(). Max: fast response; min: momentum (a heavier, slower set). SF here is the
+   * target times the share of the limit left, so it passes exactly inside the limits. */
+  function speedLimits(r, p) {
+    if (p.minModule > 0 && Math.min(r.m1, r.m2) < p.minModule - 1e-9)
+      r.flags.push("Module " + Math.min(r.m1, r.m2).toFixed(2) + " mm is under the smallest printable, " + p.minModule + " mm.");
+    const L = p.speedUp || {}, lo = L.min > 0 ? L.min : 0, hi = L.max > 0 ? L.max : Infinity;
+    if (!(lo > 0) && hi === Infinity) return;
+    const mo = motion(r, p, p.motor || {});
+    if (!mo) return;
+    const t = mo.stuck ? Infinity : mo.up, tg = p.target > 0 ? p.target : 1;
+    const sf = t === Infinity ? 0 : tg * Math.min(hi / t, lo > 0 ? t / lo : Infinity);
+    r.checks.push({name: "Speed-up time", kind: "time", stress: t, allow: hi, min: lo, sf, slow: t > hi, fast: t < lo});
+    r.motion = mo;
+    if (!r.worst || sf < r.worst.sf) { const lockC = r.checks.find(c => c.kind === "lock"); r.worst = lockC || r.checks[r.checks.length - 1]; }
+  }
+  /* smallest module 1 that keeps both stages at or above p.minModule (mm) */
+  function moduleFloor(p) {
+    if (!(p.minModule > 0)) return 0;
+    return p.minModule * Math.max(1, (p.S2 + p.P2) / (p.S1 + p.P1));
+  }
   /* sizes what is unlocked. lock: {m1, b, t} booleans. Every gear check (bending,
    * surface, heat) gets safer as the module or face width grows, so the smallest value
    * that meets the target is found by bisection (on a log scale). */
@@ -777,7 +801,7 @@
       if (key && isFinite(gearSf(r))) {
         /* safety need not grow with size (spin force grows faster than the teeth), so
          * scan a log grid for the first size that meets the target, then bisect */
-        const lo0 = Math.log(key === "m1" ? 0.02 : 0.05), hi0 = Math.log(key === "m1" ? 500 : 5000), n = 60;
+        const lo0 = Math.log(key === "m1" ? Math.max(0.02, moduleFloor(q)) : 0.05), hi0 = Math.log(key === "m1" ? 500 : 5000), n = 60;
         let anyLock = false;
         const at = x => { q[key] = Math.exp(x); const y = analyse(q); if (y.eff.lockFw) anyLock = true; return gearSf(y); };
         let lo = null, hi = null, best = lo0, bestSf = -Infinity;
@@ -823,7 +847,8 @@
     const ok = r => !r.eff.lockFw && r.checks.every(c => c.kind === "wall" || c.sf >= target);
     const m0 = Math.log(q0.m1), b0 = Math.log(q0.b);
     /* module within 5x of the sized one, face 2 to 80 mm */
-    const mr = vm ? [m0 - Math.log(5), m0 + Math.log(5)] : [m0, m0], br = vb ? [Math.log(2), Math.log(80)] : [b0, b0];
+    const mf = moduleFloor(q0) > 0 ? Math.log(moduleFloor(q0)) : -Infinity;  /* smallest printable */
+    const mr = vm ? [Math.max(mf, m0 - Math.log(5)), Math.max(mf, m0) + Math.log(5)] : [m0, m0], br = vb ? [Math.log(2), Math.log(80)] : [b0, b0];
     const clamp = (x, r) => Math.min(r[1], Math.max(r[0], x));
     const M1 = lm => vm ? Math.exp(lm) : q0.m1, B = lb => vb ? Math.exp(lb) : q0.b;  /* a locked one stays exact */
     const cache = new Map();
@@ -877,7 +902,7 @@
     return out;
   }
 
-  const api = {boreSpread, optimize, motion, windage, churn, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
+  const api = {boreSpread, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;

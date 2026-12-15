@@ -312,8 +312,22 @@ Same designs, oiled (mu 0.04), 32 cSt, module and face free. Start = page sizing
 | PETG 3 planets 11-40-14-34 needle | 95.0% to 95.1%, OD 112 mm | 91.1% to 94.1%, OD 87 mm | 75.5% to 92.5%, OD 56 mm | 76.1% (too hot) to 89.5%, OD 44 mm |
 | Nylon 4 planets 18-34-23-37 needle | 88.5% to 91.8%, OD 89 mm | 78.4% to 88.2%, OD 93 mm | no size passes | no size passes |
 
-A bath costs most where planets orbit fast; the best sizes shrink as it deepens. Below
-about 1 mm module the teeth may not print well: not checked yet.
+A bath costs most where planets orbit fast; the best sizes shrink as it deepens. Those
+picks use modules of 0.43 to 0.55 mm. With "Smallest module" at 0.8 mm (the page
+default), the needle design at a 25% bath picks 92.0%, OD 81 mm, module 0.80 mm, face
+22 mm, and at 50% no size passes.
+
+- Smallest module: both stages stay at or above it in sizing and in Max efficiency
+  (module 1 at least the floor x (S2+P2)/(S1+P1) when stage 2 is the finer one). A
+  typed module under it is flagged. Default 0.8 mm (2 x a 0.4 mm nozzle; set your own).
+- Speed-up min and max: a check that passes only when 0 to full speed takes between
+  them (with the Motor, Rotor and Load inputs, or the power this design needs). Max is
+  for fast response, min for momentum. Sizing and Max efficiency keep to it.
+- Oil film vs dry lube: "Oiled" with a 0% bath means a thin oil film on the teeth, at
+  mu 0.04 (the VDI 2736 oil value), no churning. A PTFE dry film is not that: "Depending
+  on the material selected, the coefficient of friction ranges from 0.05 to 0.20."
+  (Machine Design, "Dry-film lubrication: PTFE"). To model it, untick Oiled and type mu
+  0.05 to 0.2.
 
 ![oil bath at 10,000 rpm](docs/oil_bath.png)
 

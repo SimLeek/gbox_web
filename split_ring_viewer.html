@@ -170,6 +170,11 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label><span class="tip" title="Motor rotor inertia, from its datasheet">Rotor, kg&middot;cm&sup2;</span><input id="mj" type="text" value="" inputmode="decimal"></label>
         <label><span class="tip" title="What the output turns, about its axis">Load, kg&middot;m&sup2;</span><input id="lj" type="text" value="" inputmode="decimal"></label>
       </div>
+      <div class="row">
+        <label><span class="tip" title="Speed-up 0 to full speed at least this long: momentum. Empty = no limit">Speed-up min, s</span><input id="tmin" type="text" value="" inputmode="decimal"></label>
+        <label><span class="tip" title="Speed-up 0 to full speed at most this long: fast response. Empty = no limit">Speed-up max, s</span><input id="tmax" type="text" value="" inputmode="decimal"></label>
+        <label><span class="tip" title="Smallest module your printer makes well, both stages. Sizing and Max efficiency stay at or above it. Empty = no limit">Smallest module, mm</span><input id="mmin" type="text" value="0.8" inputmode="decimal"></label>
+      </div>
       <label>Gear material<select id="gmat"></select></label>
       <details><summary>Gear Material Overrides</summary>
         <p class="note">Empty = data sheet value.</p>
@@ -359,7 +364,7 @@ const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "wt",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2, sh) {
@@ -732,7 +737,7 @@ let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
 const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", sedge: "plain",
-              gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", mp: "plain", mj: "plain", lj: "plain", ol: "plain", ov: "plain", life: "plain"};
+              gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", mp: "plain", mj: "plain", lj: "plain", ol: "plain", ov: "plain", tmin: "plain", tmax: "plain", mmin: "plain", life: "plain"};
 const UNIT = {};
 function setLock(f, on) {
   LOCK[f] = on;
@@ -841,12 +846,14 @@ function sizeDesign() {
              m1: good(m1) ? m1 : 1, b: good(b) ? b : 8, t: good(t) ? t : 3,
              rpm: good(rpm) ? rpm : 0, mu: good(mu) ? mu : 0, ambient: isFinite(amb) ? amb : 25, heatLimit: gearMat.heat, housingH: good(hc) ? hc : 0,
              oilLevel: val("ol") > 0 ? val("ol") / 100 : 0, oilCst: val("ov") > 0 ? val("ov") : 32,
+             minModule: val("mmin") > 0 ? val("mmin") : 0, speedUp: {min: val("tmin") > 0 ? val("tmin") : 0, max: val("tmax") > 0 ? val("tmax") : 0},
+             motor: {powerW: val("mp") > 0 ? val("mp") : 0, rotorJ: val("mj") > 0 ? val("mj") * 1e-4 : 0, loadJ: val("lj") > 0 ? val("lj") : 0},
              bearing: $("brg").value === "needle" ? "needle" : "plain", lifeH: good(val("life")) ? val("life") : 2000,
              smallestWall, screwEdge};
   if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
   let lock = {m1: LOCK.m1 || LOCK.od, b: LOCK.h, t: LOCK.t};
   /* Max efficiency button, or a tap on its chart: fix module 1 and face width there */
-  const fkey = lk => [S1, P1, S2, P2, N, d.inp, d.fix, d.out, sun2, rpm, mu, T, LOCK.tin, target, ks, $("gmat").value, p.bearing, p.carrier, p.oilLevel, p.oilCst, hc, lk.m1, lk.b].join();
+  const fkey = lk => [S1, P1, S2, P2, N, d.inp, d.fix, d.out, sun2, rpm, mu, T, LOCK.tin, target, ks, $("gmat").value, p.bearing, p.carrier, p.oilLevel, p.oilCst, hc, p.minModule, p.speedUp.min, p.speedUp.max, p.motor.powerW, p.motor.rotorJ, p.motor.loadJ, lk.m1, lk.b].join();
   if (OPT) {
     const req = OPT; OPT = null;
     let pick = null;
@@ -908,6 +915,7 @@ function whyUnreachable(a) {
   if (w.kind === "lock") return "Locks at every size: friction beats the input. " + fix + " or lower the ratio.";
   if (w.kind === "heat") return (a.locksSmall ? "Locks when small, too hot when big: " : "Too hot at every size: ") + w.name.replace(/ heat$/, "") + " reaches " +
     (w.temp > 1000 ? "over 1000" : f(w.temp)) + " \u00b0C at best, limit " + f(w.limit) + " \u00b0C. " + fix + " or slow it down.";
+  if (w.kind === "time") return "No size meets the speed-up limits: " + (isFinite(w.stress) ? f(w.stress) + " s at best" : "never reaches full speed") + ". Change the motor, the limits or the load.";
   if (w.kind === "needle") return "No needle bearing size works: " + w.name + ", SF " + f(w.sf) + ". Lower the speed or load, or use plain bearings.";
   return "No size reaches the target: " + w.name + ", SF " + f(w.sf) + ". Lower the speed, torque or friction.";
 }
@@ -924,8 +932,7 @@ function housingOf(s, p, gearMat) {
 }
 function motionOf(S) {
   if (!S || !S.result || !(S.params.rpm > 0)) return null;
-  const mp = val("mp"), mj = val("mj"), lj = val("lj");
-  return SR.motion(S.result, S.params, {powerW: mp > 0 ? mp : 0, rotorJ: mj > 0 ? mj * 1e-4 : 0, loadJ: lj > 0 ? lj : 0});
+  return SR.motion(S.result, S.params, S.params.motor || {});
 }
 function renderStrength() {
   const ul = $("strength");
@@ -1001,6 +1008,12 @@ function renderStrength() {
                S.carrier ? ({mid: "mid plate", pin: "end plates + pins"}[a.carrier.type] || "carrier") : "stage 1: " + st(1) + "<br>stage 2: " + st(2)]);
   }
   for (const c of a.checks) {
+    if (c.kind === "time") {
+      const lim = (c.min > 0 ? UN.fmt(c.min, 3) + " s" : "0") + " to " + (isFinite(c.allow) ? UN.fmt(c.allow, 3) + " s" : "any");
+      rows.push([c.name + "<small>" + (isFinite(c.stress) ? UN.fmt(c.stress, 3) + " s" : "never") + ", limit " + lim + "</small>",
+                 c.slow ? '<span class="bad">too slow</span>' : c.fast ? '<span class="bad">too fast</span>' : '<span class="good">in range</span>']);
+      continue;
+    }
     const used = c.kind === "needle" || c.kind === "lock" ? 1 / c.sf : c.stress / c.allow, k = cls(c.sf);
     let sub = c.kind === "lock" ? "friction takes " + pct(c.stress) + " of the input, the teeth pass " + pct(c.allow) + " (" + pct(used) + ")"
       : c.kind === "needle" ? (c.life ? "life " + UN.fmt(c.stress, 3) + " h of " + UN.fmt(c.allow, 3) + " h target (" + pct(used) + ")"
@@ -1016,7 +1029,7 @@ function renderStrength() {
     if (c.kind === "wall") sub += "<br>bending " + MPa(c.rim) + ", twist " + MPa(c.tau) + ", combined by von Mises";
     rows.push([c.name + bar(used, k) + "<small>" + sub + "</small>", '<span class="' + k + '">SF ' + UN.fmt(c.sf, 3) + "</span>"]);
   }
-  if (a.worst) rows.push(["Weakest", '<span class="' + cls(a.worst.sf) + '">' + a.worst.name + "</span>"]);
+  if (a.worst) rows.push(["Weakest", '<span class="' + cls(a.worst.sf) + '">' + a.worst.name + (a.worst.kind === "time" ? (a.worst.slow ? ": too slow" : a.worst.fast ? ": too fast" : "") : "") + "</span>"]);
   for (const f of a.flags) rows.push(['<span class="mid">' + f + "</span>", ""]);
   ul.innerHTML = rows.map(([l, v]) => "<li><span>" + l + "</span><span>" + v + "</span></li>").join("");
 }
@@ -1202,7 +1215,7 @@ sizeDesign();
 D = design();
 renderChecks();
 renderStrength();
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });

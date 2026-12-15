@@ -77,6 +77,11 @@ test("page: shows inertia at the motor, what dominates it, and both times", () =
   m = ctx.splitRing.motion();
   assert.equal(m.top, "rotor"); close(m.parts.rotor, 0.01, 1e-12);
   assert.ok(/rotor \d+%/.test(els.strength.innerHTML));
+  /* a speed-up max it cannot meet shows as too slow */
+  els.tmax.value = "0.0001"; els.tmax.fire("change");
+  assert.ok(/too slow/.test(els.strength.innerHTML));
+  els.tmax.value = ""; els.tmax.fire("change");
+  assert.ok(!/Speed-up time/.test(els.strength.innerHTML));
 });
 
 test("oil churning: Changenet-Velex regimes, grows with bath depth and speed, film only = none", () => {
@@ -101,4 +106,35 @@ test("oil churning: Changenet-Velex regimes, grows with bath depth and speed, fi
   assert.ok(r1.eff.forward < r0.eff.forward && !r1.eff.lockFw);
   close(r1.lossW, r1.powerIn * (1 - r1.eff.forward), 1e-6);
   assert.ok(SR.analyse(fast({oilLevel: 0.2, rpm: 1000})).eff.churnW < 0.1 * r1.eff.churnW);
+});
+
+test("smallest module: sizing and Max efficiency stay at or above it, both stages", () => {
+  const p = fast({oilLevel: 0.25}), lock = {m1: false, b: false, t: false};
+  const free = SR.optimize(p, lock, 1.5);
+  assert.ok(free.found && Math.min(free.params.m1, free.result.m2) < 0.8, "free pick " + free.params.m1);
+  const q = Object.assign({}, p, {minModule: 0.8}), o = SR.optimize(q, lock, 1.5);
+  assert.ok(o.found && Math.min(o.params.m1, o.result.m2) >= 0.8 - 1e-9, "floored pick " + o.params.m1 + " " + o.result.m2);
+  assert.ok(o.result.eff.forward <= free.result.eff.forward + 1e-9);
+  const s = SR.size(Object.assign({}, q, {Tout: 0.05}), {m1: false, b: true, t: false}, 1.5);
+  assert.ok(Math.min(s.params.m1, s.result.m2) >= 0.8 - 1e-9);
+  /* a typed module under the floor is flagged */
+  const r = SR.analyse(Object.assign({}, q, {m1: 0.5}));
+  assert.ok(r.flags.some(x => /smallest printable/.test(x)));
+});
+
+test("speed-up limits: a check that passes only inside min and max", () => {
+  const p = fast({motor: {powerW: 50}}), r0 = SR.analyse(p), t = SR.motion(r0, p, p.motor).up;
+  const chk = q => SR.analyse(Object.assign({}, p, q)).checks.find(c => c.kind === "time");
+  assert.equal(chk({}), undefined);
+  assert.ok(chk({speedUp: {max: 2 * t}}).sf >= 1.5 && !chk({speedUp: {max: 2 * t}}).slow);
+  const slow = chk({speedUp: {max: t / 2}}); assert.ok(slow.slow && slow.sf < 1.5);
+  const fastc = chk({speedUp: {min: 2 * t}}); assert.ok(fastc.fast && fastc.sf < 1.5);
+  /* Max efficiency keeps to a max: the pick speeds up in time */
+  const lock = {m1: false, b: false, t: false}, q = Object.assign({}, p, {speedUp: {max: 0.6 * t}});
+  const o = SR.optimize(q, lock, 1.5);
+  if (o.found) assert.ok(SR.motion(o.result, o.params, o.params.motor).up <= 0.6 * t + 1e-9);
+  /* and a min (momentum): the pick is at least that slow */
+  const qm = Object.assign({}, p, {speedUp: {min: 1.5 * t}}), om = SR.optimize(qm, lock, 1.5);
+  assert.ok(om.found, "momentum pick found");
+  assert.ok(SR.motion(om.result, om.params, om.params.motor).up >= 1.5 * t - 1e-9);
 });
