@@ -351,6 +351,15 @@ python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --angle 90
 python3 split_ring_model.py --s1 8 --p1 13 --s2 15 --p2 24 --n 3 --carrier pin --pin 2 --lining 0.5 --sun2-pin 2
 ```
 
+Lint and tests (node 22; ruff for the Python). CI runs these on every push; the
+Python physics tests are slow and only run by hand, when a housing changes.
+
+```
+npm install
+npm run lint      # eslint (JS and the page's script) and ruff: unused and undefined names
+npm test
+```
+
 Lean4 proofs (first build compiles the needed parts of Mathlib, about 4 minutes
 on 4 CPUs without the Mathlib cache; later checks about 1.4 s):
 
@@ -371,6 +380,23 @@ planet spacing is in neither proof yet.
 
 ## Parts and physics test
 
+Two sizes are yours to set, on the page (Size and strength) and here
+(`--smallest-wall`, `--screw-edge`), since they depend on the nozzle or tool
+and the material's tolerances:
+
+- **Smallest wall** (default 0.8 mm, two lines of a 0.4 mm nozzle): floor for the
+  ring wall, the ring 2 under the sleeve groove and the carrier pocket.
+- **Screw edge** (default 2 mm): least material between a screw hole and an edge
+  or the next hole. Sets the ear tip (screw center + max(head / 2, hole / 2 +
+  edge)) and width.
+
+Housing fit checks, in both `split_ring/split_ring_housing.js` and
+`split_ring_parts.py`: output holes keep the screw edge to ring 2's top inner
+and outer edges and to each other; each ear fits its sleeve segment, and its
+hole and screw head clear the sleeve wall. The output holes are blind and
+tapped, and the load's screw heads sit on the load, so ring 2 has no head
+check. Problems show in a red bar at the top of Size and strength.
+
 The physics tests run in Genesis, which ran the same flip about 2x faster than
 Bullet on the same CPU. Bullet stays only for the friction spin test, which
 Genesis does not have.
@@ -378,6 +404,7 @@ Genesis does not have.
 ```
 pip install numpy manifold3d scipy torch genesis-world
 python split_ring_parts.py --out parts                 # STL per part, and the checks
+python split_ring_parts.py --smallest-wall 0.4 --screw-edge 1.5 --out parts   # finer nozzle or CNC
 python split_ring_genesis.py --test flip --mu 0 --view  # watch it, parts 40% opaque
 python split_ring_genesis.py --test hold --mu 0.05      # roll, pitch, yaw, side, tumble
 python split_ring_genesis.py --test flip --mu 0 --old   # old layout falls apart

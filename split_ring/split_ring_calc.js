@@ -38,8 +38,8 @@
    * (split_ring_housing.js): the stages sit 2 mm apart, so a planet hanging on its
    * plate with end play rests on the carrier and never on a tooth end */
   const HOUSED_GAP_MM = 2;
-  const housedOf = p => carrierType(p) === "pin" && !!p.drive && p.drive.inp === "s1" && p.drive.fix === "r1" && p.drive.out === "r2";
-  const gapOf = p => (carrierType(p) === "mid" ? CARRIER.t + 2 * CARRIER.clear : housedOf(p) ? HOUSED_GAP_MM : GAP_MM);
+  const isSun1InRing1HeldRing2OutPinCarrier = p => carrierType(p) === "pin" && !!p.drive && p.drive.inp === "s1" && p.drive.fix === "r1" && p.drive.out === "r2";
+  const gapOf = p => (carrierType(p) === "mid" ? CARRIER.t + 2 * CARRIER.clear : isSun1InRing1HeldRing2OutPinCarrier(p) ? HOUSED_GAP_MM : GAP_MM);
   const endsOf = p => (carrierType(p) === "pin" ? 2 * (CARRIER.t + CARRIER.clear) : 0);
   /* bore lining: p.lining = {mat: {name, k, E, nu}, t: wall mm} or nothing. A metal
    * sleeve in each planet bore; the pin turns in it, the plastic holds its outside. */
@@ -117,17 +117,20 @@
   /* carrier plate size (mm) for a design: axle radius as drawn, hole, inner and outer radius */
   /* with a pin diameter (mm), the plates are the end plates: the hole holds the pin and
    * the planets get a bore 0.2 mm over it */
+  const AXLE_OF_PLANET_ROOT = 0.8;   /* planet axle radius as a share of the smaller planet root radius */
   function carrierPlate(S1, P1, S2, P2, m1, sh, pin) {
     sh = sh || shiftSet(S1, P1, S2, P2);
-    const m2 = m1 * (S1 + P1) / (S2 + P2), cd = m1 * (S1 + P1) / 2 * sh.cdRatio;
-    const axle = 0.8 * Math.min(m1 * (P1 / 2 - 1.25 + sh.x.p1), m2 * (P2 / 2 - 1.25 + sh.x.p2));
+    const m2 = m1 * (S1 + P1) / (S2 + P2), centerDistance = m1 * (S1 + P1) / 2 * sh.cdRatio;
+    const axle = AXLE_OF_PLANET_ROOT * Math.min(m1 * (P1 / 2 - 1.25 + sh.x.p1), m2 * (P2 / 2 - 1.25 + sh.x.p2));
     const hole = pin ? pin / 2 : axle + CARRIER.holeClear, w = hole + CARRIER.rim;
-    const out = {cd, axle, hole, rIn: Math.max(0, cd - w), rOut: cd + w, t: CARRIER.t, z: CARRIER.clear};
+    const out = {centerDistance, axle, hole, rIn: Math.max(0, centerDistance - w), rOut: centerDistance + w, t: CARRIER.t, z: CARRIER.clear};
     if (pin) { out.pin = pin / 2; out.bore = pin / 2 + CARRIER.boreClear / 2; }
     return out;
   }
   const REVERSED_BEND = 0.7;   /* teeth bent both ways each turn (idler-like planets) */
-  const MIN_WALL_MM = 0.8;     /* two 0.4 mm extrusion lines */
+  /* smallest wall when the page gives none (params.smallestWall, mm): two 0.4 mm nozzle lines */
+  const DEFAULT_SMALLEST_WALL_MM = 0.8;
+  const smallestWallOf = p => (p.smallestWall > 0 ? p.smallestWall : DEFAULT_SMALLEST_WALL_MM);
 
   function kOf(S1, P1, S2, P2) {
     return {s1: -P1 / S1, r1: P1 / (2 * P1 + S1), s2: -P2 / S2, r2: P2 / (2 * P2 + S2), c: 0};
@@ -256,7 +259,7 @@
   function analyse(p) {
     const {S1, P1, S2, P2, N} = p, R1 = 2 * P1 + S1, R2 = 2 * P2 + S2;
     const m1 = p.m1, m2 = m1 * (S1 + P1) / (S2 + P2), b = p.b, t = p.t;
-    const Ks = p.loadShare || 1, nearTip = p.nearTip !== false, a = GS.ALPHA;
+    const Ks = p.loadShare || 1, nearTip = p.nearTip !== false;
     const k = kOf(S1, P1, S2, P2), d = p.drive, ratio = ratioOf(k, d);
     const sh = shiftSet(S1, P1, S2, P2, p.shift, p.sun2), aw = sh.aw;
     const mu = p.mu || 0, eta = meshEtas(S1, P1, S2, P2, mu, sh);
@@ -270,10 +273,10 @@
     /* working pitch radii (profile shift moves the pitch point out by a_w / a) */
     const mm = 1e-3, cr = sh.cdRatio;
     const rp = {s1: m1 * S1 / 2 * cr * mm, r1: m1 * R1 / 2 * cr * mm, s2: m2 * S2 / 2 * cr * mm, r2: m2 * R2 / 2 * cr * mm};
-    const cd = m1 * (S1 + P1) / 2 * cr * mm;
+    const centerDistance = m1 * (S1 + P1) / 2 * cr * mm;
     /* signed tangential force each member puts on one planet (planet frame y) */
     const Fp = {}; for (const m of ["s1", "r1", "s2", "r2"]) Fp[m] = T[m] / (N * rp[m]);
-    const Fc = T.c / (N * cd);
+    const Fc = T.c / (N * centerDistance);
     const Ft = {}; for (const m in Fp) Ft[m] = Math.abs(Fp[m]) * Ks;
     const v = {}, Kv = {}; for (const m of MESHED) { v[m] = Math.abs(rp[m] * k[m] * qw); Kv[m] = GL.speedFactor(v[m]); }
     const gear = p.gearMat, bm = b * mm;
@@ -285,7 +288,7 @@
      * meets the planet on both tooth flanks, Fsup = |R| / (2 tan a) on each, and rubs.
      * A floating sun 2 carries no torque but is what holds stage 2 planets in. */
     const wc = -k[d.fix] * qw, rho = (gear && gear.rho) || 0;
-    const spin = (mod, z) => rho * Math.PI / 4 * Math.pow(mod * z * mm, 2) * bm * wc * wc * cd;
+    const spin = (mod, z) => rho * Math.PI / 4 * Math.pow(mod * z * mm, 2) * bm * wc * wc * centerDistance;
     /* P1 and P2 are one rigid body. Its loads (radial push of each stage's teeth and
      * spin) give a net force and a tilting moment; the only things that can push back
      * are the teeth, which lie in the two stage planes (z = -L/2 and +L/2). Two
@@ -606,9 +609,10 @@
         }
       }
       if (!lock.t) {
-        let need = Math.max(MIN_WALL_MM, q.minWall || 0), ok = true;  /* minWall: the housing's floor */
+        const smallest = smallestWallOf(q);
+        let need = Math.max(smallest, q.housingMinWall || 0), ok = true;  /* housingMinWall: what the housing needs */
         for (const w of r.walls) {
-          const t = HS.sizeWall(w.q, w.allow, target, MIN_WALL_MM * 1e-3, 1);
+          const t = HS.sizeWall(w.q, w.allow, target, smallest * 1e-3, 1);
           if (t === null) ok = false; else need = Math.max(need, t * 1e3);
         }
         q.t = ok ? need : 1000;
@@ -622,7 +626,7 @@
     return {params: q, result: r};
   }
 
-  const api = {boreSpread, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, MIN_WALL_MM, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, housedOf, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES,
+  const api = {boreSpread, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;

@@ -34,7 +34,7 @@ import time
 import numpy as np
 
 import split_ring_parts as SP
-from split_ring_physics import COLOR, color_of, schedule, flip_schedule, quat_axis
+from split_ring_physics import color_of, schedule, flip_schedule
 
 M = 1e-3            # meters per mm
 G = 9.81            # m / s^2
@@ -94,7 +94,6 @@ def write_hull_obj(path, pts):
     from scipy.spatial import ConvexHull
     pts = np.asarray(pts, dtype=float)
     h = ConvexHull(pts)
-    c = pts[h.vertices].mean(0)
     with open(path, "w") as f:
         for x, y, z in pts:
             f.write("v %.7f %.7f %.7f\n" % (x, y, z))
@@ -267,7 +266,7 @@ def run(a, parts, joints, info, sched, label):
         return out
 
     nom = where()
-    cd = info["cd"]
+    pin_circle_radius = info["pin_circle_radius"]
     worst = {n: [0.0, 0.0, 0.0] for n in parts}
     when = {n: "" for n in parts}
     first = {n: "" for n in parts}
@@ -287,7 +286,7 @@ def run(a, parts, joints, info, sched, label):
                     x0 = nom[n][0]
                     dz = abs(xa[2] - x0[2])
                     if n.startswith("planet") or n.startswith("lining"):
-                        dr = abs(math.hypot(xa[0], xa[1]) - cd)
+                        dr = abs(math.hypot(xa[0], xa[1]) - pin_circle_radius)
                     elif n.startswith("sleeve"):
                         dr = math.hypot(xa[0] - x0[0], xa[1] - x0[1])
                     else:

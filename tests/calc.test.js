@@ -208,13 +208,13 @@ test("carrier plate sits in a 4 mm gap with a hole on each axle", () => {
   assert.strictEqual(SR.gapOf({carrier: true}), 4);
   /* user design: m1 3.607, 12-8-22-14 */
   const c = SR.carrierPlate(12, 8, 22, 14, 3.607), m2 = 3.607 * 20 / 36;
-  close(c.cd, 3.607 * 10, 1e-12);
+  close(c.centerDistance, 3.607 * 10, 1e-12);
   close(c.axle, 0.8 * Math.min(3.607 * 4 - 1.25 * 3.607, m2 * 7 - 1.25 * m2), 1e-12);
   close(c.hole, c.axle + 0.25, 1e-12);
-  close(c.rOut - c.cd, c.hole + 2, 1e-12);
-  close(c.cd - c.rIn, c.hole + 2, 1e-12);
+  close(c.rOut - c.centerDistance, c.hole + 2, 1e-12);
+  close(c.centerDistance - c.rIn, c.hole + 2, 1e-12);
   /* the axle fits the hole and the hole stays inside the plate */
-  assert.ok(c.hole > c.axle && c.rIn < c.cd - c.hole && c.rOut > c.cd + c.hole);
+  assert.ok(c.hole > c.axle && c.rIn < c.centerDistance - c.hole && c.rOut > c.centerDistance + c.hole);
   /* the wider gap lengthens the twist arm: same forces, longer lever */
   const p = {S1: 12, P1: 8, S2: 22, P2: 14, N: 4, sun2: true, drive: {inp: "s1", fix: "r1", out: "r2"},
     m1: 3.6, b: 38, t: 5, Tin: 0.19, rpm: 3000, mu: 0.04, ambient: 25, heatLimit: 76.2, gearMat: M.resolve("PETG")};

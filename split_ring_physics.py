@@ -342,7 +342,7 @@ def run_hold(a, parts, joints, info, sched=None):
     sim = Sim(a, parts, joints, info)
     P = sim.p
     nom = sim.where()
-    cd = info["cd"]
+    pin_circle_radius = info["pin_circle_radius"]
     exempt = set() if a.sun == "shaft" else {"sun1", "sun2", "sun2_pin", "sun2_cap"}
     worst = {n: [0.0, 0.0, 0.0] for n in parts}    # dz, dr, tilt
     when = {n: "" for n in parts}
@@ -363,7 +363,7 @@ def run_hold(a, parts, joints, info, sched=None):
                     x0 = nom[n][0]
                     dz = abs(xa[2] - x0[2])
                     if n.startswith("planet") or n.startswith("lining"):
-                        dr = abs(math.hypot(xa[0], xa[1]) - cd)
+                        dr = abs(math.hypot(xa[0], xa[1]) - pin_circle_radius)
                     elif n.startswith("sleeve"):
                         dr = math.hypot(xa[0] - x0[0], xa[1] - x0[1])
                     else:

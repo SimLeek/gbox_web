@@ -38,3 +38,58 @@ test("page: housed model only for sun 1 in, ring 1 held, ring 2 out", () => {
   assert.match(els.checks.innerHTML, /not modeled for this drive/);
   assert.doesNotMatch(els.strength.innerHTML, /Output screws/);
 });
+
+test("ring 2 turning with ring 1 gives no stall torques instead of dividing by 0", () => {
+  assert.equal(SH.stallTorques({s1: -1, r1: 0.25, s2: -1, r2: 0.25}, 2), null);
+});
+
+test("a joint with no thread holds nothing, unless there is no load", () => {
+  const s = SH.SCREWS[2];
+  assert.equal(SH.joint(s, 4, 30, 0, 0, 46.2e6).sfBear, Infinity);
+  assert.equal(SH.joint(s, 4, 30, 1, 0, 46.2e6).sfBear, 0);
+});
+
+const G0 = {S1: 12, P1: 8, S2: 22, P2: 14, N: 4, m1: 2, m2: 2 * 20 / 36, pinCircleRadius: 20, h: 8, t: 3, pin: 3};
+
+test("base: missing shifts are 0, missing inputs and a small hub are problems", () => {
+  const b = SH.base(G0);
+  for (const [k, v] of Object.entries(b)) if (typeof v === "number") assert.ok(Number.isFinite(v), k + " " + v);
+  assert.deepEqual(b.problems, []);
+  const bad = SH.base(Object.assign({}, G0, {pin: undefined}));
+  assert.match(bad.problems.join(" "), /missing or not above 0: pin/);
+  const tiny = SH.base(Object.assign({}, G0, {S1: 3, S2: 3}));
+  assert.equal(tiny.hubRadius, 0);
+  assert.match(tiny.problems.join(" "), /Sun 1 hub radius .* under the smallest wall/);
+});
+
+test("smallest wall and screw edge come from the user, not a constant", () => {
+  const thin = SH.base(Object.assign({}, G0, {limits: {smallestWall: 0.2}})), thick = SH.base(Object.assign({}, G0, {limits: {smallestWall: 1.6}}));
+  assert.ok(Math.abs(SH.minWall(thick) - SH.minWall(thin) - 1.4) < 1e-12, "groove keeps the smallest wall under it");
+  assert.equal(SH.base(G0).limits.smallestWall, SH.DEFAULTS.smallestWall);
+  const s = SH.SCREWS[3];
+  for (const edge of [1, 3]) {
+    const b = SH.base(Object.assign({}, G0, {limits: {screwEdge: edge}})), P = SH.place(b, 3, s, s);
+    assert.ok(Math.abs(P.earTipRadius - P.earScrewRadius - Math.max(s.dk / 2, s.clr / 2 + edge)) < 1e-12, "ear tip");
+    assert.ok(P.earWidth >= s.clr + 2 * edge, "ear width");
+  }
+  const far = SH.place(SH.base(Object.assign({}, G0, {limits: {screwEdge: 30}})), 3, s, s);
+  assert.deepEqual(SH.fitOutput(far, s), ["inner edge", "outer edge", "the next hole"]);
+});
+
+test("ears: too wide for the segment, hole in the sleeve wall, head on the sleeve", () => {
+  const s = SH.SCREWS[2], P = SH.place(SH.base(G0), 3, s, s);
+  assert.deepEqual(SH.fitEar(P, s), []);
+  assert.deepEqual(SH.fitEar(Object.assign({}, P, {earWidth: 1e3, earScrewRadius: P.sleeveOuterRadius}), s),
+                   ["ear wider than its sleeve segment", "hole cuts into the sleeve wall", "head hits the sleeve"]);
+});
+
+test("page: housing problems show in the red bar over Size and strength", () => {
+  const {ctx, els} = load(PAGE);
+  ctx.splitRing.strength();
+  assert.ok(els.sizeerr.hidden, "no problems by default");
+  els.sedge.value = "40"; els.sedge.fire("change");
+  assert.ok(!els.sizeerr.hidden);
+  assert.match(els.sizeerr.textContent, /Output holes .* within 40 mm/);
+  els.swall.value = "3"; els.swall.fire("change");
+  assert.ok(ctx.splitRing.strength().params.t >= 3 - 1e-9, "wall at least the smallest wall");
+});
