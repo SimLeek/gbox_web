@@ -371,29 +371,30 @@ planet spacing is in neither proof yet.
 
 ## Parts and physics test
 
+The physics tests run in Genesis, which ran the same flip about 2x faster than
+Bullet on the same CPU. Bullet stays only for the friction spin test, which
+Genesis does not have.
+
+```
+pip install numpy manifold3d scipy torch genesis-world
+python split_ring_parts.py --out parts                 # STL per part, and the checks
+python split_ring_genesis.py --test flip --mu 0 --view  # watch it, parts 40% opaque
+python split_ring_genesis.py --test hold --mu 0.05      # roll, pitch, yaw, side, tumble
+python split_ring_genesis.py --test flip --mu 0 --old   # old layout falls apart
+```
+
+Bullet, for the spin test only (Python 3.12 or older):
+
 ```
 pip install numpy manifold3d pybullet
-python3 split_ring_parts.py --out parts            # STL per part, and the checks
-python3 split_ring_physics.py --test hold          # roll, pitch, yaw, side, tumble
-python3 split_ring_physics.py --test hold --sun free
 python3 split_ring_physics.py --test spin          # friction by contact
-python3 split_ring_physics.py --test hold --old    # layout before the sleeve
-python3 split_ring_physics.py --test flip --mu 0   # turn upside down and stay 2 s
-python3 split_ring_physics.py --test hold --gui    # watch it (see-through, --opacity 0.4)
 ```
 
 Units: the Bullet sim is in millimeters (mm, kg, s; gravity 9810 mm/s^2).
 Bullet's default camera is set for meters, so `--gui` now frames the camera
 at 1.6 times the outer diameter.
 
-Genesis (Python 3.10 or newer, CPU by default, `--gpu` for the GPU):
-
-```
-pip install numpy manifold3d scipy torch genesis-world
-python split_ring_genesis.py --test flip --mu 0 --view   # watch it, parts 40% opaque
-python split_ring_genesis.py --test hold --mu 0.05
-python split_ring_genesis.py --test flip --mu 0 --old    # old layout falls apart
-```
+Genesis needs Python 3.10 or newer and runs on the CPU by default (`--gpu` for the GPU).
 
 `--view` opens the window at the end of the build (about 30 s here) and keeps
 it open after the test until you press Enter. Ring 1 stays still in the
@@ -416,6 +417,11 @@ even with no window.
 
 Genesis on the same 4 CPU cores ran the 5.3 s flip about 2x faster than
 Bullet, with worst moves of 1.23 mm (planets, axial) and 0.71 mm (carrier).
+
+With the carrier slots and ring 1 ears, the Genesis hold test (25.3 s of
+roll, pitch, yaw, side and tumble) passes for both designs: default at mu
+0.05 in 403 s wall, worst 1.26 mm (planets) and 0.72 mm (carrier); 25-37-20-34
+at mu 0 in 301 s wall, worst 1.24 mm (planets) and 0.71 mm (carrier).
 
 pybullet 3.2.7 has no wheel for Python 3.13 and its setup.py still imports
 distutils. Either use Python 3.12 or older, or build the sdist after changing
