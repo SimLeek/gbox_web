@@ -418,10 +418,13 @@ even with no window.
 Genesis on the same 4 CPU cores ran the 5.3 s flip about 2x faster than
 Bullet, with worst moves of 1.23 mm (planets, axial) and 0.71 mm (carrier).
 
-With the carrier slots and ring 1 ears, the Genesis hold test (25.3 s of
-roll, pitch, yaw, side and tumble) passes for both designs: default at mu
-0.05 in 403 s wall, worst 1.26 mm (planets) and 0.72 mm (carrier); 25-37-20-34
-at mu 0 in 301 s wall, worst 1.24 mm (planets) and 0.71 mm (carrier).
+With the carrier slots, ring 1 ears and one-piece ring 2 (4 parallel runs on
+4 CPU cores, so the times are slower than alone):
+
+| design | hold (25.3 s of roll, pitch, yaw, side, tumble) | flip (5.3 s) |
+|---|---|---|
+| default, mu 0.05 (hold), mu 0 (flip) | PASS, 462 s, worst 1.22 mm planets, 0.72 mm carrier | PASS, 134 s, worst 1.23 mm, 0.71 mm |
+| 25-37-20-34, mu 0 | PASS, 353 s, worst 1.22 mm, 0.71 mm | PASS, 111 s, worst 1.23 mm, 0.71 mm |
 
 pybullet 3.2.7 has no wheel for Python 3.13 and its setup.py still imports
 distutils. Either use Python 3.12 or older, or build the sdist after changing
