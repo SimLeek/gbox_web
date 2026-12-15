@@ -805,11 +805,18 @@
         let anyLock = false;
         const at = x => { q[key] = Math.exp(x); const y = analyse(q); if (y.eff.lockFw) anyLock = true; return gearSf(y); };
         let lo = null, hi = null, best = lo0, bestSf = -Infinity;
-        for (let i = 0; i <= n; i++) {
-          const x = lo0 + (hi0 - lo0) * i / n, sf = at(x);
-          if (sf > bestSf) { bestSf = sf; best = x; }
-          if (sf >= target) { hi = x; lo = i > 0 ? lo0 + (hi0 - lo0) * (i - 1) / n : x; break; }
-        }
+        const scan = (a, z, k) => {
+          for (let i = 0; i <= k; i++) {
+            const x = a + (z - a) * i / k, sf = at(x);
+            if (sf > bestSf) { bestSf = sf; best = x; }
+            if (sf >= target) { hi = x; lo = i > 0 ? a + (z - a) * (i - 1) / k : x; return; }
+          }
+        };
+        scan(lo0, hi0, n);
+        /* teeth pass from some size up while spin heat on the pins fails from a slightly
+         * bigger one, so the passing window can be narrower than one grid step (0.90 to
+         * 0.98 mm of module): look again, finer, around the best size seen */
+        for (let step = (hi0 - lo0) / n; hi === null && step > 1e-4; step /= 20) scan(Math.max(lo0, best - step), Math.min(hi0, best + step), 40);
         if (hi === null) { q[key] = Math.exp(best); r = analyse(q); r.gearUnreachable = true; r.locksSmall = anyLock && !r.eff.lockFw; }
         else {
           for (let i = 0; i < 60 && hi - lo > 1e-12; i++) { const mid = (lo + hi) / 2; if (at(mid) >= target) hi = mid; else lo = mid; }
