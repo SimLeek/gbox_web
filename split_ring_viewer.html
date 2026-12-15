@@ -158,6 +158,10 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label class="chk"><input id="oil" type="checkbox" checked> <span class="tip" title="Sets friction: dry 0.3, oiled 0.04 (VDI 2736). Type a friction to override">Oiled</span></label>
       </div>
       <div class="row">
+        <label><span class="tip" title="Oil depth / ring bore, axis level. 0 = oil film only (grease, mist or a few drops): no churning">Oil bath, %</span><input id="ol" type="text" value="0" inputmode="decimal"></label>
+        <label><span class="tip" title="Oil viscosity, hot. ISO VG 32 oil is 32 cSt at 40 &deg;C">Oil, cSt</span><input id="ov" type="text" value="32" inputmode="decimal"></label>
+      </div>
+      <div class="row">
         <label><span class="tip" title="Air around the gears">Ambient, &deg;C</span><input id="amb" type="text" value="25" inputmode="decimal"></label>
         <label><span class="tip" title="Heat the housing skin sheds, per m&sup2; per K. Still air: about 10. 0 = open gears">Housing cooling, W/m&sup2;K</span><input id="hc" type="text" value="10" inputmode="decimal"></label>
       </div>
@@ -355,7 +359,7 @@ const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "wt",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2, sh) {
@@ -728,7 +732,7 @@ let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
 const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", sedge: "plain",
-              gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", mp: "plain", mj: "plain", lj: "plain", life: "plain"};
+              gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", mp: "plain", mj: "plain", lj: "plain", ol: "plain", ov: "plain", life: "plain"};
 const UNIT = {};
 function setLock(f, on) {
   LOCK[f] = on;
@@ -836,12 +840,13 @@ function sizeDesign() {
   const p = {S1, P1, S2, P2, N, sun2, shift, carrier: ctype(), pin: pinMm(), target, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat, pinMat, plateMat, lining,
              m1: good(m1) ? m1 : 1, b: good(b) ? b : 8, t: good(t) ? t : 3,
              rpm: good(rpm) ? rpm : 0, mu: good(mu) ? mu : 0, ambient: isFinite(amb) ? amb : 25, heatLimit: gearMat.heat, housingH: good(hc) ? hc : 0,
+             oilLevel: val("ol") > 0 ? val("ol") / 100 : 0, oilCst: val("ov") > 0 ? val("ov") : 32,
              bearing: $("brg").value === "needle" ? "needle" : "plain", lifeH: good(val("life")) ? val("life") : 2000,
              smallestWall, screwEdge};
   if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
   let lock = {m1: LOCK.m1 || LOCK.od, b: LOCK.h, t: LOCK.t};
   /* Max efficiency button, or a tap on its chart: fix module 1 and face width there */
-  const fkey = lk => [S1, P1, S2, P2, N, d.inp, d.fix, d.out, sun2, rpm, mu, T, LOCK.tin, target, ks, $("gmat").value, p.bearing, p.carrier, lk.m1, lk.b].join();
+  const fkey = lk => [S1, P1, S2, P2, N, d.inp, d.fix, d.out, sun2, rpm, mu, T, LOCK.tin, target, ks, $("gmat").value, p.bearing, p.carrier, p.oilLevel, p.oilCst, hc, lk.m1, lk.b].join();
   if (OPT) {
     const req = OPT; OPT = null;
     let pick = null;
@@ -971,11 +976,12 @@ function renderStrength() {
     const e = a.eff, lk = '<span class="bad">locks</span>';
     rows.push(['<span class="tip" title="Output power / input power. Back-driven: output turned by the load. Locks = it cannot turn that way">Efficiency</span>',
                (e.forward > 0 ? pct(e.forward) : lk) + " driven, " + (e.locks ? lk : pct(e.back)) + " back-driven"]);
-    if (a.powerIn > 0 && e.forward > 0) rows.push(['<span class="tip" title="Friction and air drag loss, turned into heat. Tooth heat uses VDI 2736 with its plastic-on-plastic constant, the same for every plastic: none is published per plastic">Heat made</span>', UN.fmt(a.lossW, 3) + " W of " + UN.fmt(a.powerIn, 3) + " W in" +
+    if (a.powerIn > 0 && e.forward > 0) rows.push(['<span class="tip" title="Friction, air and oil drag loss, turned into heat. Tooth heat uses VDI 2736 with its plastic-on-plastic constant, the same for every plastic: none is published per plastic">Heat made</span>', UN.fmt(a.lossW, 3) + " W of " + UN.fmt(a.powerIn, 3) + " W in" +
       (a.support.lossW > 0 ? "<br><small>" + UN.fmt(a.support.lossW, 3) + " W from holding the planets</small>" : "") +
       (a.carrier && a.carrier.lossFw > 0 ? "<br><small>" + UN.fmt(a.carrier.lossFw, 3) + " W in carrier bearings</small>" : "") +
       (e.windW > 0.005 * a.lossW ? "<br><small>" + UN.fmt(e.windW, 3) + " W air drag</small>" : "") +
-      (e.dragW > 0.005 * a.lossW ? "<br><small>" + UN.fmt(e.dragW, 3) + " W of that from spin and air: slows it, never locks it</small>" : "")]);
+      (e.churnW > 0 ? "<br><small>" + UN.fmt(e.churnW, 3) + " W oil churning, bath " + UN.fmt(100 * e.oil.level, 3) + "%</small>" : "<br><small>Oil film only, no bath</small>") +
+      (e.dragW > 0.005 * a.lossW ? "<br><small>" + UN.fmt(e.dragW, 3) + " W of that from spin, air and oil: slows it, never locks it</small>" : "")]);
     const mo = motionOf(STR);
     if (mo) {
       const NAME = {rotor: "rotor", load: "load", sun1: "sun 1", sun2: "sun 2", ring1: "ring 1", ring2: "ring 2", planets: "planets"};
@@ -1196,7 +1202,7 @@ sizeDesign();
 D = design();
 renderChecks();
 renderStrength();
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });

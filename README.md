@@ -110,9 +110,25 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
   goes as T / r and sliding speed as w m, so F v goes as T w m / r = T w 2 / z. That is
   why mesh efficiency is a fixed 1 - mu H_V. What makes bigger gears more efficient is
   the planet pins and needles (fixed size, less force), until air drag (R^5) turns it.
-- Not counted: oil churning (the oiled setting means an oil film, not a bath; a bath
-  adds a loss that grows with how deep the gears dip), polymer hysteresis and rolling
-  (EHL) loss in the oil film.
+- Oil churning. "Oil bath, %" is the oil depth over the ring bore, axis level (0 =
+  oil film only: grease, mist or a few drops, no churning); "Oil, cSt" its viscosity
+  hot (32 = ISO VG 32 at 40 C), density 870 kg/m^3. Each part that dips loses
+  C_ch w, C_ch = 0.5 rho w^2 Rp^3 Sm Cm, from Changenet and Velex, "Housing
+  Influence on Churning Losses in Geared Transmissions", J. Mech. Des. 130, 062603
+  (2008): "the churning torque Cch has been expressed in terms of a dimensionless
+  torque Cm as" (eq. 1); eq. 2a, Re_c up to 6000: Cm = 1.366 (h/Dp)^0.45 (V0/Dp^3)^0.1
+  Fr^-0.6 Re^-0.21; eq. 2b, Re_c from 9000: Cm = 3.644 (h/Dp)^0.1 (V0/Dp^3)^-0.35
+  Fr^-0.88 (b/Dp)^0.85; between, "a linear interpolation between the two formulas is
+  employed." (The PDF text garbles the equations, so they are written out here.) Fr = w^2 Rp / g, Re = w Rp^2 /
+  nu, Re_c = w Rp b / nu. Sm = both face segments under the oil plus the dipped rim
+  arc. Parts: suns, rings at their own speed, each planet averaged over 24 orbit
+  positions at its own spin, and the planets' orbit as a disk out to the planet tips
+  at carrier speed, face both stages, scaled by the share of that disk the planets
+  fill. Limits: the formulas are fits to single spur gears in a box, not planet sets;
+  the orbit term is an estimate; oil flung to the walls at speed (which lowers the
+  real level) and oil heating are not modeled. It is spin drag: efficiency and heat,
+  never a lock.
+- Not counted: polymer hysteresis and rolling (EHL) loss in the oil film.
 - Inertia and speed-up. Each part is a solid (or ring) cylinder of the gear material at
   its pitch (or root and wall) size; at the motor shaft it counts J (w_part / w_motor)^2,
   and each planet adds its orbit m cd^2. Steady efficiency does not depend on it. With
@@ -285,6 +301,21 @@ At 10,000 rpm the best designs are small: air drag and heat cap the size, and a 
 module with a wide face wins, which also cuts inertia. At 1,000 rpm the gain comes from
 3 to 4x the diameter, and the planets' inertia then makes speed-up 6 to 140x slower.
 Dry designs stay near their tooth friction limit (about 74% for 11-40-14-34).
+
+### Oil bath at 10,000 rpm
+
+Same designs, oiled (mu 0.04), 32 cSt, module and face free. Start = page sizing:
+
+| Design | Bath 0% | 10% | 25% | 50% |
+|---|---|---|---|---|
+| PETG 3 planets 9-39-10-26 plain | 91.9% to 92.1%, OD 176 mm | 89.8%, OD 153 mm | no size passes (pin heat) | no size passes |
+| PETG 3 planets 11-40-14-34 needle | 95.0% to 95.1%, OD 112 mm | 91.1% to 94.1%, OD 87 mm | 75.5% to 92.5%, OD 56 mm | 76.1% (too hot) to 89.5%, OD 44 mm |
+| Nylon 4 planets 18-34-23-37 needle | 88.5% to 91.8%, OD 89 mm | 78.4% to 88.2%, OD 93 mm | no size passes | no size passes |
+
+A bath costs most where planets orbit fast; the best sizes shrink as it deepens. Below
+about 1 mm module the teeth may not print well: not checked yet.
+
+![oil bath at 10,000 rpm](docs/oil_bath.png)
 
 ### Needle bearings
 

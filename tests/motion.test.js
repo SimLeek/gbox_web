@@ -78,3 +78,27 @@ test("page: shows inertia at the motor, what dominates it, and both times", () =
   assert.equal(m.top, "rotor"); close(m.parts.rotor, 0.01, 1e-12);
   assert.ok(/rotor \d+%/.test(els.strength.innerHTML));
 });
+
+test("oil churning: Changenet-Velex regimes, grows with bath depth and speed, film only = none", () => {
+  /* regime 1 by hand: 40 mm gear, 8 mm face, half dipped, 300 rad/s, 32 cSt */
+  const w = 300, Rp = 0.02, Ra = 0.021, b = 0.008, h = 0.021, V0 = 1e-4, nu = 32e-6;
+  const th = Math.acos(1 - h / Ra), Sm = 2 * Ra * Ra * (th - Math.sin(th) * Math.cos(th)) + 2 * th * Ra * b;
+  const Dp = 0.04, Fr = w * w * Rp / 9.81, Re = w * Rp * Rp / nu;
+  assert.ok(w * Rp * b / nu < 6000);
+  const Cm = 1.366 * Math.pow(h / Dp, 0.45) * Math.pow(V0 / (Dp * Dp * Dp), 0.1) * Math.pow(Fr, -0.6) * Math.pow(Re, -0.21);
+  close(SR.churn(w, Rp, Ra, b, h, V0, nu), 0.5 * 870 * w * w * w * Rp * Rp * Rp * Sm * Cm, 1e-12);
+  /* regime 2 past Re_c 9000, and continuous through the blend */
+  const w2 = 2000, Rec = w2 * Rp * b / nu; assert.ok(Rec > 9000);
+  const Fr2 = w2 * w2 * Rp / 9.81, C2 = 3.644 * Math.pow(h / Dp, 0.1) * Math.pow(V0 / (Dp * Dp * Dp), -0.35) * Math.pow(Fr2, -0.88) * Math.pow(b / Dp, 0.85);
+  close(SR.churn(w2, Rp, Ra, b, h, V0, nu), 0.5 * 870 * w2 * w2 * w2 * Rp * Rp * Rp * Sm * C2, 1e-12);
+  const at = x => SR.churn(x * nu / (Rp * b), Rp, Ra, b, h, V0, nu);
+  close(at(6000 - 1e-6), at(6000 + 1e-6), 1e-6); close(at(9000 - 1e-6), at(9000 + 1e-6), 1e-6);
+  assert.equal(SR.churn(w, Rp, Ra, b, 0, V0, nu), 0);
+  /* in the gearbox */
+  const r0 = SR.analyse(fast()), r1 = SR.analyse(fast({oilLevel: 0.2})), r2 = SR.analyse(fast({oilLevel: 0.4}));
+  assert.equal(r0.eff.churnW, 0);
+  assert.ok(r1.eff.churnW > 0.5 && r2.eff.churnW > 2 * r1.eff.churnW, r1.eff.churnW + " " + r2.eff.churnW);
+  assert.ok(r1.eff.forward < r0.eff.forward && !r1.eff.lockFw);
+  close(r1.lossW, r1.powerIn * (1 - r1.eff.forward), 1e-6);
+  assert.ok(SR.analyse(fast({oilLevel: 0.2, rpm: 1000})).eff.churnW < 0.1 * r1.eff.churnW);
+});

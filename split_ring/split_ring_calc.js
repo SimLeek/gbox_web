@@ -156,6 +156,25 @@
     const r5 = Math.pow(R, 5) - (Ri > 0 ? Math.pow(Ri, 5) : 0);
     return 0.5 * Cm * AIR.rho * w * w * w * r5;
   }
+  /* oil churning of one gear dipping in a bath (Changenet and Velex, J. Mech. Des. 130,
+   * 062603, 2008, eq. 1 and 2): C_ch = 0.5 rho w^2 Rp^3 Sm Cm, power = C_ch w, with
+   * Cm = 1.366 (h/Dp)^0.45 (V0/Dp^3)^0.1 Fr^-0.6 Re^-0.21 for Re_c <= 6000 and
+   * Cm = 3.644 (h/Dp)^0.1 (V0/Dp^3)^-0.35 Fr^-0.88 (b/Dp)^0.85 for Re_c >= 9000,
+   * linear between. Fr = w^2 Rp / g, Re = w Rp^2 / nu, Re_c = w Rp b / nu. Sm: wetted
+   * area, both face segments under the oil plus the dipped arc of the rim. h: depth the
+   * gear dips (m), V0: oil volume (m^3), nu: oil (m^2/s). Fit to single spur gears in
+   * a box; a planet set is taken part by part (see analyse). */
+  const OIL = {rho: 870, g: 9.81};
+  function churn(w, Rp, Ra, b, h, V0, nu) {
+    w = Math.abs(w); if (!(w > 0) || !(h > 0) || !(V0 > 0) || !(nu > 0)) return 0;
+    h = Math.min(h, 2 * Ra);
+    const th = Math.acos(1 - h / Ra), Sm = 2 * Ra * Ra * (th - Math.sin(th) * Math.cos(th)) + 2 * th * Ra * b;
+    const Dp = 2 * Rp, Fr = w * w * Rp / OIL.g, Re = w * Rp * Rp / nu, Rec = w * Rp * b / nu, v = V0 / (Dp * Dp * Dp);
+    const c1 = 1.366 * Math.pow(h / Dp, 0.45) * Math.pow(v, 0.1) * Math.pow(Fr, -0.6) * Math.pow(Re, -0.21);
+    const c2 = 3.644 * Math.pow(h / Dp, 0.1) * Math.pow(v, -0.35) * Math.pow(Fr, -0.88) * Math.pow(b / Dp, 0.85);
+    const Cm = Rec <= 6000 ? c1 : Rec >= 9000 ? c2 : c1 + (c2 - c1) * (Rec - 6000) / 3000;
+    return 0.5 * OIL.rho * w * w * w * Rp * Rp * Rp * Sm * Cm;
+  }
   /* mass moment of inertia of a solid (or ring) cylinder, density rho, face h (m) */
   const Jcyl = (rho, R, h, Ri) => rho * Math.PI * h / 2 * (Math.pow(R, 4) - (Ri > 0 ? Math.pow(Ri, 4) : 0));
   const REVERSED_BEND = 0.7;   /* teeth bent both ways each turn (idler-like planets) */
@@ -567,6 +586,32 @@
       r1: windage(wOf("r1"), ringOut(R1, m1), m1 * (R1 / 2 - 1) * mm), r2: windage(wOf("r2"), ringOut(R2, m2), m2 * (R2 / 2 - 1) * mm),
       planets: N * (windage(wP, tipP1) + windage(wP, tipP2)), orbit: windage(wc, cd + Math.max(tipP1, tipP2))};
     const windW = Object.values(wind).reduce((a, x) => a + x, 0);
+    /* oil bath, axis level: p.oilLevel = oil depth / bore diameter (0 = oil film only, no
+     * bath), bore = the bigger ring's root circle, length both stages. Each part dips by
+     * oil surface - its lowest point. Planets: averaged over 24 orbit positions at their
+     * own spin. Their orbit: a disk out to the planet tips at carrier speed, face both
+     * stages, scaled by the share of that disk the planets fill. */
+    const churnP = {s1: 0, s2: 0, r1: 0, r2: 0, planets: 0, orbit: 0};
+    const lvl = p.oilLevel > 0 ? Math.min(1, p.oilLevel) : 0, nu = (p.oilCst > 0 ? p.oilCst : 32) * 1e-6;
+    let oilV0 = 0;
+    if (lvl > 0 && win > 0) {
+      const Rb = Math.max(m1 * (R1 / 2 + 1.25), m2 * (R2 / 2 + 1.25)) * mm, L = (2 * b + gapOf(p)) * mm, ys = -Rb + 2 * Rb * lvl;
+      const th = Math.acos(1 - 2 * lvl); oilV0 = Rb * Rb * (th - Math.sin(th) * Math.cos(th)) * L;
+      const dip = (yc, Ra) => ys - (yc - Ra), tipS1 = m1 * (S1 / 2 + 1) * mm, tipS2 = m2 * (S2 / 2 + 1) * mm;
+      churnP.s1 = churn(wOf("s1"), rp.s1, tipS1, bm, dip(0, tipS1), oilV0, nu);
+      if (p.sun2) churnP.s2 = churn(wOf("s2"), rp.s2, tipS2, bm, dip(0, tipS2), oilV0, nu);
+      churnP.r1 = churn(wOf("r1"), rp.r1, Rb, bm, dip(0, Rb), oilV0, nu);
+      churnP.r2 = churn(wOf("r2"), rp.r2, Rb, bm, dip(0, Rb), oilV0, nu);
+      const rP1 = m1 * P1 / 2 * mm, rP2 = m2 * P2 / 2 * mm, K = 24;
+      for (let i = 0; i < K; i++) {
+        const yc = cd * Math.sin(2 * Math.PI * i / K);
+        churnP.planets += N / K * (churn(wP, rP1, tipP1, bm, dip(yc, tipP1), oilV0, nu) + churn(wP, rP2, tipP2, bm, dip(yc, tipP2), oilV0, nu));
+      }
+      const Ro = cd + Math.max(tipP1, tipP2), Ri = Math.max(0, cd - Math.max(tipP1, tipP2));
+      const fill = Math.min(1, N * (tipP1 * tipP1 + tipP2 * tipP2) / (2 * (Ro * Ro - Ri * Ri)));
+      churnP.orbit = fill * churn(wc, cd, Ro, L, dip(0, Ro), oilV0, nu);
+    }
+    const churnW = Object.values(churnP).reduce((a, x) => a + x, 0);
     /* inertia seen at the input shaft (kg m^2): each part's J times (its speed / input
      * speed)^2; planets add their orbit m cd^2. Steady efficiency does not depend on it. */
     const Jp = {sun1: 0, sun2: 0, ring1: 0, ring2: 0, planets: 0};  /* at the input shaft */
@@ -578,7 +623,7 @@
       add("planets", N * (Jcyl(rho, rP1, bm) + Jcyl(rho, rP2, bm)), wP); add("planets", N * mP * cd * cd, wc);
     }
     const Jin = Object.values(Jp).reduce((a, x) => a + x, 0), Jout = Jin / (ratio * ratio);
-    const lossTot = lossSupFw + car.lossFw + windW, ltFw = Math.min(lossTot - windW, lossSupFwT + car.lossFwT), dragFw = lossTot - ltFw;
+    const lossTot = lossSupFw + car.lossFw + windW + churnW, ltFw = Math.min(lossTot - windW - churnW, lossSupFwT + car.lossFwT), dragFw = lossTot - ltFw;
     const etaT = fw.eff - (pInFw > 0 ? ltFw / pInFw : 0), pOut = fw.eff * pInFw;
     const effFw = !(etaT > 0) ? etaT : pInFw > 0 ? pOut / (pInFw + lossTot) : fw.eff;
     const effBk = bk.eff - (pInBk > 0 ? Math.min(lossSupBk + car.lossBk, lossSupBkT + car.lossBkT) / pInBk : 0);
@@ -593,7 +638,7 @@
     }
     if (mu > 0 && win > 0 && etaT > 0) {
       const amb = p.ambient === undefined ? 25 : p.ambient, lim = p.heatLimit === undefined ? Infinity : p.heatLimit;
-      const totalLoss = MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW, h = p.housingH || 0;
+      const totalLoss = MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW + churnW, h = p.housingH || 0;
       if (h > 0 && totalLoss > 0) {
         housingRise = totalLoss / (h * areaM2);
         checks.push({name: "Housing heat", kind: "heat", stress: housingRise, allow: lim - amb, sf: (lim - amb) / housingRise, temp: amb + housingRise, limit: lim, ambient: amb});
@@ -684,9 +729,9 @@
     const lockC = checks.find(c => c.kind === "lock"); if (lockC) worst = lockC;  /* nothing else matters if it cannot turn */
     return {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
             housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(aw)}, outerDiameter: 2 * rOut, shift: sh,
-            eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), lockFw: mu > 0 && win > 0 && !(etaT > 0), torquePart: etaT, dragW: dragFw, windW, wind, meshForward: fw.eff, meshBack: bk.eff},
+            eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), lockFw: mu > 0 && win > 0 && !(etaT > 0), torquePart: etaT, dragW: dragFw, windW, wind, churnW, churn: churnP, oil: {level: lvl, cSt: nu * 1e6, V0: oilV0}, meshForward: fw.eff, meshBack: bk.eff},
             support: {carrier: carrierHolds, R: Rp, holder, Fsup, lossW: lossSupFw, spinRpm: wc * 30 / Math.PI}, carrier: car, sunHold, v, Kv, loss, heat,
-            inertia: {out: Jout, in: Jin, parts: Jp}, lossW: MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW - (etaT > 0 ? 0 : dragFw), powerIn: etaT > 0 ? pInFw + lossTot : pInFw, housingRise, housingArea: areaM2};
+            inertia: {out: Jout, in: Jin, parts: Jp}, lossW: MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW + churnW - (etaT > 0 ? 0 : dragFw), powerIn: etaT > 0 ? pInFw + lossTot : pInFw, housingRise, housingArea: areaM2};
   }
 
   /* speed-up and braking at the input shaft. m: {powerW: motor power at full speed (its
@@ -832,7 +877,7 @@
     return out;
   }
 
-  const api = {boreSpread, optimize, motion, windage, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
+  const api = {boreSpread, optimize, motion, windage, churn, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;
