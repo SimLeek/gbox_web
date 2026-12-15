@@ -584,7 +584,7 @@
     const ringOut = (R, mod) => mod * (R / 2 + 1.25) * mm + t * mm;
     const wind = {s1: windage(wOf("s1"), m1 * (S1 / 2 + 1) * mm), s2: p.sun2 ? windage(wOf("s2"), m2 * (S2 / 2 + 1) * mm) : 0,
       r1: windage(wOf("r1"), ringOut(R1, m1), m1 * (R1 / 2 - 1) * mm), r2: windage(wOf("r2"), ringOut(R2, m2), m2 * (R2 / 2 - 1) * mm),
-      planets: N * (windage(wP, tipP1) + windage(wP, tipP2)), orbit: windage(wc, cd + Math.max(tipP1, tipP2))};
+      planets: N * (windage(wP, tipP1) + windage(wP, tipP2)), orbit: windage(wc, centerDistance + Math.max(tipP1, tipP2))};
     const windW = Object.values(wind).reduce((a, x) => a + x, 0);
     /* oil bath, axis level: p.oilLevel = oil depth / bore diameter (0 = oil film only, no
      * bath), bore = the bigger ring's root circle, length both stages. Each part dips by
@@ -604,23 +604,23 @@
       churnP.r2 = churn(wOf("r2"), rp.r2, Rb, bm, dip(0, Rb), oilV0, nu);
       const rP1 = m1 * P1 / 2 * mm, rP2 = m2 * P2 / 2 * mm, K = 24;
       for (let i = 0; i < K; i++) {
-        const yc = cd * Math.sin(2 * Math.PI * i / K);
+        const yc = centerDistance * Math.sin(2 * Math.PI * i / K);
         churnP.planets += N / K * (churn(wP, rP1, tipP1, bm, dip(yc, tipP1), oilV0, nu) + churn(wP, rP2, tipP2, bm, dip(yc, tipP2), oilV0, nu));
       }
-      const Ro = cd + Math.max(tipP1, tipP2), Ri = Math.max(0, cd - Math.max(tipP1, tipP2));
+      const Ro = centerDistance + Math.max(tipP1, tipP2), Ri = Math.max(0, centerDistance - Math.max(tipP1, tipP2));
       const fill = Math.min(1, N * (tipP1 * tipP1 + tipP2 * tipP2) / (2 * (Ro * Ro - Ri * Ri)));
-      churnP.orbit = fill * churn(wc, cd, Ro, L, dip(0, Ro), oilV0, nu);
+      churnP.orbit = fill * churn(wc, centerDistance, Ro, L, dip(0, Ro), oilV0, nu);
     }
     const churnW = Object.values(churnP).reduce((a, x) => a + x, 0);
     /* inertia seen at the input shaft (kg m^2): each part's J times (its speed / input
-     * speed)^2; planets add their orbit m cd^2. Steady efficiency does not depend on it. */
+     * speed)^2; planets add their orbit m centerDistance^2. Steady efficiency does not depend on it. */
     const Jp = {sun1: 0, sun2: 0, ring1: 0, ring2: 0, planets: 0};  /* at the input shaft */
     if (rho > 0) {
       const wi = win || 1e-30, add = (part, J, w) => { Jp[part] += J * (w / wi) * (w / wi); };
       add("sun1", Jcyl(rho, rp.s1 / cr, bm), wOf("s1")); if (p.sun2) add("sun2", Jcyl(rho, rp.s2 / cr, bm), wOf("s2"));
       add("ring1", Jcyl(rho, ringOut(R1, m1), bm, rp.r1 / cr), wOf("r1")); add("ring2", Jcyl(rho, ringOut(R2, m2), bm, rp.r2 / cr), wOf("r2"));
       const rP1 = m1 * P1 / 2 * mm, rP2 = m2 * P2 / 2 * mm, mP = rho * Math.PI * bm * (rP1 * rP1 + rP2 * rP2);
-      add("planets", N * (Jcyl(rho, rP1, bm) + Jcyl(rho, rP2, bm)), wP); add("planets", N * mP * cd * cd, wc);
+      add("planets", N * (Jcyl(rho, rP1, bm) + Jcyl(rho, rP2, bm)), wP); add("planets", N * mP * centerDistance * centerDistance, wc);
     }
     const Jin = Object.values(Jp).reduce((a, x) => a + x, 0), Jout = Jin / (ratio * ratio);
     const lossTot = lossSupFw + car.lossFw + windW + churnW, ltFw = Math.min(lossTot - windW - churnW, lossSupFwT + car.lossFwT), dragFw = lossTot - ltFw;
