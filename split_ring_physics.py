@@ -1,3 +1,7 @@
+# TODO: the spin (friction) test is the only reason this Bullet script is kept;
+# the hold and flip tests run in split_ring_genesis.py, about 2x faster. Genesis
+# has friction too, so if this test needs a rewrite or a big change, port it to
+# Genesis instead and drop Bullet.
 """
 split_ring_physics.py - drop the split ring gearbox parts (split_ring_parts.py)
 into Bullet and check two things:
@@ -388,6 +392,7 @@ def run_hold(a, parts, joints, info, sched=None):
 
 
 # ------------------------------------------------------------ spin test
+# TODO: port to Genesis on the next rewrite or big change (see the top of this file).
 
 def group(n):
     if n.startswith("sleeve"):

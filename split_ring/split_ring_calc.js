@@ -34,7 +34,12 @@
    * k}, default steel S235 (200 MPa yield, 49 W/mK), bore 0.2 mm over the pin. The stages keep the 1 mm gap; the plates add
    * 2 (t + clear) to the housing length. */
   const carrierType = p => { const c = p && p.carrier; return c === true || c === "mid" ? "mid" : c === "pin" ? "pin" : "none"; };
-  const gapOf = p => (carrierType(p) === "mid" ? CARRIER.t + 2 * CARRIER.clear : GAP_MM);
+  /* sun 1 in, ring 1 held, ring 2 out with a pin carrier is the housed layout
+   * (split_ring_housing.js): the stages sit 2 mm apart, so a planet hanging on its
+   * plate with end play rests on the carrier and never on a tooth end */
+  const HOUSED_GAP_MM = 2;
+  const housedOf = p => carrierType(p) === "pin" && !!p.drive && p.drive.inp === "s1" && p.drive.fix === "r1" && p.drive.out === "r2";
+  const gapOf = p => (carrierType(p) === "mid" ? CARRIER.t + 2 * CARRIER.clear : housedOf(p) ? HOUSED_GAP_MM : GAP_MM);
   const endsOf = p => (carrierType(p) === "pin" ? 2 * (CARRIER.t + CARRIER.clear) : 0);
   /* bore lining: p.lining = {mat: {name, k, E, nu}, t: wall mm} or nothing. A metal
    * sleeve in each planet bore; the pin turns in it, the plastic holds its outside. */
@@ -601,7 +606,7 @@
         }
       }
       if (!lock.t) {
-        let need = MIN_WALL_MM, ok = true;
+        let need = Math.max(MIN_WALL_MM, q.minWall || 0), ok = true;  /* minWall: the housing's floor */
         for (const w of r.walls) {
           const t = HS.sizeWall(w.q, w.allow, target, MIN_WALL_MM * 1e-3, 1);
           if (t === null) ok = false; else need = Math.max(need, t * 1e3);
@@ -617,7 +622,7 @@
     return {params: q, result: r};
   }
 
-  const api = {boreSpread, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, MIN_WALL_MM, GAP_MM, CARRIER, gapOf, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES,
+  const api = {boreSpread, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, MIN_WALL_MM, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, housedOf, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;

@@ -17,7 +17,7 @@ rotation offset between P1 and P2.
 | `lib/` | Shared code for other gearbox pages: `units.js` (values typed with units, no eval), `materials.js` (printed PLA, PETG, ABS, Nylon, PC; metal pins), `gear_strength.js` (Lewis bending, Hertz contact), `housing.js` (ring and housing wall stress), `gear_losses.js` (mesh efficiency, speed factor, VDI 2736 tooth heat), `profile_shift.js` (working angle, tip thickness, undercut). |
 | `split_ring/split_ring_calc.js` | Split ring loads, strength checks and sizing, used by the viewer and the tests. |
 | `tests/` | `node --test tests/*.test.js`. Hand cases, carrier bearing loads and pin sizes, Roark, Hertz, torque and planet balance for every drive, sizing, the Bilateral Drive Gear checks, and the page run without a browser. |
-| `split_ring_parts.py` | Builds the printable parts of one design as separate STL files: ring 1 and ring 2 with retaining lips, the 4-piece sleeve that screws ring 2's holder to ring 1, the one-piece carrier with its pins, each planet and its brass lining, sun 1, sun 2, the sun 2 pin and cap, and the M3 screws. `--old` builds the layout from before the sleeve (no lips, no sleeve). |
+| `split_ring_parts.py` | Builds the printable parts of one design as separate STL files: ring 1 and ring 2 with retaining lips, the 4-piece sleeve that screws ring 2's holder to ring 1, the one-piece carrier with its pins, each planet and its brass lining, sun 1, sun 2, the sun 2 pin and cap, and the screws (sized by `--tout` and `--sf`). `--old` builds the layout from before the sleeve (no lips, no sleeve). |
 | `split_ring_physics.py` | Loads those parts into Bullet (pybullet). `hold` turns ring 1 through roll, pitch, yaw, onto its side and a tumble and checks that no part leaves its place. `spin` drives sun 1 and adds up friction power at every contact, by part pair. |
 | `split_ring_genesis.py` | The `hold` and `flip` tests in Genesis, with see-through parts (`--view`, `--opacity`). Works in meters (parts scaled by 0.001) and turns gravity instead of ring 1. |
 | `derivations/` | `ring.py` derives the ring wall formulas (sympy); `ring_fe.py` checks them with a frame model (numpy); `bore_spread_fd.py` checks the bore hot spot series with a finite volume grid (numpy, scipy). |
@@ -437,9 +437,8 @@ How ring 2 is held:
   rub it) and an outer lip below that.
 - Ring 2 has a band above its teeth with a groove 1.5 mm deep, and a lip on top.
 - 4 sleeve segments (a tube cut like pie slices, 3 mm wall, 0.3 mm gaps) cover
-  both rings. Each has a foot on a ring 1 ear and one M3 screw down through
-  the foot into the ear (2.5 mm tap hole in the ear, 3.4 mm clearance in the
-  foot; see "Carrier slot, ring 2 top and ring 1 ears"), and its top lip sits in
+  both rings. Each has a foot on a ring 1 ear and one screw down through
+  the foot into the ear (tapped in the ear, clearance hole in the foot; see "Carrier slot, ring 2 top and ring 1 ears"), and its top lip sits in
   ring 2's groove with 0.2 mm axial and 0.3 mm radial play, so ring 2 can turn
   but not leave.
 - The carrier is one solid (both plates and the pins). It is trapped between
@@ -554,16 +553,35 @@ carrier is held in slots (`--hold slot`, the default):
 - Ring 1 bottom: a pocket round the bottom plate's rim, `--slot-play`
   (default 0.3 mm) radial play each side, 0.5 mm axial play to the lip. The
   pocket wall stops 0.5 mm under the lowest point P1 can sink to.
-- Ring 2 top: a separate plug (`ring2_top`) in ring 2's bore with the same
+- Ring 2 top: ring 2 is one piece. Its top is thicker and holds the same
   pocket round the top plate. Ring 2 turns slowly, so the carrier rubbing in
-  it is fine. Three radial M3 screws go through ring 2 (pan heads in
-  counterbores under the sleeve) and end blind in the plug, 1.5 mm or more
-  outside the carrier pocket. Fit them before the sleeves.
+  it is fine. The carrier and planets go in from below, since the top plate
+  (23 mm radius on the default design) passes ring 2's tooth tips (26.7 mm).
+  The top face has 6 blind tapped output holes between its inner and outer
+  radius, for bolting on the load.
 - Ring 1 ears: one per sleeve segment at the bottom of ring 1, sticking out
-  past the sleeve, with a tapped M3 hole along the axis. Each sleeve segment
+  past the sleeve, with a tapped hole along the axis. Each sleeve segment
   has a foot on its ear and one screw down through the foot into the ear,
   so ring 1's wall size no longer matters. A longer screw runs on through the
   ear into a housing, which then holds the sleeves and takes the torque.
+
+Screws are sized for the worst case, ring 2 stuck (stalled output), from
+the output torque `--tout` (default 5 N*m): ring 2 then takes the output
+torque and ring 1 its reaction. Each joint gets the smallest metric size,
+steel class 8.8 in printed plastic, whose screw shear and plastic bearing
+(`--plastic-yield`, default 46.2 MPa for PETG) both reach `--sf` (default
+1.5). The ear screws carry ring 1's torque and the output holes ring 2's.
+The web page uses the same code (`split_ring/split_ring_housing.js`).
+
+| Output torque | Ring 1 ear screws | Output holes |
+|---|---|---|
+| 5 N*m | 4 x M2, SF 12.05 | 6 x M2, SF 8.85 |
+| 50 N*m | 4 x M2.5, SF 1.51 | 6 x M3, SF 1.99 |
+| 500 N*m | 4 x M8, SF 1.61 | 6 x M10, SF 2.21 |
+
+(`python split_ring_parts.py --tout ...` on the default 12-8-22-14 design.
+That only sizes the screws; the gears themselves are sized for the torque on
+the web page.)
 
 Other modes fall back to `--hold lips` (carrier between ring 1's bottom lip
 and ring 2's top lip, centered by the gears only), with a note.

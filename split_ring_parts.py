@@ -19,12 +19,12 @@ Parts (z up, ring 1 frame, mm):
                  through the ear into it) to hold the gearbox against torque.
   ring2          output. Teeth, a band over the top carrier plate, a top lip
                  that keeps the carrier in, and a groove round the outside
-                 for the sleeve lip. In the slot layout (default) the top lip
-                 is a separate part:
-  ring2_top      plug in ring 2's bore over the top carrier plate, with the
-                 top carrier slot (a pocket the top plate sits in). Held by
-                 radial screws through ring 2 that end blind in the plug,
-                 well away from the slot.
+                 for the sleeve lip. In the slot layout (default) the top is
+                 thicker and holds the top carrier slot (a pocket the top
+                 plate sits in), and its face has 6 blind tapped output holes
+                 between its inner and outer radius for bolting on the load.
+                 One piece: the carrier and planets go in from below, since
+                 the top plate passes ring 2's tooth tips.
   sleeve0..K-1   the ring 2 holder: a tube cut into K equal pie segments.
                  Each has a foot that sits on a ring 1 ear, with one screw
                  down through the foot into the ear, and its top lip
@@ -36,8 +36,14 @@ Parts (z up, ring 1 frame, mm):
   sun2           free on the sun 2 pin.
   sun2_pin       pressed into sun 1.
   sun2_cap       pressed onto the pin over sun 2.
-  screw0..       radial screws (STL only; the physics test treats each
-                 sleeve segment as fixed to ring 1).
+  screw0..       ear screws (STL only; the physics test treats each sleeve
+                 segment as fixed to ring 1).
+
+Screws (sun 1 in, ring 1 held, ring 2 out): sized for ring 2 stuck at --tout,
+so the output screws carry the output torque and the ear screws ring 1's
+reaction. Steel class 8.8 in printed plastic: the smallest metric size whose
+screw shear and plastic bearing (--plastic-yield) both reach --sf. The wall is
+raised when the sleeve groove needs more.
 
 Carrier hold (--hold): "slot" (default) puts each carrier plate's rim in a
 pocket, in ring 1's bottom and in the ring 2 top, with --slot-play radial
@@ -74,19 +80,90 @@ SLV_CLR = 0.3   # ring 2 to sleeve, radial, mm
 GRV_D = 1.5     # sleeve lip depth into the groove past ring 2's outside, mm
 GRV_H = 2.4     # groove height, mm
 LIP_AX = 0.2    # sleeve lip to groove, axial, each side, mm
-SCREW_D = 3.0   # M3
-TAP_D = 2.5     # tap drill for M3 in plastic
-SCREW_CLR_D = 3.4
-HEAD_D = 6.0    # counterbore for an M3 pan head, mm
-HEAD_H = 2.0    # its depth, mm
-TC = 5.0        # ring 2 top (slot layout): wall over the top plate, mm
-N_TOP_SCREWS = 3
-EAR_T = 4.0     # ring 1 ear thickness (thread length for the sleeve screw), mm
-FOOT_T = 3.0    # sleeve foot over the ear, mm
-EAR_W = 10.0    # ear and foot width, mm
-EAR_HOLE = 4.0  # screw center past the sleeve's outside, mm
+N_OUT = 6       # output holes in ring 2's top face
+
+# ISO metric coarse: tensile stress area As mm^2 (ISO 898-1), medium clearance hole
+# (ISO 273), tap drill, pan head diameter dk and height k (ISO 7045, max). Same table
+# as split_ring/split_ring_housing.js.
+SCREWS = [
+    ("M2", 2.0, 2.07, 2.4, 1.6, 4.0, 1.6),
+    ("M2.5", 2.5, 3.39, 2.9, 2.05, 5.0, 2.1),
+    ("M3", 3.0, 5.03, 3.4, 2.5, 5.6, 2.4),
+    ("M4", 4.0, 8.78, 4.5, 3.3, 8.0, 3.1),
+    ("M5", 5.0, 14.2, 5.5, 4.2, 9.5, 3.7),
+    ("M6", 6.0, 20.1, 6.6, 5.0, 12.0, 4.6),
+    ("M8", 8.0, 36.6, 9.0, 6.8, 16.0, 6.0),
+    ("M10", 10.0, 58.0, 11.0, 8.5, 20.0, 7.5),
+]
+STEEL_YIELD = 640e6     # class 8.8, Pa
+SHEAR_OF_YIELD = 0.577
+
+
+class Screw(object):
+    def __init__(self, row):
+        self.name, self.d, self.As, self.clr, self.tap, self.dk, self.k = row
+        self.cb_d = self.dk + 0.5       # counterbore
+        self.cb_h = self.k + 0.2
+        self.ear_t = max(4.0, 1.5 * self.d)      # ear thickness = thread length
+        self.foot_t = max(3.0, self.d)
+        self.ear_w = max(10.0, 3.0 * self.d)
+        self.ear_hole = max(4.0, self.dk / 2.0 + 0.5)   # center past the sleeve's outside
+        self.thread = 1.5 * self.d               # output hole tapped depth
 
 DENSITY = {"plastic": 1.27e-6, "brass": 8.5e-6, "steel": 7.85e-6}   # kg / mm^3 (PETG, C360)
+
+
+def joint(sc, n, r, T, lb, plastic_yield):
+    """n screws at radius r mm carry torque T N*m in shear; the plastic bears on lb mm.
+    Returns (sf, sf_shear, sf_bear, force N)."""
+    F = abs(T) / (n * r * 1e-3)
+    tau = F / (sc.As * 1e-6)
+    sf_shear = SHEAR_OF_YIELD * STEEL_YIELD / tau if tau > 0 else float("inf")
+    if lb <= 0:
+        sf_bear = 0.0
+    else:
+        bear = F / (sc.d * lb * 1e-6)
+        sf_bear = plastic_yield / bear if bear > 0 else float("inf")
+    return min(sf_shear, sf_bear), sf_shear, sf_bear, F
+
+
+def size_screws(T_r1, T_r2, r2_root, root_max, r_lip, wall, target, plastic_yield):
+    """Smallest ring 1 ear screws and output screws whose shear and plastic bearing
+    reach target. Same rules as split_ring/split_ring_housing.js.
+    Returns (ear, out, wall, report lines, problems)."""
+    table = [Screw(r) for r in SCREWS]
+    w = max(wall, r2_root + 1.0 + GRV_D + 2 * SLV_CLR - root_max)
+    R_out = root_max + w
+    R2_out = R_out - SLV_CLR
+    r_o = (r_lip + R2_out) / 2.0
+
+    def ear_j(sc):
+        return joint(sc, 4, R_out + SLV_T + sc.ear_hole, T_r1, sc.ear_t, plastic_yield)
+
+    def out_j(sc):
+        return joint(sc, N_OUT, r_o, T_r2, sc.thread, plastic_yield)
+
+    def out_fit(sc):
+        return r_o - sc.tap / 2.0 >= r_lip + 1.0 and r_o + sc.tap / 2.0 <= R2_out - 1.0
+
+    problems = []
+    ear = next((sc for sc in table if ear_j(sc)[0] >= target), None)
+    out = next((sc for sc in table if out_fit(sc) and out_j(sc)[0] >= target), None)
+    if ear is None:
+        problems.append("ring 1 ear screws: no size up to M10 reaches SF %.2f" % target)
+        ear = table[-1]
+    if out is None:
+        problems.append("output screws: no size up to M10 reaches SF %.2f" % target)
+        out = table[-1]
+    e, o = ear_j(ear), out_j(out)
+    rep = ["screws, ring 2 stuck: ring 1 %.2f N*m, ring 2 %.2f N*m" % (abs(T_r1), abs(T_r2)),
+           "  ring 1 ears:  4 x %s, SF %.2f (shear %.1f, plastic bearing %.2f), %.0f N each"
+           % (ear.name, e[0], e[1], e[2], e[3]),
+           "  output holes: %d x %s in ring 2's top, SF %.2f (shear %.1f, plastic bearing %.2f), %.0f N each"
+           % (N_OUT, out.name, o[0], o[1], o[2], o[3])]
+    if w > wall + 1e-9:
+        rep.append("  wall raised from %.2f to %.2f mm for the sleeve groove" % (wall, w))
+    return ear, out, w, rep, problems
 
 
 def deps():
@@ -320,7 +397,18 @@ def build(a):
     r2_tip = m2 * R2 / 2.0 - (1.0 - X["r2"]) * m2
     r1_root = m1 * R1 / 2.0 + (1.25 + X["r1"]) * m1
     r2_root = m2 * R2 / 2.0 + (1.25 + X["r2"]) * m2
-    R_out = max(r1_root, r2_root) + a.wall
+    ratio = (P2 / float(R2) - P1 / float(R1)) / (-P1 / float(S1) - P1 / float(R1))
+    tin = -a.tout * ratio                       # ring 2 stuck: ideal torques
+    T_r2 = -tin / ratio
+    T_r1 = -tin - T_r2
+    housed = (not a.old) and a.mode == "s1-r1-r2"
+    wall = a.wall
+    ear_sc = out_sc = Screw(SCREWS[2])
+    screw_report, screw_problems = [], []
+    if housed:
+        ear_sc, out_sc, wall, screw_report, screw_problems = size_screws(
+            T_r1, T_r2, r2_root, max(r1_root, r2_root), cd, a.wall, a.sf, a.plastic_yield * 1e6)
+    R_out = max(r1_root, r2_root) + wall
     R2_out = R_out - SLV_CLR
     pr = a.pin / 2.0
     pin_bore = pr + PIN_CLR
@@ -358,8 +446,6 @@ def build(a):
     if slot:
         if r_slot + 0.8 > min(r1_root, r2_root):
             problems.append("carrier pocket (%.2f mm) leaves under 0.8 mm to the ring roots" % r_slot)
-        if R2_out - HEAD_H - r2_root < 1.2:
-            problems.append("ring 2 wall (%.2f mm) too thin for the top screw heads" % (R2_out - r2_root))
     # Upside down or on end, a planet can sit CL off its plate and the carrier CL off its lip,
     # so P1/P2 move 2*CL towards the other stage. Keep a margin so the planets hang on the
     # carrier and never on the tooth ends of ring 1, sun 1, sun 2 or ring 2.
@@ -370,6 +456,7 @@ def build(a):
         g = 2.0 * cd * math.sin(math.pi / N) - 2.0 * tip_ext(p, m, k)
         if g <= 0:
             problems.append("%s planets collide" % tag)
+    problems += screw_problems
     if problems:
         raise SystemExit("; ".join(problems))
 
@@ -393,20 +480,21 @@ def build(a):
             solid = solid + solid_tube(r1_root + 0.01, r_slot, zb, zw1, seg=360)
     K = 0 if a.old else a.segments
     s_in, s_out = R_out, R_out + SLV_T
-    r_eh = s_out + EAR_HOLE                     # ear screw circle
-    r_ear = r_eh + EAR_HOLE                     # ear tip
-    ze1 = zl + EAR_T                            # ear top = sleeve bottom
+    r_eh = s_out + ear_sc.ear_hole              # ear screw circle
+    r_ear = r_eh + ear_sc.ear_hole              # ear tip
+    ze1 = zl + ear_sc.ear_t                     # ear top = sleeve bottom
     ear_t = [2.0 * math.pi * (k + 0.5) / K for k in range(K)]
     for t in ear_t:
-        es, eh = tab(t, R_out - 1.0, r_ear, EAR_W, zl, ze1)
+        es, eh = tab(t, R_out - 1.0, r_ear, ear_sc.ear_w, zl, ze1)
         hulls.append(eh)
         solid = solid + es
-        solid = solid - solid_tube(TAP_D / 2.0, 0.0, zl - 1.0, ze1 + 1.0, r_eh * math.cos(t), r_eh * math.sin(t), seg=32)
+        solid = solid - solid_tube(ear_sc.tap / 2.0, 0.0, zl - 1.0, ze1 + 1.0, r_eh * math.cos(t), r_eh * math.sin(t), seg=32)
     parts["ring1"] = Part("ring1", "plastic", solid, hulls)
 
     # ---- ring 2, with the outside groove for the sleeve lip
     zt = z3 + CL + TP + CL            # top of the band over the top plate
-    ztop = zt + (TC if slot else TL)
+    tc = max(5.0, out_sc.thread + 1.0)          # ring 2's top over the top plate
+    ztop = zt + (tc if slot else TL)
     zg0 = z3 + 0.8
     zg1 = zg0 + GRV_H
     if zg1 > zt - 0.5:
@@ -418,8 +506,13 @@ def build(a):
         hulls += sector_hulls(r2_root, R2_out, z3, zg0, 96)
         hulls += sector_hulls(r2_root, grv_r, zg0, zg1, 96)
         if slot:
-            hulls += sector_hulls(r2_root, R2_out, zg1, ztop, 96)
-            solid = solid + solid_tube(R2_out, r2_root, z3, ztop, seg=360)
+            # band, then the top over the carrier, and the pocket wall round the top plate
+            # stopping 0.5 mm over where P2 can rise to
+            zw2 = z3 + 2.0 * CL + 0.5
+            hulls += sector_hulls(r2_root, R2_out, zg1, zt, 96)
+            hulls += sector_hulls(r_lip, R2_out, zt, ztop, 96) + sector_hulls(r_slot, r2_root, zw2, zt, 96)
+            solid = (solid + solid_tube(R2_out, r2_root, z3, zt, seg=360) + solid_tube(R2_out, r_lip, zt - 0.01, ztop, seg=360)
+                     + solid_tube(r2_root + 0.01, r_slot, zw2, zt, seg=360))
         else:
             hulls += sector_hulls(r2_root, R2_out, zg1, zt, 96)
             hulls += sector_hulls(r_lip, R2_out, zt, ztop, 96)
@@ -427,23 +520,14 @@ def build(a):
         solid = solid - (solid_tube(R_out + 1.0, grv_r, zg0, zg1, seg=360))
     else:
         zl, ztop = z0 - CL - TP, z3 + CL + TP
-    top_t, top_z = [], 0.5 * (zt + ztop)
+    out_t, r_o = [], 0.5 * (r_lip + R2_out)
     if slot:
-        r_c = r2_root - 0.1                      # plug to ring 2 bore
-        zw2 = z3 + 2.0 * CL + 0.5                # 0.5 mm over where P2 can rise to
-        top_t = [2.0 * math.pi * (k + 0.5) / N_TOP_SCREWS for k in range(N_TOP_SCREWS)]
-        tip_r = max(r_slot + 1.5, r2_root - 4.0)  # blind end, away from the carrier slot
-        for t in top_t:
-            solid = solid - radial_hole(SCREW_CLR_D / 2.0, t, top_z, r2_root - 1.0, R2_out + 1.0)
-            solid = solid - radial_hole(HEAD_D / 2.0, t, top_z, R2_out - HEAD_H, R2_out + 1.0)
+        # output holes: blind, tapped, in the top face between its inner and outer radius
+        out_t = [2.0 * math.pi * (k + 0.5) / N_OUT for k in range(N_OUT)]
+        for t in out_t:
+            solid = solid - solid_tube(out_sc.tap / 2.0, 0.0, ztop - out_sc.thread, ztop + 1.0,
+                                       r_o * math.cos(t), r_o * math.sin(t), seg=32)
     parts["ring2"] = Part("ring2", "plastic", solid, hulls)
-    if slot:
-        hulls = sector_hulls(r_lip, r_c, zt, ztop, 96) + sector_hulls(r_slot, r_c, zw2, zt, 96)
-        solid = solid_tube(r_c, r_lip, zt, ztop, seg=360) + solid_tube(r_c, r_slot, zw2, zt + 0.01, seg=360)
-        for t in top_t:
-            solid = solid - radial_hole(TAP_D / 2.0, t, top_z, tip_r, r_c + 1.0)
-        parts["ring2_top"] = Part("ring2_top", "plastic", solid, hulls)
-        joints.append(("ring2_top", "ring2"))
 
     # ---- sleeve segments
     gap_a = 0.15 / R_out              # 0.3 mm between segments
@@ -461,10 +545,10 @@ def build(a):
         w = CrossSection([wpts]).extrude(ztop - zl + 2.0).translate([0, 0, zl - 1.0])
         seg_solid = tube ^ w
         t = ear_t[k]
-        fs, fh = tab(t, s_out - 0.01, r_ear, EAR_W, ze1, ze1 + FOOT_T)        # foot on the ear
+        fs, fh = tab(t, s_out - 0.01, r_ear, ear_sc.ear_w, ze1, ze1 + ear_sc.foot_t)   # foot on the ear
         hulls.append(fh)
         seg_solid = seg_solid + fs
-        seg_solid = seg_solid - solid_tube(SCREW_CLR_D / 2.0, 0.0, ze1 - 1.0, ze1 + FOOT_T + 1.0,
+        seg_solid = seg_solid - solid_tube(ear_sc.clr / 2.0, 0.0, ze1 - 1.0, ze1 + ear_sc.foot_t + 1.0,
                                            r_eh * math.cos(t), r_eh * math.sin(t), seg=32)
         parts["sleeve%d" % k] = Part("sleeve%d" % k, "plastic", seg_solid, hulls)
         joints.append(("sleeve%d" % k, "ring1"))
@@ -522,26 +606,26 @@ def build(a):
                              sector_hulls(sp, cap_r, zq0, zq1, 24))
     joints.append(("sun2_cap", "sun2_pin"))
 
-    # ---- screws (STL only): M3, down through each sleeve foot into its ring 1 ear
-    # (a longer screw runs on through the ear into a housing), pan head on the foot
+    # ---- screws (STL only), sized for ring 2 stuck: down through each sleeve foot into
+    # its ring 1 ear (a longer one runs on through the ear into a housing). Pan heads.
+    # The output holes take the load's own screws (same size), not drawn.
     screws = []
+    zf = ze1 + ear_sc.foot_t
     for j, t in enumerate(ear_t):
         cx, cy = r_eh * math.cos(t), r_eh * math.sin(t)
-        sh = solid_tube(SCREW_D / 2.0, 0.0, zl, ze1 + FOOT_T, cx, cy, seg=32)
-        hd = solid_tube(2.75, 0.0, ze1 + FOOT_T, ze1 + FOOT_T + 1.65, cx, cy, seg=32)
+        sh = solid_tube(ear_sc.d / 2.0, 0.0, zl, zf, cx, cy, seg=32)
+        hd = solid_tube(ear_sc.dk / 2.0, 0.0, zf, zf + ear_sc.k, cx, cy, seg=32)
         screws.append(("screw%d" % j, sh + hd))
-    for j, t in enumerate(top_t):
-        sh = radial_hole(SCREW_D / 2.0, t, top_z, tip_r + 0.5, R2_out - HEAD_H)
-        hd = radial_hole(2.75, t, top_z, R2_out - HEAD_H, R2_out - HEAD_H + 1.65)
-        screws.append(("top_screw%d" % j, sh + hd))
 
     info = {"S1": S1, "P1": P1, "S2": S2, "P2": P2, "N": N, "R1": R1, "R2": R2,
             "m1": m1, "m2": m2, "cd": cd, "R_out": R_out, "z": (zl, z0, z1, z2, z3, ztop),
-            "ratio": (P2 / float(R2) - P1 / float(R1)) / (-P1 / float(S1) - P1 / float(R1)),
+            "ratio": ratio,
             "k": {"s1": -P1 / float(S1), "r1": P1 / float(R1), "s2": -P2 / float(S2), "r2": P2 / float(R2)},
             "pin": a.pin, "lining": a.lining, "sun2_pin": a.sun2_pin, "segments": K,
             "ears": (ear_t, r_eh, r_ear, zl, ze1), "groove": (zg0, zg1), "phis": phis,
-            "hold": "slot" if slot else "lips", "r_slot": r_slot if slot else None}
+            "hold": "slot" if slot else "lips", "r_slot": r_slot if slot else None,
+            "wall": wall, "screws": (ear_sc.name, out_sc.name) if housed else None, "out_holes": (out_t, r_o), "screw_report": screw_report,
+            "torque": {"r1": T_r1, "r2": T_r2}}
     return parts, joints, screws, info
 
 
@@ -560,7 +644,13 @@ def add_args(ap):
     ap.add_argument("--pin", type=float, default=2.0, help="carrier pin, mm")
     ap.add_argument("--lining", type=float, default=0.5, help="lining wall, mm (0 = none)")
     ap.add_argument("--sun2-pin", type=float, default=2.0, help="sun 2 pin, mm")
-    ap.add_argument("--wall", type=float, default=3.0, help="ring wall past the root, mm")
+    ap.add_argument("--wall", type=float, default=3.0,
+                    help="ring wall past the root, mm (raised if the groove or top screws need more)")
+    ap.add_argument("--tout", type=float, default=5.0,
+                    help="output torque, N*m: ring 2 stuck at it sizes the screws")
+    ap.add_argument("--sf", type=float, default=1.5, help="target safety factor for the screws")
+    ap.add_argument("--plastic-yield", type=float, default=46.2,
+                    help="printed part yield, MPa (PETG), for the screws' bearing")
     ap.add_argument("--segments", type=int, default=4, help="sleeve segments")
     ap.add_argument("--alpha", type=float, default=20.0, help="pressure angle, deg")
     ap.add_argument("--backlash", type=float, default=0.25,
@@ -597,6 +687,8 @@ def main():
               % (name, p.material, vol, mass * 1000, len(p.hulls) + len(p.cyls)))
     for name, s in screws:
         write_stl(os.path.join(a.out, name + ".stl"), name, s)
+    for line in info["screw_report"]:
+        print(line)
     print("fixed together:", ", ".join("%s in %s" % j for j in joints))
     print("wrote %d parts and %d screws to %s" % (len(parts), len(screws), a.out))
 

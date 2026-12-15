@@ -35,6 +35,7 @@ legend{font-weight:700;padding:0 6px}
 .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:8px}
 label{display:grid;gap:3px;font-size:14px;color:var(--soft)}
 .vctl{display:grid;gap:8px;margin-top:8px}
+.chips{display:flex;flex-wrap:wrap;gap:4px 14px}.chips label{display:inline-flex;gap:4px;align-items:center}
 input,select,button{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;min-height:44px;padding:6px 8px;width:100%}
 input[type=range]{padding:0;border:0;background:none;accent-color:#c99a00}
 input[type=checkbox]{width:22px;min-height:22px;accent-color:#c99a00}
@@ -99,8 +100,9 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
     <div class="vctl">
       <label>Input angle, degrees <input id="ang" type="range" min="0" max="3600" step="1" value="0"></label>
       <label><span class="tip" title="Input turns : seconds. Fast: 500:1. Slow: 1:500.">Input speed, turns : s</span><input id="spd" type="text" value="0.5" inputmode="decimal"></label>
-      <label>Rings see-through <input id="fade" type="range" min="0" max="1" step="0.05" value="0.35"></label>
+      <label><span class="tip" title="Rings and sleeve">See-through</span> <input id="fade" type="range" min="0" max="1" step="0.05" value="0.35"></label>
       <label>Pull apart <input id="expl" type="range" min="0" max="1" step="0.05" value="0"></label>
+      <div id="showparts" class="chips" aria-label="Show parts"></div>
     </div>
   </div>
   <aside>
@@ -221,7 +223,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
   <div>
     <h2>Strength</h2>
     <ul class="checks" id="strength"></ul>
-    <p class="note" style="margin-top:10px">SF = limit / stress. Bar = % of limit used; black tick = target. Red: SF &lt; 1, yellow: &lt; 1.5. Bending: Lewis. Surface: Hertz. Wall: ring bending + twist.<br>Not yet: impact, wear, bolts, rolling bearings, lining press fit, layer strength (print flat).</p>
+    <p class="note" style="margin-top:10px">SF = limit / stress. Bar = % of limit used; black tick = target. Red: SF &lt; 1, yellow: &lt; 1.5. Bending: Lewis. Surface: Hertz. Wall: ring bending + twist.<br>Screws: ring 2 stuck, smallest metric size (steel 8.8) past target SF in shear and plastic bearing.<br>Not yet: impact, wear, screw pull-out, rolling bearings, lining press fit, layer strength (print flat).</p>
   </div>
 </div></section>
 
@@ -234,10 +236,11 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/profile_shift.js"></script>
 <script src="lib/gear_losses.js"></script>
 <script src="split_ring/split_ring_calc.js"></script>
+<script src="split_ring/split_ring_housing.js"></script>
 <script>
 {
 const TAU = Math.PI * 2, ALPHA = 20 * Math.PI / 180, BL = 0.1;
-const G = window.gbox, UN = G.units, MA = G.materials, SR = G.splitRing;
+const G = window.gbox, UN = G.units, MA = G.materials, SR = G.splitRing, SH = G.splitHousing;
 const $ = id => document.getElementById(id);
 const NAMES = {s1: "sun 1", r1: "ring 1", s2: "sun 2", r2: "ring 2", c: "planet axles (carrier)"};
 
@@ -384,10 +387,11 @@ function design() {
   const r1r = phis[0] - ext(p1r[0], P1, phis[0]) * TAU / R1;
   const p2r = phis.map(f => f - (intl(0, R2, f) + 0.5) * TAU / P2);
   const s2r = phis[0] - (0.5 - ext(p2r[0], P2, phis[0] + Math.PI)) * TAU / S2;
-  const carrier = ctype(), gap = SR.gapOf({carrier}), pin = STR && STR.result.carrier && STR.result.carrier.d > 0 ? STR.result.carrier.d : 0;
+  const carrier = ctype(), gap = SR.gapOf({carrier, drive: drive()}), pin = STR && STR.result.carrier && STR.result.carrier.d > 0 ? STR.result.carrier.d : 0;
   const H = STR && STR.result.sunHold, sunPin = sun2 && H ? H.d : 0, sunCapR = H ? H.capR : 0, sunCapT = H ? H.capT : 0;
   const C = STR && STR.result.carrier, rb = pin > 0 && C ? C.rb : 0, rbo = pin > 0 && C ? C.rbo : 0;
-  return {S1, P1, S2, P2, N, R1, R2, m1, m2, cd, h, t, sun2, carrier, pin, rb, rbo, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r};
+  const HZ = STR && STR.housing && SR.housedOf({carrier, drive: drive()}) ? STR.housing : null;
+  return {S1, P1, S2, P2, N, R1, R2, m1, m2, cd, h, t, sun2, carrier, pin, rb, rbo, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r, HZ};
 }
 
 /* pose every member for input angle th, fixed member held at 0 */
@@ -414,7 +418,8 @@ function initScene() {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.75));
   const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(1, -1.4, 2.2); scene.add(sun);
   const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
-  mats = {sun: mk(0xe2a400), ring1: mk(0x8c97a3, {transparent: true}), ring2: mk(0x5b6b7c, {transparent: true}), axle: mk(0x9aa3ab), carrier: mk(0xc9d1d9), bad: mk(0xd9393f), mark: mk(0x101418)};
+  mats = {sun: mk(0xe2a400), ring1: mk(0x8c97a3, {transparent: true}), ring2: mk(0x5b6b7c, {transparent: true}), axle: mk(0x9aa3ab), carrier: mk(0xc9d1d9), bad: mk(0xd9393f), mark: mk(0x101418),
+          sleeve: mk(0xb4b2e6, {transparent: true}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4})};
   const ro = new ResizeObserver(resize); ro.observe(view);
   $("loading").remove();
 }
@@ -440,6 +445,86 @@ function ringMesh(z, m, z0, z1, mat, x) {
   tab.position.set(rout + 0.6, 0, (z0 + z1) / 2); mesh.add(tab);
   return mesh;
 }
+/* housed layout pieces */
+function tube(rIn, rOut, z0, z1, mat) {
+  const sh = new THREE.Shape(); sh.absarc(0, 0, rOut, 0, TAU, false);
+  if (rIn > 0) { const h = new THREE.Path(); h.absarc(0, 0, rIn, 0, TAU, true); sh.holes.push(h); }
+  const g = new THREE.ExtrudeGeometry(sh, {depth: z1 - z0, bevelEnabled: false, curveSegments: 96});
+  g.translate(0, 0, z0); return new THREE.Mesh(g, mat);
+}
+function sector(a0, span, rIn, rOut, z0, z1, mat) {
+  const sh = new THREE.Shape(); sh.absarc(0, 0, rOut, a0, a0 + span, false); sh.absarc(0, 0, rIn, a0 + span, a0, true);
+  const g = new THREE.ExtrudeGeometry(sh, {depth: z1 - z0, bevelEnabled: false, curveSegments: 48});
+  g.translate(0, 0, z0); return new THREE.Mesh(g, mat);
+}
+function block(t, r0, r1, w, z0, z1, mat) {
+  const g = new THREE.BoxGeometry(r1 - r0, w, z1 - z0); g.translate((r0 + r1) / 2, 0, (z0 + z1) / 2);
+  const m = new THREE.Mesh(g, mat); m.rotation.z = t; return m;
+}
+/* screw at radius r, angle t: shank z0..z1, pan head on top */
+function screw(t, r, sc, z0, z1) {
+  const grp = new THREE.Group(), x = r * Math.cos(t), y = r * Math.sin(t);
+  const sh = new THREE.Mesh(new THREE.CylinderGeometry(sc.d / 2, sc.d / 2, z1 - z0, 16), mats.screw);
+  sh.rotation.x = Math.PI / 2; sh.position.set(x, y, (z0 + z1) / 2);
+  const hd = new THREE.Mesh(new THREE.CylinderGeometry(sc.dk / 2, sc.dk / 2, sc.k, 24), mats.screw);
+  hd.rotation.x = Math.PI / 2; hd.position.set(x, y, z1 + sc.k / 2);
+  grp.add(sh, hd); return grp;
+}
+/* tube with round holes (x, y, r) through it */
+function holedTube(rIn, rOut, z0, z1, mat, holes) {
+  const sh = new THREE.Shape(); sh.absarc(0, 0, rOut, 0, TAU, false);
+  const h = new THREE.Path(); h.absarc(0, 0, rIn, 0, TAU, true); sh.holes.push(h);
+  for (const o of holes) { const p = new THREE.Path(); p.absarc(o.x, o.y, o.r, 0, TAU, true); sh.holes.push(p); }
+  const g = new THREE.ExtrudeGeometry(sh, {depth: z1 - z0, bevelEnabled: false, curveSegments: 96});
+  g.translate(0, 0, z0); return new THREE.Mesh(g, mat);
+}
+function ringTeeth(z, m, z0, z1, mat, x, rout, rot) {
+  const shape = new THREE.Shape(); shape.absarc(0, 0, rout, 0, TAU, false);
+  shape.holes.push(new THREE.Path(outline(z, m, true, x)));
+  const g = new THREE.ExtrudeGeometry(shape, {depth: z1 - z0, bevelEnabled: false, curveSegments: 96});
+  g.translate(0, 0, z0); const mesh = new THREE.Mesh(g, mat); mesh.rotation.z = rot || 0; return mesh;
+}
+/* ring 1, one-piece ring 2 with its output holes, sleeve, ear screws and the sun 1 hub, as split_ring_parts.py */
+function buildHoused(H, z1, z2, z3) {
+  const L = H.layout, X = D.sh.x, S = SH.L, ear = H.screws.ear.s, out = H.screws.out.s;
+  const r1 = new THREE.Group();
+  r1.add(ringTeeth(D.R1, D.m1, 0, z1, mats.ring1, X.r1, L.Rout, D.r1r),
+         tube(L.r1Root, L.Rout, L.zb, 0, mats.ring1), tube(L.rLip, L.Rout, L.zl, L.zb, mats.ring1), tube(L.rSlot, L.r1Root, L.zb, L.zw1, mats.ring1));
+  for (const t of L.earAngles) r1.add(block(t, L.Rout - 1, L.rEar, L.earW, L.zl, L.ze1, mats.ring1));
+  const r2 = new THREE.Group();
+  r2.add(ringTeeth(D.R2, D.m2, z2, z3, mats.ring2, X.r2, L.R2out),
+         tube(L.r2Root, L.R2out, z3, L.zg0, mats.ring2), tube(L.r2Root, L.grvR, L.zg0, L.zg1, mats.ring2), tube(L.r2Root, L.R2out, L.zg1, L.zt, mats.ring2));
+  // top over the carrier, pocket wall round the top plate, and the blind tapped output holes
+  const oh = L.outAngles.map(t => ({x: L.rOut * Math.cos(t), y: L.rOut * Math.sin(t), r: out.tap / 2}));
+  r2.add(tube(L.rLip, L.R2out, L.zt, L.ztop - L.outThread, mats.ring2), holedTube(L.rLip, L.R2out, L.ztop - L.outThread, L.ztop, mats.ring2, oh),
+         tube(L.rSlot, L.r2Root + 0.01, L.zw2, L.zt, mats.ring2));
+  const sl = new THREE.Group(), K = L.earAngles.length, ga = 0.15 / L.Rout;
+  for (let k = 0; k < K; k++) {
+    const a0 = TAU * k / K + ga, span = TAU / K - 2 * ga;
+    sl.add(sector(a0, span, L.sIn, L.sOut, L.ze1, L.ztop, mats.sleeve), sector(a0, span, L.lipIn, L.sIn + 0.01, L.zg0 + S.LIP_AX, L.zg1 - S.LIP_AX, mats.sleeve),
+           block(L.earAngles[k], L.sOut - 0.01, L.rEar, L.earW, L.ze1, L.ze1 + L.footT, mats.sleeve));
+  }
+  const esc = new THREE.Group();
+  for (const t of L.earAngles) esc.add(screw(t, L.rEh, ear, L.zl, L.ze1 + L.footT));
+  parts.s1.add(tube(0, L.hubR, z1 - 0.01, z2, mats.sun));
+  Object.assign(parts, {r1, r2, sl, esc});
+}
+const SHOW = {};
+const GROUPS = [["r1", "Ring 1"], ["r2", "Ring 2"], ["sl", "Sleeve"], ["c", "Carrier"], ["planets", "Planets"], ["s1", "Sun 1"], ["s2", "Sun 2"], ["screws", "Screws"]];
+function groupObjs(k) {
+  if (k === "planets") return Object.keys(parts).filter(n => /^planet/.test(n)).map(n => parts[n]);
+  if (k === "s2") return [parts.s2, parts.sp].filter(Boolean);
+  if (k === "screws") return [parts.esc].filter(Boolean);
+  return parts[k] ? [parts[k]] : [];
+}
+function applyShow() { for (const [k] of GROUPS) for (const o of groupObjs(k)) o.visible = SHOW[k] !== false; }
+function showBoxes() {
+  const box = $("showparts"); if (!box) return;
+  box.innerHTML = GROUPS.filter(([k]) => groupObjs(k).length).map(([k, n]) =>
+    '<label><input type="checkbox" data-k="' + k + '"' + (SHOW[k] !== false ? " checked" : "") + ">" + n + "</label>").join("");
+  box.querySelectorAll("input").forEach(el => el.addEventListener("change", () => { SHOW[el.dataset.k] = el.checked; applyShow(); }));
+  applyShow();
+}
 function build() {
   for (const k in parts) { const o = parts[k]; scene.remove(o); o.traverse(c => { if (c.geometry) c.geometry.dispose(); }); }
   parts = {};
@@ -448,8 +533,11 @@ function build() {
   const X = D.sh.x, HA = D.sh.ha;
   const sb = D.sun2 && D.sunPin > 0 ? D.sunPin / 2 + SR.CARRIER.boreClear / 2 : 0;
   parts.s1 = gearMesh(D.S1, D.m1, 0, z1, mats.sun, X.s1, HA.s1, sb);
-  parts.r1 = ringMesh(D.R1, D.m1, 0, z1, mats.ring1, X.r1);
-  parts.r2 = ringMesh(D.R2, D.m2, z2, z3, mats.ring2, X.r2);
+  if (D.HZ) buildHoused(D.HZ, z1, z2, z3);
+  else {
+    parts.r1 = ringMesh(D.R1, D.m1, 0, z1, mats.ring1, X.r1);
+    parts.r2 = ringMesh(D.R2, D.m2, z2, z3, mats.ring2, X.r2);
+  }
   if (D.sun2) parts.s2 = gearMesh(D.S2, D.m2, z2, z3, mats.sun, X.s2, HA.s2, sb);
   if (sb > 0) {
     /* sun 2 holder: pin fixed in sun 1, through sun 2, to a cap 0.5 mm over sun 2; ends
@@ -511,8 +599,9 @@ function build() {
     }
     parts.c = grp;
   }
-  for (const k of ["s1", "r1", "r2", "s2", "c", "sp"]) if (parts[k]) scene.add(parts[k]);
-  const R = D.m2 * D.R2 / 2 + 1.25 * D.m2 + D.t, R1o = D.m1 * D.R1 / 2 + 1.25 * D.m1 + D.t, big = Math.max(R, R1o);
+  for (const k of ["s1", "r1", "r2", "s2", "c", "sp", "sl", "esc"]) if (parts[k]) scene.add(parts[k]);
+  const R = D.m2 * D.R2 / 2 + 1.25 * D.m2 + D.t, R1o = D.m1 * D.R1 / 2 + 1.25 * D.m1 + D.t, big = D.HZ ? D.HZ.layout.rEar : Math.max(R, R1o);
+  showBoxes();
   controls.target.set(0, 0, z3 / 2);
   camera.position.set(big * 1.6, -big * 2.2, z3 / 2 + big * 1.6);
   camera.near = big / 50; camera.far = big * 40; camera.updateProjectionMatrix();
@@ -576,7 +665,10 @@ function renderChecks() {
     ["Ratio measured from the posed model", meas === null ? "turn the input" : ok(Math.abs(meas - r) <= 1e-9 * Math.max(1, Math.abs(r)), fmtRatio(meas))],
     ["P2 offset from P1, by planet", offs.map(o => o.toFixed(1)).join(", ") + " deg"],
     ["Planet counts this design fits", okN.length ? okN.join(", ") : '<span class="bad">none from 2 to 12</span>'],
-    ["Undercut", (() => { const u = D.sh.problems.filter(pr => pr.kind === "undercut").length; return u ? '<span class="bad">' + u + " gear" + (u > 1 ? "s" : "") + "</span>" : ok(true, "none"); })()]
+    ["Undercut", (() => { const u = D.sh.problems.filter(pr => pr.kind === "undercut").length; return u ? '<span class="bad">' + u + " gear" + (u > 1 ? "s" : "") + "</span>" : ok(true, "none"); })()],
+    ['<span class="tip" title="Carrier held in slots in ring 1 and ring 2, sleeve holding ring 2 on ring 1, ring 1 ears for a housing, output holes in ring 2. Turned through every direction and upside down in Genesis (split_ring_genesis.py) without any part leaving its place">Housing</span>',
+     D.HZ ? ok(true, "complete configuration: carrier slots, sleeve, ring 1 ears, " + D.HZ.screws.out.n + " output holes; held together in the Genesis hold and flip tests (12-8-22-14 and 25-37-20-34)")
+          : "not modeled for this drive; only sun 1 in, ring 1 held, ring 2 out with a pin carrier"]
   ];
   ch.innerHTML = rows.map(([l, v]) => "<li><span>" + l + "</span><span>" + v + "</span></li>").join("");
   D.flags = a;
@@ -684,6 +776,14 @@ function sizeDesign() {
       p.t = s.params.t;
     }
   } else s = SR.size(p, lock, target);
+  /* sun 1 in, ring 1 held, ring 2 out: the housed layout, its screws, and a wall thick
+   * enough for the sleeve groove and the ring 2 top screws */
+  s.housing = null;
+  if (SR.housedOf(p) && s.result.carrier && s.result.carrier.d > 0) {
+    let H = housingOf(s, p, gearMat);
+    if (H.minWall > s.params.t + 1e-9 && !LOCK.t && !LOCK.od) { p.minWall = H.minWall; s = SR.size(p, lock, target); H = housingOf(s, p, gearMat); }
+    s.housing = H;
+  }
   STR = s;
   const q = s.params, a = s.result;
   if (!LOCK.m1) show("m1", q.m1);
@@ -695,6 +795,15 @@ function sizeDesign() {
   if (a.gearUnreachable) msg.textContent = "No size reaches the target. Lower the speed, torque or friction.";
   else if (a.wallUnreachable) msg.textContent = "No wall reaches the target. Lower the torque or raise the module.";
   else if (lock.m1 && lock.b && a.worst && a.worst.kind !== "wall" && a.worst.sf < target) msg.textContent = "Teeth below target, and module and face are both locked. Unlock one.";
+}
+/* housing layout and screws for a sized design (split_ring/split_ring_housing.js),
+ * ring 2 stuck under the input torque */
+function housingOf(s, p, gearMat) {
+  const q = s.params, a = s.result, sh = a.shift, d = p.drive;
+  const m2 = q.m1 * (p.S1 + p.P1) / (p.S2 + p.P2), cd = q.m1 * (p.S1 + p.P1) / 2 * sh.cdRatio;
+  const g = {S1: p.S1, P1: p.P1, S2: p.S2, P2: p.P2, N: p.N, m1: q.m1, m2, cd, x: sh.x, h: q.b, t: q.t, pin: a.carrier.d};
+  const T = SH.stallTorques(SR.kOf(p.S1, p.P1, p.S2, p.P2), a.T[d.inp]);
+  return SH.design(g, T, p.target, gearMat.bendAllow / MA.BEND_OF_YIELD);
 }
 function renderStrength() {
   const ul = $("strength");
@@ -725,6 +834,17 @@ function renderStrength() {
       UN.fmt(C.tilt * 180 / Math.PI, 3) + "&deg;, " + UN.fmt(C.play, 3) + " mm at face ends"]);
   }
   rows.push(["Outer diameter", UN.format(a.outerDiameter, "length", UNIT.od, 4)]);
+  const HZ = STR.housing;
+  if (HZ) {
+    const L = HZ.layout, mm = v => UN.format(v, "length", UNIT.od, 4);
+    rows.push(['<span class="tip" title="Over the sleeve, and over the ring 1 ears">Housed size</span>', mm(2 * L.sOut) + ", " + mm(2 * L.rEar) + " over the ears" +
+      (HZ.wallRaised ? '<br><small class="mid">wall ' + UN.fmt(L.t, 3) + " mm for the sleeve groove</small>" : "")]);
+    const sc = (lab, tip, j, T) => rows.push(['<span class="tip" title="' + tip + '">' + lab + "</span><small>" + Nm(T) + ", " + UN.fmt(j.F, 3) + " N per screw. Shear SF " + UN.fmt(j.sfShear, 3) +
+      ", plastic bearing SF " + UN.fmt(j.sfBear, 3) + " over " + UN.fmt(j.Lb, 2) + " mm</small>", '<span class="' + cls(j.sf) + '">' + j.n + " x " + j.s.name + ", SF " + UN.fmt(j.sf, 3) + "</span>"]);
+    sc("Ring 1 ear screws", "Ring 2 stuck with the input still pushing, no friction (the most it can see): ring 1's torque into the housing. Steel 8.8 in the printed ear", HZ.screws.ear, HZ.T.r1);
+    sc("Output screws", "Ring 2 stuck with the input still pushing, no friction (the most it can see): ring 2's torque into whatever is bolted to ring 2's top. Steel 8.8 in the blind tapped holes, 1.5 x diameter deep", HZ.screws.out, HZ.T.r2);
+    for (const f of HZ.problems) rows.push(['<span class="bad">' + f + "</span>", ""]);
+  }
   if (a.eff.forward < 1) {
     const e = a.eff, lk = '<span class="bad">locks</span>';
     rows.push(['<span class="tip" title="Output power / input power. Back-driven: output turned by the load. Locks = it cannot turn that way">Efficiency</span>',
@@ -762,13 +882,12 @@ function update() {
   const w = pose(theta), e = +$("expl").value, fade = +$("fade").value, z3 = 2 * D.h + D.gap;
   const lift = e * z3 * 1.2, rlift = e * z3 * 0.9;
   parts.s1.rotation.z = w.s1;
-  parts.r1.rotation.z = D.r1r + w.r1; parts.r1.position.z = -rlift;
+  parts.r1.rotation.z = (D.HZ ? 0 : D.r1r) + w.r1; parts.r1.position.z = -rlift;
   parts.r2.rotation.z = w.r2; parts.r2.position.z = lift + rlift;
   if (parts.s2) { parts.s2.rotation.z = D.s2r + w.s2; parts.s2.position.z = lift; }
   if (parts.sp) { parts.sp.rotation.z = w.s1; parts.sp.position.z = lift; }
   if (parts.c) { parts.c.rotation.z = w.c; parts.c.position.z = lift / 2; }
-  mats.ring1.opacity = mats.ring2.opacity = 1 - fade * 0.85;
-  mats.ring1.depthWrite = mats.ring2.depthWrite = fade < 0.05;
+  for (const m of [mats.ring1, mats.ring2, mats.sleeve]) { m.opacity = 1 - fade * 0.85; m.depthWrite = fade < 0.05; }
   const a = analyse();
   D.planets.forEach((p, i) => {
     const f = D.phis[i] + w.c;
