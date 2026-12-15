@@ -10,12 +10,24 @@ Parts (z up, ring 1 frame, mm):
   ring1          held member. Teeth z 0..h1, then a band (inside at the
                  tooth root, so planet tips clear it) under the bottom
                  carrier plate and a bottom lip that keeps the carrier in.
-                 Tapped holes for the sleeve screws.
+                 In the slot layout the band also forms the bottom carrier
+                 slot: a pocket round the bottom plate's rim.
+                 One ear per sleeve segment sticks out at the bottom, past
+                 the sleeve, with a tapped hole along the axis for that
+                 segment's screw, so ring 1's wall size doesn't matter and a
+                 housing can line up with the same screws (they can run on
+                 through the ear into it) to hold the gearbox against torque.
   ring2          output. Teeth, a band over the top carrier plate, a top lip
                  that keeps the carrier in, and a groove round the outside
-                 for the sleeve lip.
+                 for the sleeve lip. In the slot layout (default) the top lip
+                 is a separate part:
+  ring2_top      plug in ring 2's bore over the top carrier plate, with the
+                 top carrier slot (a pocket the top plate sits in). Held by
+                 radial screws through ring 2 that end blind in the plug,
+                 well away from the slot.
   sleeve0..K-1   the ring 2 holder: a tube cut into K equal pie segments.
-                 Each is screwed into ring 1 (2 radial screws) and its top lip
+                 Each has a foot that sits on a ring 1 ear, with one screw
+                 down through the foot into the ear, and its top lip
                  sits in ring 2's groove, so ring 2 turns but cannot come off.
   carrier        one solid: bottom plate, top plate and the planet pins.
   planet0..N-1   P1 + axle + P2, one body, bored for the lining.
@@ -26,6 +38,14 @@ Parts (z up, ring 1 frame, mm):
   sun2_cap       pressed onto the pin over sun 2.
   screw0..       radial screws (STL only; the physics test treats each
                  sleeve segment as fixed to ring 1).
+
+Carrier hold (--hold): "slot" (default) puts each carrier plate's rim in a
+pocket, in ring 1's bottom and in the ring 2 top, with --slot-play radial
+play each side, so the housing centers the carrier as well as keeping it in.
+Only for sun 1 in, ring 1 held, ring 2 out (--mode s1-r1-r2): ring 1 is the
+still housing and ring 2 turns slowly, so neither pocket rubs fast. For
+other modes it falls back to "lips" (the carrier between ring 1's bottom lip
+and ring 2's top lip, centered by the gears only).
 
 Clearances: 0.5 mm between each carrier plate and the gears and between each
 plate and the ring lip, 0.1 mm radial between pin and lining, 0.3 mm radial
@@ -57,6 +77,14 @@ LIP_AX = 0.2    # sleeve lip to groove, axial, each side, mm
 SCREW_D = 3.0   # M3
 TAP_D = 2.5     # tap drill for M3 in plastic
 SCREW_CLR_D = 3.4
+HEAD_D = 6.0    # counterbore for an M3 pan head, mm
+HEAD_H = 2.0    # its depth, mm
+TC = 5.0        # ring 2 top (slot layout): wall over the top plate, mm
+N_TOP_SCREWS = 3
+EAR_T = 4.0     # ring 1 ear thickness (thread length for the sleeve screw), mm
+FOOT_T = 3.0    # sleeve foot over the ear, mm
+EAR_W = 10.0    # ear and foot width, mm
+EAR_HOLE = 4.0  # screw center past the sleeve's outside, mm
 
 DENSITY = {"plastic": 1.27e-6, "brass": 8.5e-6, "steel": 7.85e-6}   # kg / mm^3 (PETG, C360)
 
@@ -147,6 +175,19 @@ def cyl(r, cx, cy, z0, z1):
 def solid_extrude(poly2, z0, z1):
     from manifold3d import CrossSection
     return CrossSection([poly2]).extrude(z1 - z0).translate([0, 0, z0])
+
+
+def tab(t, r0, r1, w, z0, z1):
+    """Block from radius r0 to r1 along angle t, w wide, z0..z1: solid and
+    its convex hull points."""
+    from manifold3d import Manifold
+    c = Manifold.cube([r1 - r0, w, z1 - z0]).translate([r0, -w / 2.0, z0]).rotate([0, 0, math.degrees(t)])
+    ct, st = math.cos(t), math.sin(t)
+    pts = []
+    for r in (r0, r1):
+        for y in (-w / 2.0, w / 2.0):
+            pts.append((r * ct - y * st, r * st + y * ct))
+    return c, prism(pts, z0, z1)
 
 
 def solid_tube(r_out, r_in, z0, z1, cx=0.0, cy=0.0, seg=96):
@@ -309,6 +350,16 @@ def build(a):
     grv_r = R2_out - GRV_D - SLV_CLR             # groove bottom radius
     if not a.old and grv_r < r2_root + 1.0:
         problems.append("ring 2 is too thin for the groove (%.2f mm left)" % (grv_r - r2_root))
+    slot = (not a.old) and a.hold == "slot"
+    if a.hold == "slot" and a.mode != "s1-r1-r2" and not a.old:
+        print("note: the carrier slot needs sun 1 in, ring 1 held, ring 2 out; using lips for %s" % a.mode)
+        slot = False
+    r_slot = plate_out + a.slot_play             # pocket radius round each plate
+    if slot:
+        if r_slot + 0.8 > min(r1_root, r2_root):
+            problems.append("carrier pocket (%.2f mm) leaves under 0.8 mm to the ring roots" % r_slot)
+        if R2_out - HEAD_H - r2_root < 1.2:
+            problems.append("ring 2 wall (%.2f mm) too thin for the top screw heads" % (R2_out - r2_root))
     # Upside down or on end, a planet can sit CL off its plate and the carrier CL off its lip,
     # so P1/P2 move 2*CL towards the other stage. Keep a margin so the planets hang on the
     # carrier and never on the tooth ends of ring 1, sun 1, sun 2 or ring 2.
@@ -335,20 +386,27 @@ def build(a):
         hulls += sector_hulls(r1_root, R_out, zb, z0, 96)
         hulls += sector_hulls(r_lip, R_out, zl, zb, 96)
         solid = solid + solid_tube(R_out, r1_root, zb, z0, seg=360) + solid_tube(R_out, r_lip, zl, zb, seg=360)
+        if slot:
+            # pocket wall round the bottom plate, stopping 0.5 mm under where P1 can sink to
+            zw1 = z0 - 2.0 * CL - 0.5
+            hulls += sector_hulls(r_slot, r1_root, zb, zw1, 96)
+            solid = solid + solid_tube(r1_root + 0.01, r_slot, zb, zw1, seg=360)
     K = 0 if a.old else a.segments
-    screw_z = zb / 2.0
-    screw_t = []
-    for k in range(K):
-        mid = 2.0 * math.pi * (k + 0.5) / K
-        for d in (-0.25, 0.25):
-            screw_t.append(mid + d * 2.0 * math.pi / K)
-    for t in screw_t:
-        solid = solid - radial_hole(TAP_D / 2.0, t, screw_z, r1_root + 1.0, R_out + 1.0)
+    s_in, s_out = R_out, R_out + SLV_T
+    r_eh = s_out + EAR_HOLE                     # ear screw circle
+    r_ear = r_eh + EAR_HOLE                     # ear tip
+    ze1 = zl + EAR_T                            # ear top = sleeve bottom
+    ear_t = [2.0 * math.pi * (k + 0.5) / K for k in range(K)]
+    for t in ear_t:
+        es, eh = tab(t, R_out - 1.0, r_ear, EAR_W, zl, ze1)
+        hulls.append(eh)
+        solid = solid + es
+        solid = solid - solid_tube(TAP_D / 2.0, 0.0, zl - 1.0, ze1 + 1.0, r_eh * math.cos(t), r_eh * math.sin(t), seg=32)
     parts["ring1"] = Part("ring1", "plastic", solid, hulls)
 
     # ---- ring 2, with the outside groove for the sleeve lip
     zt = z3 + CL + TP + CL            # top of the band over the top plate
-    ztop = zt + TL
+    ztop = zt + (TC if slot else TL)
     zg0 = z3 + 0.8
     zg1 = zg0 + GRV_H
     if zg1 > zt - 0.5:
@@ -359,32 +417,55 @@ def build(a):
     if not a.old:
         hulls += sector_hulls(r2_root, R2_out, z3, zg0, 96)
         hulls += sector_hulls(r2_root, grv_r, zg0, zg1, 96)
-        hulls += sector_hulls(r2_root, R2_out, zg1, zt, 96)
-        hulls += sector_hulls(r_lip, R2_out, zt, ztop, 96)
-        solid = solid + solid_tube(R2_out, r2_root, z3, zt, seg=360) + solid_tube(R2_out, r_lip, zt, ztop, seg=360)
+        if slot:
+            hulls += sector_hulls(r2_root, R2_out, zg1, ztop, 96)
+            solid = solid + solid_tube(R2_out, r2_root, z3, ztop, seg=360)
+        else:
+            hulls += sector_hulls(r2_root, R2_out, zg1, zt, 96)
+            hulls += sector_hulls(r_lip, R2_out, zt, ztop, 96)
+            solid = solid + solid_tube(R2_out, r2_root, z3, zt, seg=360) + solid_tube(R2_out, r_lip, zt, ztop, seg=360)
         solid = solid - (solid_tube(R_out + 1.0, grv_r, zg0, zg1, seg=360))
     else:
         zl, ztop = z0 - CL - TP, z3 + CL + TP
+    top_t, top_z = [], 0.5 * (zt + ztop)
+    if slot:
+        r_c = r2_root - 0.1                      # plug to ring 2 bore
+        zw2 = z3 + 2.0 * CL + 0.5                # 0.5 mm over where P2 can rise to
+        top_t = [2.0 * math.pi * (k + 0.5) / N_TOP_SCREWS for k in range(N_TOP_SCREWS)]
+        tip_r = max(r_slot + 1.5, r2_root - 4.0)  # blind end, away from the carrier slot
+        for t in top_t:
+            solid = solid - radial_hole(SCREW_CLR_D / 2.0, t, top_z, r2_root - 1.0, R2_out + 1.0)
+            solid = solid - radial_hole(HEAD_D / 2.0, t, top_z, R2_out - HEAD_H, R2_out + 1.0)
     parts["ring2"] = Part("ring2", "plastic", solid, hulls)
+    if slot:
+        hulls = sector_hulls(r_lip, r_c, zt, ztop, 96) + sector_hulls(r_slot, r_c, zw2, zt, 96)
+        solid = solid_tube(r_c, r_lip, zt, ztop, seg=360) + solid_tube(r_c, r_slot, zw2, zt + 0.01, seg=360)
+        for t in top_t:
+            solid = solid - radial_hole(TAP_D / 2.0, t, top_z, tip_r, r_c + 1.0)
+        parts["ring2_top"] = Part("ring2_top", "plastic", solid, hulls)
+        joints.append(("ring2_top", "ring2"))
 
     # ---- sleeve segments
     gap_a = 0.15 / R_out              # 0.3 mm between segments
-    s_in, s_out = R_out, R_out + SLV_T
     lip_in = grv_r + SLV_CLR
     for k in range(K):
         a0 = 2.0 * math.pi * k / K + gap_a
         span = 2.0 * math.pi / K - 2.0 * gap_a
         nseg = max(8, int(64 / K) * 2)
-        hulls = sector_hulls(s_in, s_out, zl, ztop, nseg, a0, span)
+        hulls = sector_hulls(s_in, s_out, ze1, ztop, nseg, a0, span)
         hulls += sector_hulls(lip_in, s_in, zg0 + LIP_AX, zg1 - LIP_AX, nseg, a0, span)
-        tube = solid_tube(s_out, s_in, zl, ztop, seg=360) + solid_tube(s_in + 0.01, lip_in, zg0 + LIP_AX, zg1 - LIP_AX, seg=360)
+        tube = solid_tube(s_out, s_in, ze1, ztop, seg=360) + solid_tube(s_in + 0.01, lip_in, zg0 + LIP_AX, zg1 - LIP_AX, seg=360)
         # keep only the wedge a0 .. a0 + span
         rw = s_out * 2.0
         wpts = [(0.0, 0.0)] + [polar(a0 + span * j / 32.0, rw) for j in range(33)]
         w = CrossSection([wpts]).extrude(ztop - zl + 2.0).translate([0, 0, zl - 1.0])
         seg_solid = tube ^ w
-        for t in screw_t[2 * k: 2 * k + 2]:
-            seg_solid = seg_solid - radial_hole(SCREW_CLR_D / 2.0, t, screw_z, s_in - 1.0, s_out + 1.0)
+        t = ear_t[k]
+        fs, fh = tab(t, s_out - 0.01, r_ear, EAR_W, ze1, ze1 + FOOT_T)        # foot on the ear
+        hulls.append(fh)
+        seg_solid = seg_solid + fs
+        seg_solid = seg_solid - solid_tube(SCREW_CLR_D / 2.0, 0.0, ze1 - 1.0, ze1 + FOOT_T + 1.0,
+                                           r_eh * math.cos(t), r_eh * math.sin(t), seg=32)
         parts["sleeve%d" % k] = Part("sleeve%d" % k, "plastic", seg_solid, hulls)
         joints.append(("sleeve%d" % k, "ring1"))
 
@@ -441,19 +522,26 @@ def build(a):
                              sector_hulls(sp, cap_r, zq0, zq1, 24))
     joints.append(("sun2_cap", "sun2_pin"))
 
-    # ---- screws (STL only): M3, shank into ring 1, pan head on the sleeve
+    # ---- screws (STL only): M3, down through each sleeve foot into its ring 1 ear
+    # (a longer screw runs on through the ear into a housing), pan head on the foot
     screws = []
-    for j, t in enumerate(screw_t):
-        sh = radial_hole(SCREW_D / 2.0, t, screw_z, r1_root + 1.5, s_out)
-        hd = radial_hole(2.75, t, screw_z, s_out - 0.3, s_out + 1.8)
+    for j, t in enumerate(ear_t):
+        cx, cy = r_eh * math.cos(t), r_eh * math.sin(t)
+        sh = solid_tube(SCREW_D / 2.0, 0.0, zl, ze1 + FOOT_T, cx, cy, seg=32)
+        hd = solid_tube(2.75, 0.0, ze1 + FOOT_T, ze1 + FOOT_T + 1.65, cx, cy, seg=32)
         screws.append(("screw%d" % j, sh + hd))
+    for j, t in enumerate(top_t):
+        sh = radial_hole(SCREW_D / 2.0, t, top_z, tip_r + 0.5, R2_out - HEAD_H)
+        hd = radial_hole(2.75, t, top_z, R2_out - HEAD_H, R2_out - HEAD_H + 1.65)
+        screws.append(("top_screw%d" % j, sh + hd))
 
     info = {"S1": S1, "P1": P1, "S2": S2, "P2": P2, "N": N, "R1": R1, "R2": R2,
             "m1": m1, "m2": m2, "cd": cd, "R_out": R_out, "z": (zl, z0, z1, z2, z3, ztop),
             "ratio": (P2 / float(R2) - P1 / float(R1)) / (-P1 / float(S1) - P1 / float(R1)),
             "k": {"s1": -P1 / float(S1), "r1": P1 / float(R1), "s2": -P2 / float(S2), "r2": P2 / float(R2)},
             "pin": a.pin, "lining": a.lining, "sun2_pin": a.sun2_pin, "segments": K,
-            "screw_z": screw_z, "groove": (zg0, zg1), "phis": phis}
+            "ears": (ear_t, r_eh, r_ear, zl, ze1), "groove": (zg0, zg1), "phis": phis,
+            "hold": "slot" if slot else "lips", "r_slot": r_slot if slot else None}
     return parts, joints, screws, info
 
 
@@ -480,6 +568,13 @@ def add_args(ap):
     ap.add_argument("--old", action="store_true",
                     help="layout as on main before this change: no sleeve, no ring lips or bands "
                          "(for checking that the test catches parts coming loose)")
+    ap.add_argument("--mode", choices=["s1-r1-r2", "r1-r2-s2", "other"], default="s1-r1-r2",
+                    help="in-held-out members: s1-r1-r2 = sun 1 in, ring 1 held, ring 2 out")
+    ap.add_argument("--hold", choices=["slot", "lips"], default="slot",
+                    help="carrier hold: slot = each plate rim in a pocket (ring 1 bottom, ring 2 top; "
+                         "s1-r1-r2 only), lips = between ring 1's lip and ring 2's lip")
+    ap.add_argument("--slot-play", type=float, default=0.3,
+                    help="carrier pocket, radial play each side, mm (raise for looser prints)")
     ap.add_argument("--xs1", type=float, default=0.0)
     ap.add_argument("--xp1", type=float, default=0.0)
     ap.add_argument("--xp2", type=float, default=0.0)

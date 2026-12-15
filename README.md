@@ -431,8 +431,9 @@ How ring 2 is held:
   rub it) and an outer lip below that.
 - Ring 2 has a band above its teeth with a groove 1.5 mm deep, and a lip on top.
 - 4 sleeve segments (a tube cut like pie slices, 3 mm wall, 0.3 mm gaps) cover
-  both rings. Each is screwed into ring 1 with 2 radial M3 screws (2.5 mm tap
-  hole in ring 1, 3.4 mm clearance in the sleeve), and its top lip sits in
+  both rings. Each has a foot on a ring 1 ear and one M3 screw down through
+  the foot into the ear (2.5 mm tap hole in the ear, 3.4 mm clearance in the
+  foot; see "Carrier slot, ring 2 top and ring 1 ears"), and its top lip sits in
   ring 2's groove with 0.2 mm axial and 0.3 mm radial play, so ring 2 can turn
   but not leave.
 - The carrier is one solid (both plates and the pins). It is trapped between
@@ -536,3 +537,27 @@ from contact chatter: ring 2 weighs 18.8 g, so at mu 0.05 on a 33 mm lip it
 needs about 0.3 N mm at ring 2, which is about 0.002 mNm at sun 1. The
 measured ratio in the spin test is only rough: in 1 s of measuring, ring 2
 turns about 2 deg, which is close to the slack from 0.25 module backlash.
+
+### Carrier slot, ring 2 top and ring 1 ears
+
+![sections](docs/carrier_slot_section.png)
+
+For sun 1 in, ring 1 held, ring 2 out (`--mode s1-r1-r2`, the default) the
+carrier is held in slots (`--hold slot`, the default):
+
+- Ring 1 bottom: a pocket round the bottom plate's rim, `--slot-play`
+  (default 0.3 mm) radial play each side, 0.5 mm axial play to the lip. The
+  pocket wall stops 0.5 mm under the lowest point P1 can sink to.
+- Ring 2 top: a separate plug (`ring2_top`) in ring 2's bore with the same
+  pocket round the top plate. Ring 2 turns slowly, so the carrier rubbing in
+  it is fine. Three radial M3 screws go through ring 2 (pan heads in
+  counterbores under the sleeve) and end blind in the plug, 1.5 mm or more
+  outside the carrier pocket. Fit them before the sleeves.
+- Ring 1 ears: one per sleeve segment at the bottom of ring 1, sticking out
+  past the sleeve, with a tapped M3 hole along the axis. Each sleeve segment
+  has a foot on its ear and one screw down through the foot into the ear,
+  so ring 1's wall size no longer matters. A longer screw runs on through the
+  ear into a housing, which then holds the sleeves and takes the torque.
+
+Other modes fall back to `--hold lips` (carrier between ring 1's bottom lip
+and ring 2's top lip, centered by the gears only), with a note.
