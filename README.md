@@ -47,7 +47,7 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
 - Limits, as in freecad.actuators: bending 0.66 * yield, surface 0.5 * tensile strength. Red under 1, yellow under 1.5.
 - Each ring wall is checked for ring bending from N planet loads (radial Ft tan 20 and tangential Ft) plus twist T / (2 pi R^2 t), as von Mises, against the bending limit. All gears use one material for now. The housing holds the fixed member's torque.
 - Sizing: an Auto module or face width is found by bisection on every tooth and heat check, then an Auto wall by bisection; the two repeat until they settle, since the wall sets the housing skin that sheds heat.
-- Not covered yet: impact (application) factors, bolts and bearings, bearing and churning losses, undercut below 17 teeth, minimum printable module, and layer (Z) strength, so print gears and housing flat.
+- Not covered yet: impact (application) factors, churning losses, undercut below 17 teeth, minimum printable module, and layer (Z) strength, so print gears and housing flat.
 
 ## Efficiency and heat
 
@@ -84,9 +84,20 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
   and Fsup is added to its tooth and wall loads. A floating sun 2 carries no torque but
   is what holds stage 2 in; without it the page flags that nothing does. Pick a
   carrier (or put the carrier in the drive) and the carrier holds the planets instead
-  (see Carriers). Driven efficiency at or below 0% means it locks driven, and heat is
-  then not checked.
-- Oiled sets friction to 0.04 (VDI 2736 oil value); off sets 0.3 (dry). Typing a friction overrides it.
+  (see Carriers).
+- Lock vs spin drag. Bearing and holding losses are split in two: the part that grows
+  with torque (the same loss with the planets' spin load taken out, or the whole loss
+  when spin lowers it) and spin drag (planets flung out at carrier speed), which does
+  not grow with torque. Only the torque part can lock it: eta_t = mesh efficiency -
+  torque part / mesh input power; at or below 0 it locks driven, and the page shows a
+  failing "Locks" check (SF = mesh efficiency / torque part share) instead of the heat
+  checks. Otherwise driven efficiency = P_out / (P_in,mesh + all bearing and holding
+  losses), spin drag included, and every heat check runs. Back-driven uses the torque
+  part only (spin drag is gone at a standstill, where self-locking is decided).
+- Sizing never stops on a locked size: a locked size ranks under every size that turns.
+  When no size reaches the target, the page names the reason: locked at every size, or
+  too hot (which part, how hot at best, and the limit), or the check that falls short.
+- Oiled (on by default) sets friction to 0.04 (VDI 2736 oil value); off sets 0.3 (dry). Typing a friction overrides it. The default design (8-13-15-24) locks when driven dry, so the page now starts oiled.
 - Tooth speed: v = r_pitch * |k q| in the carrier frame. Speed factor Kv =
   (3.05 + v) / 3.05, v in m/s (Barth, cast profile, Shigley 14-6a), for printed teeth.
 - Heat: VDI 2736 root temperature, T = T_amb + P mu H_V (k / (b z (v m)^0.75) ED^0.64
@@ -207,6 +218,55 @@ the plastic grows by twice the wall. So the planet rim under the teeth (AGMA K_B
 planet tube between the stages and the largest pin that fits all use the plastic hole,
 and the pressure on the plastic is spread over the lining's outside (peak / (2 r_hole)).
 Friction (and so the heat made) stays at the pin radius.
+
+### Needle bearings
+
+Planet bearing: Needle puts a drawn cup needle bearing (bought, caged HK series) in
+each planet, one centred in each stage's face, in place of the plastic on the pin; the
+3D view draws each as a plain tube (Bearings box). The pin is the bearing's inner
+raceway, so it must be hardened steel: Schaeffler, "The requisite minimum surface
+hardness of 670 HV is valid for raceways"
+(https://medias-at.schaeffler.com/en/drawn-cup-needle-roller-bearings). The plastic hole
+is the cup's outside diameter D; a lining is not used. Sizes, from the Koyo product pages
+(https://www.jtekt.co.jp/products/bearing/en/p/detail/?pno=HK0810 and the same page for
+each):
+
+| Bearing | Fw x D x C, mm | Cr, N | C0r, N | Limit grease / oil, rpm |
+|---|---|---|---|---|
+| HK0306 | 3 x 6.5 x 6 | 1600 | 1140 | 30000 / 46000 |
+| HK0408 | 4 x 8 x 8 | 1880 | 1380 | 25000 / 39000 |
+| HK0509 | 5 x 9 x 9 | 2520 | 2070 | 23000 / 36000 |
+| HK0608 | 6 x 10 x 8 | 2340 | 1950 | 22000 / 33000 |
+| HK0810 | 8 x 12 x 10 | 3950 | 4070 | 20000 / 31000 |
+| HK1010 | 10 x 14 x 10 | 4780 | 5510 | 19000 / 29000 |
+| HK1210 | 12 x 16 x 10 | 4960 | 6080 | 18000 / 28000 |
+| HK1512 | 15 x 21 x 12 | 7490 | 9110 | 14000 / 21000 |
+
+- Load: each stage's force acts at its face middle, where its bearing sits, so each
+  bearing carries its own stage's force (teeth plus spin).
+- Friction: JTEKT table 8-1, "Needle roller and cage assembly | 0.0020～0.0030"
+  (https://www.jtekt.co.jp/products/bearing/en/support/bearing-knowledge/8-4000.html);
+  0.003 is used. Loss = N x 0.003 x (Fw / 2) x |w_planet| x (P1 + P2).
+- Checks: static load (C0r / P), rating life L10 = 10^6 / (60 n) (Cr / P)^(10/3) hours
+  against the Life, h target (SF = (L10 / target)^0.3, an SF on load), speed against the
+  oil limit when oiled (friction below 0.1), else the grease limit, plastic pressure
+  P / (D C). The smallest size that fits inside one face and meets the target is used.
+- Heat: the bearing loss goes in at the pin like the plain bearing's, with the steel cup
+  taken as a lining that spreads it round the bore.
+- Not modeled: the cup's press fit in printed plastic (the maker lists bore tolerances
+  for steel, aluminium and magnesium housings only) and oil churning.
+
+10,000 to 60 rpm (target 1/166.67, 5 Nm out, page search, PETG, 3 planets, sun 1 in,
+ring 1 held, ring 2 out; plain bearings use the default brass lining):
+
+| Friction | Plain | Needle |
+|---|---|---|
+| dry 0.3 | locks when small, too hot when big (pin bore 160 deg C or more, PETG limit 76.2) | 11-40-14-34, 1/163.5, 73.8%, hottest 48 deg C |
+| oiled 0.04 | 9-39-10-26, 1/165.3, 92.1%, hottest 44 deg C | 11-40-14-34, 1/163.5, 95.3%, hottest 29 deg C |
+
+30,000 to 60 rpm (1/500) still fails with needles, dry or oiled, in PETG, nylon and PC:
+at these tooth speeds the planet teeth fail in bending at small modules and the bearings
+run too hot at large ones. A 3:1 first stage to 10,000 rpm, then the 1/166 above, works.
 
 ### Pin hot spot
 

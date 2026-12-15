@@ -147,8 +147,8 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       </div>
       <div class="row">
         <label><span class="tip" title="Input shaft speed under load. Sets tooth speed, losses and heat. 0 = off">Motor speed</span><input id="rpm" type="text" value="1000 rpm" inputmode="decimal"></label>
-        <label><span class="tip" title="Tooth sliding friction. Dry plastic on plastic: 0.28 to 0.40 (VDI 2736). Oiled: about 0.04">Friction, &mu;</span><input id="mu" type="text" value="0.3" inputmode="decimal"></label>
-        <label class="chk"><input id="oil" type="checkbox"> <span class="tip" title="Sets friction: dry 0.3, oiled 0.04 (VDI 2736). Type a friction to override">Oiled</span></label>
+        <label><span class="tip" title="Tooth sliding friction. Dry plastic on plastic: 0.28 to 0.40 (VDI 2736). Oiled: about 0.04">Friction, &mu;</span><input id="mu" type="text" value="0.04" inputmode="decimal"></label>
+        <label class="chk"><input id="oil" type="checkbox" checked> <span class="tip" title="Sets friction: dry 0.3, oiled 0.04 (VDI 2736). Type a friction to override">Oiled</span></label>
       </div>
       <div class="row">
         <label><span class="tip" title="Air around the gears">Ambient, &deg;C</span><input id="amb" type="text" value="25" inputmode="decimal"></label>
@@ -205,7 +205,11 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label><span class="tip" title="Pin diameter. Bore: +0.2 mm. Blank: smallest size meeting target SF">Pin, mm</span><input id="pin" type="text" value="" placeholder="auto" inputmode="decimal"></label>
       </div>
       <div class="row">
-        <label><span class="tip" title="Metal tube in each planet bore. Spreads pin heat and load">Lining</span><select id="lin"></select></label>
+        <label><span class="tip" title="How each planet turns on its pin. Plain: plastic (or lining) on the pin. Needle: a drawn cup needle bearing in each stage, bought; the pin must be hardened steel">Planet bearing</span><select id="brg"><option value="plain" selected>Plain</option><option value="needle">Needle</option></select></label>
+        <label><span class="tip" title="Needle bearing rating life target (L10, hours at this speed and load)">Life, h</span><input id="life" type="text" value="2000" inputmode="decimal"></label>
+      </div>
+      <div class="row">
+        <label><span class="tip" title="Metal tube in each planet bore. Spreads pin heat and load. Not used with needle bearings">Lining</span><select id="lin"></select></label>
         <label><span class="tip" title="Lining wall. Plastic hole: bore + 2x this">Lining, mm</span><input id="lint" type="text" value="0.5" inputmode="decimal"></label>
       </div>
     </fieldset>
@@ -229,7 +233,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
   <div>
     <h2>Strength</h2>
     <ul class="checks" id="strength"></ul>
-    <p class="note" style="margin-top:10px">SF = limit / stress. Bar = % of limit used; black tick = target. Red: SF &lt; 1, yellow: &lt; 1.5. Bending: Lewis. Surface: Hertz. Wall: ring bending + twist.<br>Screws: ring 2 stuck, smallest metric size (steel 8.8) past target SF in shear and plastic bearing.<br>Not yet: impact, wear, screw pull-out, rolling bearings, lining press fit, layer strength (print flat).</p>
+    <p class="note" style="margin-top:10px">SF = limit / stress. Bar = % of limit used; black tick = target. Red: SF &lt; 1, yellow: &lt; 1.5. Bending: Lewis. Surface: Hertz. Wall: ring bending + twist.<br>Screws: ring 2 stuck, smallest metric size (steel 8.8) past target SF in shear and plastic bearing.<br>Needle bearings: Koyo HK ratings, life ISO 281 (L10), friction 0.003.<br>Not yet: impact, wear, screw pull-out, needle cup and lining press fit, oil churning, layer strength (print flat).</p>
   </div>
 </div></section>
 
@@ -339,7 +343,7 @@ const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "wt",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2, sh) {
@@ -406,9 +410,9 @@ function design() {
   const s2r = phis[0] - (0.5 - ext(p2r[0], P2, phis[0] + Math.PI)) * TAU / S2;
   const carrier = ctype(), gap = SR.gapOf({carrier, drive: drive()}), pin = STR && STR.result.carrier && STR.result.carrier.d > 0 ? STR.result.carrier.d : 0;
   const H = STR && STR.result.sunHold, sunPin = sun2 && H ? H.d : 0, sunCapR = H ? H.capR : 0, sunCapT = H ? H.capT : 0;
-  const C = STR && STR.result.carrier, rb = pin > 0 && C ? C.rb : 0, rbo = pin > 0 && C ? C.rbo : 0;
+  const C = STR && STR.result.carrier, rb = pin > 0 && C ? C.rb : 0, rbo = pin > 0 && C ? C.rbo : 0, needle = pin > 0 && C && C.needle ? C.needle : null;
   const HZ = STR && STR.housing && SR.isSun1InRing1HeldRing2OutPinCarrier({carrier, drive: drive()}) ? STR.housing : null;
-  return {S1, P1, S2, P2, N, R1, R2, m1, m2, centerDistance, h, t, sun2, carrier, pin, rb, rbo, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r, HZ};
+  return {S1, P1, S2, P2, N, R1, R2, m1, m2, centerDistance, h, t, sun2, carrier, pin, rb, rbo, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r, HZ, needle};
 }
 
 /* pose every member for input angle th, fixed member held at 0 */
@@ -436,7 +440,7 @@ function initScene() {
   const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(1, -1.4, 2.2); scene.add(sun);
   const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
   mats = {sun: mk(0xe2a400), ring1: mk(0x8c97a3, {transparent: true}), ring2: mk(0x5b6b7c, {transparent: true}), axle: mk(0x9aa3ab), carrier: mk(0xc9d1d9), bad: mk(0xd9393f), mark: mk(0x101418),
-          sleeve: mk(0xb4b2e6, {transparent: true}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4})};
+          sleeve: mk(0xb4b2e6, {transparent: true}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), bearing: mk(0x3a6ea5, {metalness: 0.6, roughness: 0.35})};
   const ro = new ResizeObserver(resize); ro.observe(view);
   $("loading").remove();
 }
@@ -531,11 +535,13 @@ function buildHoused(H, z1, z2, z3) {
   Object.assign(parts, {r1, r2, sl, esc});
 }
 const SHOW = {};
-const GROUPS = [["r1", "Ring 1"], ["r2", "Ring 2"], ["sl", "Sleeve"], ["c", "Carrier"], ["planets", "Planets"], ["s1", "Sun 1"], ["s2", "Sun 2"], ["screws", "Screws"]];
+const GROUPS = [["r1", "Ring 1"], ["r2", "Ring 2"], ["sl", "Sleeve"], ["c", "Carrier"], ["planets", "Planets"], ["s1", "Sun 1"], ["s2", "Sun 2"], ["screws", "Screws"], ["bearings", "Bearings"]];
 function groupObjs(k) {
-  if (k === "planets") return Object.keys(parts).filter(n => /^planet/.test(n)).map(n => parts[n]);
+  /* the planets' own meshes, so the bearings inside can show while the planets are hidden */
+  if (k === "planets") return [].concat(...Object.keys(parts).filter(n => /^planet/.test(n)).map(n => parts[n].children.filter(c => c !== parts[n].userData.bearings)));
   if (k === "s2") return [parts.s2, parts.sp].filter(Boolean);
   if (k === "screws") return [parts.esc].filter(Boolean);
+  if (k === "bearings") return Object.keys(parts).filter(n => /^planet/.test(n)).map(n => parts[n].userData.bearings).filter(Boolean);
   return parts[k] ? [parts[k]] : [];
 }
 function applyShow() { for (const [k] of GROUPS) for (const o of groupObjs(k)) o.visible = SHOW[k] !== false; }
@@ -588,7 +594,18 @@ function build() {
       const ax = new THREE.Mesh(tube, mats.axle);
       ax.position.z = z1 + GAP / 2; grp.add(ax);
     }
-    if (bore > D.rb + 1e-9) {
+    if (D.needle) {
+      /* needle bearings: a plain tube (cup + needles) from the pin out to the hole, one
+       * centred in each stage's face; bought parts, like the screws */
+      const ns = new THREE.Shape(); ns.absarc(0, 0, bore, 0, TAU, false);
+      const nh = new THREE.Path(); nh.absarc(0, 0, D.rb, 0, TAU, true); ns.holes.push(nh);
+      const C = Math.min(D.needle.C, D.h), bg = new THREE.Group();
+      for (const zc of [z1 / 2, z2 + D.h / 2]) {
+        const m = new THREE.Mesh(new THREE.ExtrudeGeometry(ns, {depth: C, bevelEnabled: false, curveSegments: 40}), mats.bearing);
+        m.position.z = zc - C / 2; m.userData.z0 = m.position.z; bg.add(m);
+      }
+      grp.add(bg); grp.userData.bearings = bg;
+    } else if (bore > D.rb + 1e-9) {
       /* metal lining: a tube from the pin bore out to the hole in the plastic */
       const ls = new THREE.Shape(); ls.absarc(0, 0, bore, 0, TAU, false);
       const lh = new THREE.Path(); lh.absarc(0, 0, D.rb, 0, TAU, true); ls.holes.push(lh);
@@ -699,7 +716,7 @@ let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
 const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", sedge: "plain",
-              gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain"};
+              gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", life: "plain"};
 const UNIT = {};
 function setLock(f, on) {
   LOCK[f] = on;
@@ -744,6 +761,7 @@ function plateMaterial(gearMat) {
   return {name: base.name, k: k > 0 ? k : base.k};
 }
 function liningIn() {
+  if ($("brg").value === "needle") return null;
   const n = $("lin").value, t = parseFloat(String($("lint").value).replace(/[^0-9.]/g, ""));
   return n && t > 0 ? {mat: MA.resolvePin(n), t} : null;
 }
@@ -784,6 +802,7 @@ function sizeDesign() {
   const p = {S1, P1, S2, P2, N, sun2, shift, carrier: ctype(), pin: pinMm(), target, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat, pinMat, plateMat, lining,
              m1: good(m1) ? m1 : 1, b: good(b) ? b : 8, t: good(t) ? t : 3,
              rpm: good(rpm) ? rpm : 0, mu: good(mu) ? mu : 0, ambient: isFinite(amb) ? amb : 25, heatLimit: gearMat.heat, housingH: good(hc) ? hc : 0,
+             bearing: $("brg").value === "needle" ? "needle" : "plain", lifeH: good(val("life")) ? val("life") : 2000,
              smallestWall, screwEdge};
   if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
   const lock = {m1: LOCK.m1 || LOCK.od, b: LOCK.h, t: LOCK.t};
@@ -815,9 +834,20 @@ function sizeDesign() {
   if (!LOCK.t) show("t", q.t);
   if (!LOCK.tin) show("tin", Math.abs(a.T[d.inp]));
   if (!LOCK.tout) show("tout", Math.abs(a.T[d.out]));
-  if (a.gearUnreachable) msg.textContent = "No size reaches the target. Lower the speed, torque or friction.";
+  if (a.gearUnreachable) msg.textContent = whyUnreachable(a);
   else if (a.wallUnreachable) msg.textContent = "No wall reaches the target. Lower the torque or raise the module.";
   else if (lock.m1 && lock.b && a.worst && a.worst.kind !== "wall" && a.worst.sf < target) msg.textContent = "Teeth below target, and module and face are both locked. Unlock one.";
+}
+/* why no size works: the check that is weakest at the best size there is */
+function whyUnreachable(a) {
+  const w = a.worst, f = (v, n) => UN.fmt(v, n || 3);
+  const fix = $("brg").value === "needle" ? "Oil it" : "Oil it, add needle bearings";
+  if (!w) return "No size reaches the target.";
+  if (w.kind === "lock") return "Locks at every size: friction beats the input. " + fix + " or lower the ratio.";
+  if (w.kind === "heat") return (a.locksSmall ? "Locks when small, too hot when big: " : "Too hot at every size: ") + w.name.replace(/ heat$/, "") + " reaches " +
+    (w.temp > 1000 ? "over 1000" : f(w.temp)) + " \u00b0C at best, limit " + f(w.limit) + " \u00b0C. " + fix + " or slow it down.";
+  if (w.kind === "needle") return "No needle bearing size works: " + w.name + ", SF " + f(w.sf) + ". Lower the speed or load, or use plain bearings.";
+  return "No size reaches the target: " + w.name + ", SF " + f(w.sf) + ". Lower the speed, torque or friction.";
 }
 /* housing layout and screws for a sized design (split_ring/split_ring_housing.js),
  * ring 2 stuck under the input torque */
@@ -853,8 +883,9 @@ function renderStrength() {
   {
     const C = a.carrier;
     if (C && C.type === "pin") rows.push(['<span class="tip" title="Pin through each planet. Range: smallest pin that keeps the pin and its bore pressure at the target SF, to the largest that keeps the planet rim and tube at it">Pin</span>',
-      UN.fmt(C.d, 3) + " mm" + (C.auto ? " (auto)" : "") + ", bore " + UN.fmt(2 * C.rb, 3) + " mm" +
-      (C.rbo > C.rb ? "<br><small>" + C.linName + " lining, " + UN.fmt(C.rbo - C.rb, 3) + " mm wall, plastic hole " + UN.fmt(2 * C.rbo, 3) + " mm</small>" : "") +
+      UN.fmt(C.d, 3) + " mm" + (C.auto ? " (auto)" : "") + (C.needle ? ", hardened steel" : ", bore " + UN.fmt(2 * C.rb, 3) + " mm") +
+      (C.needle ? "<br><small>2 x " + C.needle.name + " needle bearings per planet (" + UN.fmt(C.needle.Fw, 3) + " x " + UN.fmt(C.needle.D, 3) + " x " + UN.fmt(C.needle.C, 3) + " mm), plastic hole " + UN.fmt(2 * C.rbo, 3) + " mm</small>" :
+       C.rbo > C.rb ? "<br><small>" + C.linName + " lining, " + UN.fmt(C.rbo - C.rb, 3) + " mm wall, plastic hole " + UN.fmt(2 * C.rbo, 3) + " mm</small>" : "") +
       "<br><small>" + (C.minPin === null ? '<span class="bad">no pin meets the target</span>' : !(C.maxPin > 0) ? "from " + UN.fmt(C.minPin, 2) + ' mm, <span class="bad">any bore weakens teeth already under target</span>' :
         C.minPin <= C.maxPin ? "fits " + UN.fmt(C.minPin, 2) + " to " + UN.fmt(C.maxPin, 2) + " mm" : '<span class="bad">pin needs ' + UN.fmt(C.minPin, 2) + " mm, planet takes " + UN.fmt(C.maxPin, 2) + " mm</span>") + "</small>"]);
     const H = a.sunHold;
@@ -880,7 +911,8 @@ function renderStrength() {
                (e.forward > 0 ? pct(e.forward) : lk) + " driven, " + (e.locks ? lk : pct(e.back)) + " back-driven"]);
     if (a.powerIn > 0 && e.forward > 0) rows.push(['<span class="tip" title="Tooth friction loss, turned into heat. Tooth heat uses VDI 2736 with its plastic-on-plastic constant, the same for every plastic: none is published per plastic">Heat made</span>', UN.fmt(a.lossW, 3) + " W of " + UN.fmt(a.powerIn, 3) + " W in" +
       (a.support.lossW > 0 ? "<br><small>" + UN.fmt(a.support.lossW, 3) + " W from holding the planets</small>" : "") +
-      (a.carrier && a.carrier.lossFw > 0 ? "<br><small>" + UN.fmt(a.carrier.lossFw, 3) + " W in carrier bearings</small>" : "")]);
+      (a.carrier && a.carrier.lossFw > 0 ? "<br><small>" + UN.fmt(a.carrier.lossFw, 3) + " W in carrier bearings</small>" : "") +
+      (e.dragW > 0.005 * a.lossW ? "<br><small>" + UN.fmt(e.dragW, 3) + " W of that from planets flung out by spin: slows it, never locks it</small>" : "")]);
   }
   {
     const S = a.support, nm = {s1: "sun 1", r1: "ring 1", s2: "sun 2", r2: "ring 2"};
@@ -889,8 +921,11 @@ function renderStrength() {
                S.carrier ? ({mid: "mid plate", pin: "end plates + pins"}[a.carrier.type] || "carrier") : "stage 1: " + st(1) + "<br>stage 2: " + st(2)]);
   }
   for (const c of a.checks) {
-    const used = c.stress / c.allow, k = cls(c.sf);
-    let sub = c.kind === "heat" ? UN.fmt(c.temp, 3) + " \u00b0C of " + UN.fmt(c.limit, 3) + " \u00b0C limit (" + pct(used) + " of the " + UN.fmt(c.allow, 3) + " K margin)"
+    const used = c.kind === "needle" || c.kind === "lock" ? 1 / c.sf : c.stress / c.allow, k = cls(c.sf);
+    let sub = c.kind === "lock" ? "friction takes " + pct(c.stress) + " of the input, the teeth pass " + pct(c.allow) + " (" + pct(used) + ")"
+      : c.kind === "needle" ? (c.life ? "life " + UN.fmt(c.stress, 3) + " h of " + UN.fmt(c.allow, 3) + " h target (" + pct(used) + ")"
+        : UN.fmt(c.stress, 3) + " " + c.unit + " of " + UN.fmt(c.allow, 3) + " " + c.unit + (c.unit === "rpm" ? " limit (" + (a.carrier.needle.oiled ? "oil" : "grease") + ")" : " limit") + " (" + pct(used) + ")")
+      : c.kind === "heat" ? UN.fmt(c.temp, 3) + " \u00b0C of " + UN.fmt(c.limit, 3) + " \u00b0C limit (" + pct(used) + " of the " + UN.fmt(c.allow, 3) + " K margin)"
       : MPa(c.stress) + " of " + MPa(c.allow) + " limit (" + pct(used) + ")";
     if (c.Kv > 1.005) sub += "<br>x" + UN.fmt(c.Kv, 3) + " for tooth speed " + UN.fmt(c.v, 3) + " m/s";
     if (c.reversed) sub += "<br>limit = 70% of " + MPa(c.fullAllow) + ": teeth flex both ways";
@@ -923,6 +958,7 @@ function update() {
     p.grp.position.set(D.centerDistance * Math.cos(f), D.centerDistance * Math.sin(f), 0);
     p.a.rotation.z = D.p1r[i] + w.planet;
     p.b.rotation.z = D.p2r[i] + w.planet; p.b.position.z = lift;
+    const bg = p.grp.userData.bearings; if (bg) bg.children[1].position.z = bg.children[1].userData.z0 + lift;
     const er = a.err[i];
     const bad1 = a.gap1 <= 0 || Math.abs(er.s1) > 1e-6 || Math.abs(er.r1) > 1e-6;
     const bad2 = a.gap2 <= 0 || Math.abs(er.r2) > 1e-6 || (er.s2 !== undefined && Math.abs(er.s2) > 1e-6);
@@ -1086,7 +1122,7 @@ sizeDesign();
 D = design();
 renderChecks();
 renderStrength();
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint",
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });

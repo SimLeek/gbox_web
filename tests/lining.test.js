@@ -61,7 +61,7 @@ test("page: carrier material under the pin overrides, lining in design", () => {
   /* every metal part starts as brass */
   assert.equal(els.pmat.value, "Brass C360"); assert.equal(els.cmat.value, "Brass C360"); assert.equal(els.lin.value, "Brass C360");
   assert.equal(hot().kPlate, 120); assert.equal(hot().lining, "Brass C360");
-  assert.match(html, /Screws: ring 2 stuck, smallest metric size \(steel 8.8\) past target SF in shear and plastic bearing.<br>Not yet: impact, wear, screw pull-out, rolling bearings, lining press fit, layer strength \(print flat\)\./);
+  assert.match(html, /Screws: ring 2 stuck, smallest metric size \(steel 8.8\) past target SF in shear and plastic bearing.<br>Needle bearings: Koyo HK ratings, life ISO 281 \(L10\), friction 0.003.<br>Not yet: impact, wear, screw pull-out, needle cup and lining press fit, oil churning, layer strength \(print flat\)\./);
   els.cmat.value = ""; els.lin.value = ""; els.lin.fire("change");
   const t0 = hot().temp;
   els.cmat.value = "Aluminum 6061-T6"; els.cmat.fire("change");
