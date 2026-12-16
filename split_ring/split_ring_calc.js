@@ -428,8 +428,8 @@
      * into a milled root. SF = target x margin, so it passes exactly when the shape works */
     if (made) {
       const tg = p.target > 0 ? p.target : 1, word = made.method === "print" ? "printed" : "milled";
-      const meshes = [["Sun 1 / P1", "s1", "Sun 1", "P1"], ["P1 / ring 1", "r1", "P1", "ring 1"], ["P2 / ring 2", "r2", "P2", "ring 2"]];
-      if (p.sun2) meshes.push(["Sun 2 / P2", "s2", "Sun 2", "P2"]);
+      const meshes = [["Sun 1 / P1", "s1", "sun 1", "P1"], ["P1 / ring 1", "r1", "P1", "ring 1"], ["P2 / ring 2", "r2", "P2", "ring 2"]];
+      if (p.sun2) meshes.push(["Sun 2 / P2", "s2", "sun 2", "P2"]);
       for (const [nm, key, a, c] of meshes) {
         const q = made.cr[key];
         checks.push({name: nm + " mesh: contact ratio as " + word, kind: "made", what: "contact", stress: MIN_CONTACT, allow: q.ea, sf: tg * q.ea / MIN_CONTACT});
