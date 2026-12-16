@@ -138,3 +138,13 @@ test("speed-up limits: a check that passes only inside min and max", () => {
   assert.ok(om.found, "momentum pick found");
   assert.ok(SR.motion(om.result, om.params, om.params.motor).up >= 1.5 * t - 1e-9);
 });
+
+test("oil churning: an annulus wets only its faces outside the inner radius", () => {
+  const w = 300, Rp = 0.03, Ra = 0.032, b = 0.008, h = 0.02, V0 = 2e-4, nu = 32e-6;
+  const disk = SR.churn(w, Rp, Ra, b, h, V0, nu);
+  /* inner circle above the oil: the same as the disk */
+  close(SR.churn(w, Rp, Ra, b, h, V0, nu, Ra - h - 0.001), disk, 1e-12);
+  /* inner circle dipping: less wetted face, less loss */
+  const ring = SR.churn(w, Rp, Ra, b, h, V0, nu, 0.02);
+  assert.ok(ring < disk && ring > 0, ring + " vs " + disk);
+});

@@ -135,3 +135,12 @@ test("size finds a passing module even when the window is narrower than one grid
   assert.ok(!s.result.gearUnreachable && worst >= 1.5 - 1e-9, "module " + s.params.m1 + ", worst SF " + worst);
   assert.ok(s.params.m1 > 0.89 && s.params.m1 < 0.99);
 });
+
+test("optimize with the wall locked keeps the wall at the target too", () => {
+  /* a 0.8 mm wall fails at module 1.93 mm and face 6 mm; the search must find a size it holds */
+  const p = Object.assign(base({S1: 11, P1: 40, S2: 14, P2: 34, N: 3, bearing: "needle", m1: 2.26}), {t: 0.8});
+  const o = SR.optimize(p, {m1: false, b: false, t: true}, 1.5);
+  assert.ok(o.found);
+  assert.equal(o.params.t, 0.8);
+  for (const c of o.result.checks) assert.ok(c.sf >= 1.5 - 1e-9, c.name + " SF " + c.sf);
+});

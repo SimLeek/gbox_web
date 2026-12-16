@@ -162,13 +162,17 @@
    * Cm = 3.644 (h/Dp)^0.1 (V0/Dp^3)^-0.35 Fr^-0.88 (b/Dp)^0.85 for Re_c >= 9000,
    * linear between. Fr = w^2 Rp / g, Re = w Rp^2 / nu, Re_c = w Rp b / nu. Sm: wetted
    * area, both face segments under the oil plus the dipped arc of the rim. h: depth the
-   * gear dips (m), V0: oil volume (m^3), nu: oil (m^2/s). Fit to single spur gears in
+   * gear dips (m), V0: oil volume (m^3), nu: oil (m^2/s). Ri (m, optional): an annulus
+   * from Ri to Ra, whose faces are wetted only outside Ri. Fit to single spur gears in
    * a box; a planet set is taken part by part (see analyse). */
   const OIL = {rho: 870, g: 9.81};
-  function churn(w, Rp, Ra, b, h, V0, nu) {
+  function churn(w, Rp, Ra, b, h, V0, nu, Ri) {
     w = Math.abs(w); if (!(w > 0) || !(h > 0) || !(V0 > 0) || !(nu > 0)) return 0;
     h = Math.min(h, 2 * Ra);
-    const th = Math.acos(1 - h / Ra), Sm = 2 * Ra * Ra * (th - Math.sin(th) * Math.cos(th)) + 2 * th * Ra * b;
+    /* area of a circle of radius R under the oil when it dips depth hR */
+    const segment = (R, hR) => { if (!(hR > 0) || !(R > 0)) return 0; const a = Math.acos(1 - Math.min(hR, 2 * R) / R); return R * R * (a - Math.sin(a) * Math.cos(a)); };
+    const th = Math.acos(1 - h / Ra), inner = Ri > 0 ? segment(Ri, h - (Ra - Ri)) : 0;
+    const Sm = 2 * (segment(Ra, h) - inner) + 2 * th * Ra * b;
     const Dp = 2 * Rp, Fr = w * w * Rp / OIL.g, Re = w * Rp * Rp / nu, Rec = w * Rp * b / nu, v = V0 / (Dp * Dp * Dp);
     const c1 = 1.366 * Math.pow(h / Dp, 0.45) * Math.pow(v, 0.1) * Math.pow(Fr, -0.6) * Math.pow(Re, -0.21);
     const c2 = 3.644 * Math.pow(h / Dp, 0.1) * Math.pow(v, -0.35) * Math.pow(Fr, -0.88) * Math.pow(b / Dp, 0.85);
@@ -561,7 +565,7 @@
      * h = 0 means open gears (no housing term). */
     const loss = meshLosses(k, d, Tp, eta, win), heat = [];
     /* rubbing of the members that hold the planets in place (both flanks, so 2 Fsup) */
-    const supLoss = (F, sup) => { let L = 0; for (const m of MESHED) L += N * (1 - eta[m]) * 2 * sup[m] * (v[m] || 0); return L; };
+    const supLoss = sup => { let L = 0; for (const m of MESHED) L += N * (1 - eta[m]) * 2 * sup[m] * (v[m] || 0); return L; };
     /* losses split: the part that grows with torque (teeth and bearings under the mesh
      * forces) and spin drag (planets flung out at carrier speed), which does not. The
      * torque part is the loss with spin taken out, or the whole loss when spin lowers it
@@ -570,8 +574,8 @@
     const supFw = {}; for (const m of MESHED) { supFw[m] = N * (1 - eta[m]) * 2 * Fsup[m] * (v[m] || 0); loss[m] += supFw[m]; }
     const lossSupFw = MESHED.reduce((acc, m) => acc + supFw[m], 0);
     const Fpb = Fpb0;
-    const lossSupBk = supLoss(null, supF(radial(Fpb)));
-    const lossSupFwT = supLoss(null, supF(radial(Fp, 0))), lossSupBkT = supLoss(null, supF(radial(Fpb, 0)));
+    const lossSupBk = supLoss(supF(radial(Fpb)));
+    const lossSupFwT = supLoss(supF(radial(Fp, 0))), lossSupBkT = supLoss(supF(radial(Fpb, 0)));
     const pInFw = Tp[d.inp] * win, pInBk = Math.abs(T[d.out] * (k[d.out] - k[d.fix]) * qw);
     /* torque losses take their share of the power through (eta_t); when that is 0 or less
      * friction beats the input at any torque and the drive locks. Spin drag is a fixed
@@ -607,9 +611,11 @@
         const yc = centerDistance * Math.sin(2 * Math.PI * i / K);
         churnP.planets += N / K * (churn(wP, rP1, tipP1, bm, dip(yc, tipP1), oilV0, nu) + churn(wP, rP2, tipP2, bm, dip(yc, tipP2), oilV0, nu));
       }
+      /* the orbit is the annulus Ri..Ro, both stages long (L); each planet fills its own
+       * stage only (face bm), so the share filled is N (tipP1^2 + tipP2^2) bm / ((Ro^2 - Ri^2) L) */
       const Ro = centerDistance + Math.max(tipP1, tipP2), Ri = Math.max(0, centerDistance - Math.max(tipP1, tipP2));
-      const fill = Math.min(1, N * (tipP1 * tipP1 + tipP2 * tipP2) / (2 * (Ro * Ro - Ri * Ri)));
-      churnP.orbit = fill * churn(wc, centerDistance, Ro, L, dip(0, Ro), oilV0, nu);
+      const fill = Math.min(1, N * (tipP1 * tipP1 + tipP2 * tipP2) * bm / ((Ro * Ro - Ri * Ri) * L));
+      churnP.orbit = fill * churn(wc, centerDistance, Ro, L, dip(0, Ro), oilV0, nu, Ri);
     }
     const churnW = Object.values(churnP).reduce((a, x) => a + x, 0);
     /* inertia seen at the input shaft (kg m^2): each part's J times (its speed / input
@@ -851,10 +857,12 @@
     const vm = !lock.m1, vb = !lock.b;
     if (!vm && !vb) return null;
     const base = size(p, lock, target), q0 = base.params;
-    const ok = r => !r.eff.lockFw && r.checks.every(c => c.kind === "wall" || c.sf >= target);
+    /* an unlocked wall is sized again at the end (size below), so it need not pass here;
+     * a locked one stays as it is and must */
+    const ok = r => !r.eff.lockFw && r.checks.every(c => (c.kind === "wall" && !lock.t) || c.sf >= target);
     const m0 = Math.log(q0.m1), b0 = Math.log(q0.b);
     /* module within 5x of the sized one, face 2 to 80 mm */
-    const mf = moduleFloor(q0) > 0 ? Math.log(moduleFloor(q0)) : -Infinity;  /* smallest printable */
+    const floorModule = moduleFloor(q0), mf = floorModule > 0 ? Math.log(floorModule) : -Infinity;  /* smallest printable */
     const mr = vm ? [Math.max(mf, m0 - Math.log(5)), Math.max(mf, m0) + Math.log(5)] : [m0, m0], br = vb ? [Math.log(2), Math.log(80)] : [b0, b0];
     const clamp = (x, r) => Math.min(r[1], Math.max(r[0], x));
     const M1 = lm => vm ? Math.exp(lm) : q0.m1, B = lb => vb ? Math.exp(lb) : q0.b;  /* a locked one stays exact */
