@@ -1480,7 +1480,7 @@ function stlParts() {
     const n = "planet_" + (i + 1), kids = p.grp.children;
     const core = c => c.material !== mats.shell && (c.material !== mats.axle || c.userData.planetBody);
     add(n, gear, kids, core);
-    if (D.sleeve) { add(n + "_sleeve_1", sleeveMat, [p.a], c => c.material === mats.shell); add(n + "_sleeve_2", sleeveMat, [p.b], c => c.material === mats.shell); }
+    if (D.sleeve) for (const st of D.sleeve.stages) add(n + "_sleeve_" + st, sleeveMat, [st === 1 ? p.a : p.b], c => c.material === mats.shell);
     add(n + "_lining", lining, kids, c => c.material === mats.axle && !c.userData.planetBody);
   });
   theta = keep.theta; $("expl").value = keep.expl; update();
