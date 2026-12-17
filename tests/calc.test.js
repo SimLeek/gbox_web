@@ -157,7 +157,9 @@ test("losses balance the power, and a high ratio locks when back-driven", () => 
   assert.ok(r.eff.locks && r.eff.back <= 0);
   assert.ok(r.checks.some(c => c.kind === "heat"));
   const r0 = SR.analyse(Object.assign({}, p, {mu: 0}));
-  close(r0.eff.forward, 1, 1e-9);
+  /* no friction: air drag is the only loss */
+  assert.ok(r0.eff.windW > 0);
+  close(r0.powerIn * (1 - r0.eff.forward), r0.eff.windW, 1e-6);
   assert.ok(!r0.checks.some(c => c.kind === "heat"));
 });
 
@@ -176,8 +178,9 @@ test("with no carrier, the suns or rings hold the planets, and that friction cou
   /* dry, the rubbing beats the input: it locks driven and skips heat */
   const d = SR.analyse(Object.assign({mu: 0.3}, base));
   assert.ok(!(d.eff.forward > 0) && !d.checks.some(c => c.kind === "heat"));
-  /* no friction: no loss either way */
-  close(SR.analyse(Object.assign({mu: 0}, base)).eff.forward, 1, 1e-9);
+  /* no friction: air drag is the only loss */
+  const z = SR.analyse(Object.assign({mu: 0}, base));
+  close(z.powerIn * (1 - z.eff.forward), z.eff.windW, 1e-6);
   /* fast enough, spin throws the planets out onto the rings */
   const s = SR.analyse(Object.assign({mu: 0.04}, base, {rpm: 200000}));
   assert.ok(s.support.R[1] > 0 && s.support.holder[1] === "r1");

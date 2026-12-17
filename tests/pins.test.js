@@ -89,8 +89,16 @@ test("page: trimmed text, gear and pin materials, actual torque out", () => {
   assert.ok(tip > 0 && pm > tip && po > pm, "pin material under tip load, overrides under it");
   assert.match(html, /title="Ensure stage 2 has a sun gear"/);
   const {ctx, els} = load(path.join(__dirname, "..", "split_ring_viewer.html"));
+  /* the default design dry: the pins' friction beats its 6% mesh, at every size */
+  els.oil.checked = false; els.oil.fire("change");
   let S = ctx.splitRing.strength();
   assert.match(els.strength.innerHTML, /Torque in \/ out<\/span><span>[^<]+<\/span><\/li><li><span><span class="tip"[^>]*>Actual torque out<\/span>/);
+  assert.ok(S.result.gearUnreachable && S.result.locksSmall);
+  assert.match(els.sizemsg.textContent, /^Locks when small, too hot when big: .* reaches ([0-9.]+|over 1000) \u00b0C at best, limit 76.2 \u00b0C/);
+  /* with the module locked at 3 mm it cannot turn: torque out is 0 */
+  els.m1.value = "3 mm"; els.m1.fire("change");
+  S = ctx.splitRing.strength();
+  assert.ok(S.result.eff.lockFw);
   assert.match(els.strength.innerHTML, /Actual torque out<\/span><\/span><span><span class="bad">0, locks/);
   for (const [id, v] of [["s1", 19], ["p1", 37], ["s2", 23], ["p2", 38], ["n", 4]]) { els[id].value = String(v); els[id].fire("change"); }
   els.oil.checked = true; els.oil.fire("change");

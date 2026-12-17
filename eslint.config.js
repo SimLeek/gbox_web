@@ -24,6 +24,6 @@ module.exports = [
                       globals: {...globals.browser, module: "writable", require: "readonly", THREE: "readonly"}},
     rules
   },
-  /* tests and this file run in node only */
-  {files: ["tests/**/*.js", "eslint.config.js"], languageOptions: {ecmaVersion: 2022, sourceType: "commonjs", globals: {...globals.node}}, rules}
+  /* tests, tools and this file run in node only */
+  {files: ["tests/**/*.js", "tools/**/*.js", "eslint.config.js"], languageOptions: {ecmaVersion: 2022, sourceType: "commonjs", globals: {...globals.node}}, rules}
 ];

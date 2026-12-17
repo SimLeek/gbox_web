@@ -63,6 +63,7 @@ test("500, 500:1 and 1/500 are the same target", () => {
 test("search covers every drive and loading a row sets the drive", () => {
   const {ctx, els} = load(PAGE);
   els.tgt.value = "28.54"; els.sun2.checked = true; els.sn.value = "3"; els.cnt.value = "40"; els.neg.checked = true; els.wt.value = "0";
+  for (const i of ["hs1", "hs2", "hr1", "hr2", "hcar"]) els[i].checked = true;
   const best = ctx.splitRing.search();
   const drives = new Set(best.map(b => b.d.inp + b.d.fix + b.d.out));
   assert.ok(drives.size >= 2, "drives " + [...drives]);
@@ -78,7 +79,7 @@ test("search covers every drive and loading a row sets the drive", () => {
   assert.equal(+els.s1.value, b.S1);
   const r = ctx.splitRing.strength().result.ratio;
   assert.ok(Math.abs(r - b.r) <= 1e-9 * Math.abs(b.r), "ratio " + r + " vs " + b.r);
-  assert.equal(els.bigratio.textContent.replace(/ /g, ""), ctx.fmtRatio ? ctx.fmtRatio(b.r).replace(/ /g, "") : els.bigratio.textContent.replace(/ /g, ""));
+  assert.equal(els.bigratio.textContent.replace(/ /g, ""), ctx.fmtRatio ? ctx.fmtRatio(b.r, 6).replace(/ /g, "") : els.bigratio.textContent.replace(/ /g, ""));
 });
 
 test("search keeps direction and sign", () => {
@@ -94,7 +95,7 @@ test("search keeps direction and sign", () => {
   assert.ok(run("500", true).some(b => b.r < 0), "Negatives OK adds backwards outputs");
   assert.ok(run("-500", false).every(b => b.r < 0), "a leading - gives backwards only");
   assert.equal(run("500", false).length, 20);
-  assert.match(els.res.innerHTML, /<option value="0">[0-9.]+ : 1, [0-9.]+% off, \d+-\d+-\d+-\d+, (S1|R1)\/[A-Z0-9]+\/(S2|R2)(, \d+% eff|, no good shift)?<\/option>/);
+  assert.match(els.res.innerHTML, /<option value="0">[0-9.]+ : 1, ([0-9.]+(%| ppm| ppb)|exact) off, \d+-\d+-\d+-\d+, (S1|R1)\/[A-Z0-9]+\/(S2|R2)(, [0-9.]+% eff|, no good shift)?<\/option>/);
 });
 
 test("rank slider: left is closest ratio, right is most eff%, between is the weighted score", () => {
@@ -122,4 +123,47 @@ test("input speed takes 0.5, 500:1 and 1:500", () => {
   els.spd.value = "fast"; els.spd.fire("input");
   assert.ok(Math.abs(ctx.splitRing.speed() - 2) < 1e-12, "bad text keeps the last speed");
   assert.ok(els.spd.classList.contains("badin"));
+});
+
+test("can hold: defaults skip sun 1 and sun 2, ticks filter the held part", () => {
+  const {ctx, els} = load(PAGE);
+  assert.deepEqual(["hs1", "hs2", "hr1", "hr2", "hcar"].map(i => els[i].checked), [false, false, true, true, true]);
+  els.tgt.value = "28.54"; els.sun2.checked = true; els.sn.value = "3"; els.cnt.value = "60"; els.neg.checked = true; els.wt.value = "0";
+  const fixes = () => new Set(ctx.splitRing.search().map(b => b.d.fix));
+  const def = fixes();
+  assert.ok(!def.has("s1") && !def.has("s2") && def.size >= 1, "defaults " + [...def]);
+  els.hr1.checked = false; els.hr2.checked = false;
+  assert.deepEqual([...fixes()], ["c"]);
+  els.hcar.checked = false; els.hs2.checked = true;
+  assert.deepEqual([...fixes()], ["s2"]);
+  for (const i of ["hs1", "hs2", "hr1", "hr2", "hcar"]) els[i].checked = false;
+  assert.deepEqual([...ctx.splitRing.search()], []);
+  assert.equal(els.msg.textContent, "Tick a part under Can hold.");
+});
+
+test("search shows real digits and a true error", () => {
+  const {ctx, els} = load(PAGE);
+  els.tgt.value = "3:3.14159"; els.sn.value = "3"; els.cnt.value = "5"; els.wt.value = "0";
+  const best = ctx.splitRing.search();
+  const b = best[0], first = els.res.innerHTML.match(/<option value="0">([^<]*)</)[1];
+  assert.ok(b.err > 0 && b.err < 1e-4, "err " + b.err);
+  assert.ok(first.startsWith(ctx.fmtRatio(b.r, 7) + ", "), first);
+  assert.match(first, /^1 : 1\.047\d+, [0-9.]+ ppm off/);
+  assert.equal(ctx.UNITS_PCT(0), "exact");
+  assert.equal(ctx.UNITS_PCT(0.0123), "1.2%");
+  assert.equal(ctx.UNITS_PCT(3.4e-6), "3.4 ppm");
+  assert.equal(ctx.UNITS_PCT(5e-9), "5 ppb");
+});
+
+test("page: an old cached script is named in the red bar, and a failing first sizing still starts the inputs", () => {
+  /* a calc script from before motion() existed, as a browser cache can serve */
+  const {ctx, els} = load(path.join(__dirname, "..", "split_ring_viewer.html"), null, c => { delete c.gbox.splitRing.motion; });
+  assert.ok(!els.pageerr.hidden);
+  assert.match(els.pageerr.textContent, /old copy of split_ring\/split_ring_calc\.js\. Reload with Ctrl\+Shift\+R/);
+  /* the first sizing threw, yet the page wired up: the hooks and input listeners exist */
+  assert.ok(ctx.splitRing && typeof ctx.splitRing.refresh === "function");
+  assert.ok((els.rpm.listeners.change || []).length > 0);
+  /* a fresh load has no error */
+  const fresh = load(path.join(__dirname, "..", "split_ring_viewer.html"));
+  assert.ok(!fresh.els.pageerr || fresh.els.pageerr.hidden);
 });

@@ -9,7 +9,7 @@ rotation offset between P1 and P2.
 
 | File | What it is |
 | --- | --- |
-| `split_ring_viewer.html` | Interactive 3D viewer. Turns the gears at their exact speeds, checks assembly, planet spacing and tooth phase, and searches tooth counts and drives for a target ratio at a chosen planet count. Input is on stage 1 (sun 1 or ring 1), output on stage 2 (sun 2 or ring 2), and any other member can be fixed. Ratios show as input turns : output turns. |
+| `split_ring_viewer.html` | Interactive 3D viewer. Turns the gears at their exact speeds, checks assembly, planet spacing and tooth phase, and searches tooth counts and drives for a target ratio at a chosen planet count. Input is on stage 1 (sun 1 or ring 1), output on stage 2 (sun 2 or ring 2), and any other member can be fixed. Ratios show as input turns : output turns, to 7 digits, with the error in %, ppm or ppb. Can hold ticks which members the housing may fix (default ring 1, ring 2, carrier; sun 1 needs the motor shaft, sun 2 the end cover). |
 | `split_ring_model.py` | Builds STL files of a design (both stages, joined planets, rings, suns, optional mid-plate or end-plate carrier with pins, optional sun 2 holder pin and cap, optional profile shift) and prints the same checks. |
 | `model_example/` | Output of the model script for S1=8, P1=13, S2=15, P2=24, 3 planets. |
 | `ratio.py` | Exact ratio for any input, fixed and output member, from the gear speed equations. |
@@ -47,7 +47,7 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
 - Limits, as in freecad.actuators: bending 0.66 * yield, surface 0.5 * tensile strength. Red under 1, yellow under 1.5.
 - Each ring wall is checked for ring bending from N planet loads (radial Ft tan 20 and tangential Ft) plus twist T / (2 pi R^2 t), as von Mises, against the bending limit. All gears use one material for now. The housing holds the fixed member's torque.
 - Sizing: an Auto module or face width is found by bisection on every tooth and heat check, then an Auto wall by bisection; the two repeat until they settle, since the wall sets the housing skin that sheds heat.
-- Not covered yet: impact (application) factors, bolts and bearings, bearing and churning losses, undercut below 17 teeth, minimum printable module, and layer (Z) strength, so print gears and housing flat.
+- Not covered yet: impact (application) factors, churning losses, undercut below 17 teeth, minimum printable module, and layer (Z) strength, so print gears and housing flat.
 
 ## Efficiency and heat
 
@@ -84,9 +84,66 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
   and Fsup is added to its tooth and wall loads. A floating sun 2 carries no torque but
   is what holds stage 2 in; without it the page flags that nothing does. Pick a
   carrier (or put the carrier in the drive) and the carrier holds the planets instead
-  (see Carriers). Driven efficiency at or below 0% means it locks driven, and heat is
-  then not checked.
-- Oiled sets friction to 0.04 (VDI 2736 oil value); off sets 0.3 (dry). Typing a friction overrides it.
+  (see Carriers).
+- Lock vs spin drag. Bearing and holding losses are split in two: the part that grows
+  with torque (the same loss with the planets' spin load taken out, or the whole loss
+  when spin lowers it) and spin drag (planets flung out at carrier speed), which does
+  not grow with torque. Only the torque part can lock it: eta_t = mesh efficiency -
+  torque part / mesh input power; at or below 0 it locks driven, and the page shows a
+  failing "Locks" check (SF = mesh efficiency / torque part share) instead of the heat
+  checks. Otherwise driven efficiency = P_out / (P_in,mesh + all bearing and holding
+  losses), spin drag included, and every heat check runs. Back-driven uses the torque
+  part only (spin drag is gone at a standstill, where self-locking is decided).
+- Air drag (windage). Each turning part is a free disk, both faces: power =
+  0.5 Cm rho w^3 R^5 (minus Ri^5 for a ring), Cm = 3.87 / sqrt(Re) laminar,
+  0.146 / Re^0.2 above Re = 3e5, Re = w R^2 / nu, air at 20 C (rho 1.2 kg/m^3, nu
+  1.5e-5 m^2/s). Parts: both suns and rings at their own speeds, each planet (P1 and P2
+  at the planet's own spin), and the planets' orbit as a disk out to the planet tips at
+  carrier speed. Source: DTIC AD0766083, quoted as printed (OCR): "giving a moment
+  coefficient Cm = 3.87/R n/2." (Cochran, laminar), "which yields a moment coefficient
+  Cm = 0.146/Rn 1/5" (von Karman, turbulent), "Reynolds number, Rn = wR2/V". It is spin
+  drag: it costs efficiency and heat, never locks. A real housing traps air that turns
+  with the gears, so this is high. Size check, NASA TM 81426 (jet-oiled spur gears, so
+  more than air alone): "Windage reaches a maximum of 8 percent of the system loss at
+  maximum speed for the 10-cm pinion" and "and 18 percent for the 41-cm pinion."
+- Sliding tooth loss does not change with size at a fixed torque and speed: tooth force
+  goes as T / r and sliding speed as w m, so F v goes as T w m / r = T w 2 / z. That is
+  why mesh efficiency is a fixed 1 - mu H_V. What makes bigger gears more efficient is
+  the planet pins and needles (fixed size, less force), until air drag (R^5) turns it.
+- Oil churning. "Oil bath, %" is the oil depth over the ring bore, axis level (0 =
+  oil film only: grease, mist or a few drops, no churning); "Oil, cSt" its viscosity
+  hot (32 = ISO VG 32 at 40 C), density 870 kg/m^3. Each part that dips loses
+  C_ch w, C_ch = 0.5 rho w^2 Rp^3 Sm Cm, from Changenet and Velex, "Housing
+  Influence on Churning Losses in Geared Transmissions", J. Mech. Des. 130, 062603
+  (2008): "the churning torque Cch has been expressed in terms of a dimensionless
+  torque Cm as" (eq. 1); eq. 2a, Re_c up to 6000: Cm = 1.366 (h/Dp)^0.45 (V0/Dp^3)^0.1
+  Fr^-0.6 Re^-0.21; eq. 2b, Re_c from 9000: Cm = 3.644 (h/Dp)^0.1 (V0/Dp^3)^-0.35
+  Fr^-0.88 (b/Dp)^0.85; between, "a linear interpolation between the two formulas is
+  employed." (The PDF text garbles the equations, so they are written out here.) Fr = w^2 Rp / g, Re = w Rp^2 /
+  nu, Re_c = w Rp b / nu. Sm = both face segments under the oil plus the dipped rim
+  arc. Parts: suns, rings at their own speed, each planet averaged over 24 orbit
+  positions at its own spin, and the planets' orbit as a disk out to the planet tips
+  at carrier speed, face both stages, scaled by the share of that disk the planets
+  fill. Limits: the formulas are fits to single spur gears in a box, not planet sets;
+  the orbit term is an estimate; oil flung to the walls at speed (which lowers the
+  real level) and oil heating are not modeled. It is spin drag: efficiency and heat,
+  never a lock.
+- Not counted: polymer hysteresis and rolling (EHL) loss in the oil film.
+- Inertia and speed-up. Each part is a solid (or ring) cylinder of the gear material at
+  its pitch (or root and wall) size; at the motor shaft it counts J (w_part / w_motor)^2,
+  and each planet adds its orbit m cd^2. Steady efficiency does not depend on it. With
+  motor power P at full speed w_m (torque T = P / w_m held from 0 up, empty = the power
+  this design needs), rotor inertia and load inertia (at the output, times ratio^2 at
+  the motor), no load torque: J dw/dt = T - c w^2, c = spin and air drag at full speed
+  / w_m^3 (both grow about as w^3). Speeding up, what is behind the teeth costs J /
+  eta_t; braking with the same torque, it pushes back at the back-driven efficiency (0
+  if it self-locks). Closed forms: t_up = J / sqrt(T c) atanh(w_m sqrt(c / T)),
+  t_down = J / sqrt(T c) atan(w_m sqrt(c / T)). "Never" when friction takes 99% of the
+  torque or the motor cannot beat the drag at full speed.
+- Sizing never stops on a locked size: a locked size ranks under every size that turns.
+  When no size reaches the target, the page names the reason: locked at every size, or
+  too hot (which part, how hot at best, and the limit), or the check that falls short.
+- Oiled (on by default) sets friction to 0.04 (VDI 2736 oil value); off sets 0.3 (dry). Typing a friction overrides it. The default design (8-13-15-24) locks when driven dry, so the page now starts oiled.
 - Tooth speed: v = r_pitch * |k q| in the carrier frame. Speed factor Kv =
   (3.05 + v) / 3.05, v in m/s (Barth, cast profile, Shigley 14-6a), for printed teeth.
 - Heat: VDI 2736 root temperature, T = T_amb + P mu H_V (k / (b z (v m)^0.75) ED^0.64
@@ -207,6 +264,121 @@ the plastic grows by twice the wall. So the planet rim under the teeth (AGMA K_B
 planet tube between the stages and the largest pin that fits all use the plastic hole,
 and the pressure on the plastic is spread over the lining's outside (peak / (2 r_hole)).
 Friction (and so the heat made) stays at the pin radius.
+
+### Max efficiency
+
+The Max efficiency button at the top of Size and strength changes only what is unlocked:
+module 1 (unless module or outer diameter is locked) and face width (unless locked). It
+finds the highest driven efficiency where every gear, pin, bearing and heat check still
+meets the target SF and the drive does not lock, then the wall is sized as usual. The
+lock buttons are not touched; the chosen sizes hold until any other input or lock
+changes. Among sizes within 0.1% of the best efficiency it takes the least material
+(module^2 x face), and it never ends below the efficiency it started from. Module is
+searched within 5x of the sized one, face width 2 to 80 mm.
+
+Efficiency against size is mostly one hill, but pin and needle sizes come in steps, and
+the best point usually sits on a check's limit, so a log grid finds the hill and a
+pattern search climbs it (a fine grid never beat it by more than 0.2% in the tests).
+The chart under the button shows the best efficiency at each outer diameter; tap a point
+to take that size instead.
+
+Size changes bearing losses and air drag, not tooth friction, so the gain is large only
+where pin friction dominates, and air drag (R^5) caps it. Start = page sizing (smallest
+that passes), target SF 1.5, 5 Nm out, air drag counted. Speed-up = 0 to full speed with
+the start design's power, no rotor, no load:
+
+| Design | Face locked 8 mm | Face free | Speed-up, start to Max (face free) |
+|---|---|---|---|
+| 1,000 rpm, PETG 4 planets 23-39-25-37 plain, oiled | 77.8% to 90.0%, OD 90 to 306 mm | 90.0%, OD 343 mm | 0.008 to 1.09 s |
+| 1,000 rpm, PETG 4 planets 22-40-25-39 plain, dry | 48.3% to 57.8%, OD 185 to 340 mm | 58.2%, OD 478 mm | 0.21 to 1.34 s |
+| 1,000 rpm, default 8-13-15-24, oiled | 25.4% to 30.5%, OD 131 to 303 mm | 30.6%, OD 318 mm | never (friction) to 8.7 s |
+| 10,000 rpm, PETG 3 planets 9-39-10-26 plain, oiled | 91.9%, no change | 92.1%, OD 156 to 176 mm | 0.12 to 0.17 s |
+| 10,000 rpm, PETG 3 planets 11-40-14-34 needle, dry | 73.7%, no change | 73.7%, no change | 0.29 s |
+| 10,000 rpm, PETG 3 planets 11-40-14-34 needle, oiled | 95.0%, no change | 95.1%, OD 172 to 112 mm (module 1.11 mm, face 14 mm) | 0.25 to 0.077 s |
+| 10,000 rpm, nylon 4 planets 18-34-23-37 needle, oiled | 88.5%, no change | 91.8%, OD 190 to 89 mm (module 0.94 mm, face 20.4 mm) | 1.34 to 0.16 s |
+
+At 10,000 rpm the best designs are small: air drag and heat cap the size, and a fine
+module with a wide face wins, which also cuts inertia. At 1,000 rpm the gain comes from
+3 to 4x the diameter, and the planets' inertia then makes speed-up 6 to 140x slower.
+Dry designs stay near their tooth friction limit (about 74% for 11-40-14-34).
+
+### Oil bath at 10,000 rpm
+
+Same designs, oiled (mu 0.04), 32 cSt, module and face free. Start = page sizing:
+
+| Design | Bath 0% | 10% | 25% | 50% |
+|---|---|---|---|---|
+| PETG 3 planets 9-39-10-26 plain | 91.9% to 92.1%, OD 176 mm | 89.8%, OD 153 mm | no size passes (pin heat) | no size passes |
+| PETG 3 planets 11-40-14-34 needle | 95.0% to 95.1%, OD 112 mm | 91.1% to 94.1%, OD 87 mm | 75.5% to 92.5%, OD 56 mm | 76.1% (too hot) to 89.5%, OD 44 mm |
+| Nylon 4 planets 18-34-23-37 needle | 88.5% to 91.8%, OD 89 mm | 78.4% to 88.2%, OD 93 mm | no size passes | no size passes |
+
+A bath costs most where planets orbit fast; the best sizes shrink as it deepens. Those
+picks use modules of 0.43 to 0.55 mm. With "Smallest module" at 0.8 mm (the page
+default), the needle design at a 25% bath picks 92.0%, OD 81 mm, module 0.80 mm, face
+22 mm, and at 50% no size passes.
+
+- Smallest module: both stages stay at or above it in sizing and in Max efficiency
+  (module 1 at least the floor x (S2+P2)/(S1+P1) when stage 2 is the finer one). A
+  typed module under it is flagged. Default 0.8 mm (2 x a 0.4 mm nozzle; set your own).
+- Speed-up min and max: a check that passes only when 0 to full speed takes between
+  them (with the Motor, Rotor and Load inputs, or the power this design needs). Max is
+  for fast response, min for momentum. Sizing and Max efficiency keep to it.
+- Oil film vs dry lube: "Oiled" with a 0% bath means a thin oil film on the teeth, at
+  mu 0.04 (the VDI 2736 oil value), no churning. A PTFE dry film is not that: "Depending
+  on the material selected, the coefficient of friction ranges from 0.05 to 0.20."
+  (Machine Design, "Dry-film lubrication: PTFE"). To model it, untick Oiled and type mu
+  0.05 to 0.2.
+
+![oil bath at 10,000 rpm](docs/oil_bath.png)
+
+### Needle bearings
+
+Planet bearing: Needle puts a drawn cup needle bearing (bought, caged HK series) in
+each planet, one centred in each stage's face, in place of the plastic on the pin; the
+3D view draws each as a plain tube (Bearings box). The pin is the bearing's inner
+raceway, so it must be hardened steel: Schaeffler, "The requisite minimum surface
+hardness of 670 HV is valid for raceways"
+(https://medias-at.schaeffler.com/en/drawn-cup-needle-roller-bearings). The plastic hole
+is the cup's outside diameter D; a lining is not used. Sizes, from the Koyo product pages
+(https://www.jtekt.co.jp/products/bearing/en/p/detail/?pno=HK0810 and the same page for
+each):
+
+| Bearing | Fw x D x C, mm | Cr, N | C0r, N | Limit grease / oil, rpm |
+|---|---|---|---|---|
+| HK0306 | 3 x 6.5 x 6 | 1600 | 1140 | 30000 / 46000 |
+| HK0408 | 4 x 8 x 8 | 1880 | 1380 | 25000 / 39000 |
+| HK0509 | 5 x 9 x 9 | 2520 | 2070 | 23000 / 36000 |
+| HK0608 | 6 x 10 x 8 | 2340 | 1950 | 22000 / 33000 |
+| HK0810 | 8 x 12 x 10 | 3950 | 4070 | 20000 / 31000 |
+| HK1010 | 10 x 14 x 10 | 4780 | 5510 | 19000 / 29000 |
+| HK1210 | 12 x 16 x 10 | 4960 | 6080 | 18000 / 28000 |
+| HK1512 | 15 x 21 x 12 | 7490 | 9110 | 14000 / 21000 |
+
+- Load: each stage's force acts at its face middle, where its bearing sits, so each
+  bearing carries its own stage's force (teeth plus spin).
+- Friction: JTEKT table 8-1, "Needle roller and cage assembly | 0.0020～0.0030"
+  (https://www.jtekt.co.jp/products/bearing/en/support/bearing-knowledge/8-4000.html);
+  0.003 is used. Loss = N x 0.003 x (Fw / 2) x |w_planet| x (P1 + P2).
+- Checks: static load (C0r / P), rating life L10 = 10^6 / (60 n) (Cr / P)^(10/3) hours
+  against the Life, h target (SF = (L10 / target)^0.3, an SF on load), speed against the
+  oil limit when oiled (friction below 0.1), else the grease limit, plastic pressure
+  P / (D C). The smallest size that fits inside one face and meets the target is used.
+- Heat: the bearing loss goes in at the pin like the plain bearing's, with the steel cup
+  taken as a lining that spreads it round the bore.
+- Not modeled: the cup's press fit in printed plastic (the maker lists bore tolerances
+  for steel, aluminium and magnesium housings only) and oil churning.
+
+10,000 to 60 rpm (target 1/166.67, 5 Nm out, page search, PETG, 3 planets, sun 1 in,
+ring 1 held, ring 2 out; plain bearings use the default brass lining):
+
+| Friction | Plain | Needle |
+|---|---|---|
+| dry 0.3 | locks when small, too hot when big (pin bore 160 deg C or more, PETG limit 76.2) | 11-40-14-34, 1/163.5, 73.8%, hottest 48 deg C |
+| oiled 0.04 | 9-39-10-26, 1/165.3, 92.1%, hottest 44 deg C | 11-40-14-34, 1/163.5, 95.3%, hottest 29 deg C |
+
+30,000 to 60 rpm (1/500) still fails with needles, dry or oiled, in PETG, nylon and PC:
+at these tooth speeds the planet teeth fail in bending at small modules and the bearings
+run too hot at large ones. A 3:1 first stage to 10,000 rpm, then the 1/166 above, works.
 
 ### Pin hot spot
 
@@ -358,7 +530,11 @@ Python physics tests are slow and only run by hand, when a housing changes.
 npm install
 npm run lint      # eslint (JS and the page's script) and ruff: unused and undefined names
 npm test
+npm run stamp     # after changing a script: puts its hash on the page's <script src="...?v=">
 ```
+
+The hash makes a browser fetch a changed script again instead of mixing an old cached
+copy with the new page. `npm test` fails while a hash is out of date.
 
 Lean4 proofs (first build compiles the needed parts of Mathlib, about 4 minutes
 on 4 CPUs without the Mathlib cache; later checks about 1.4 s):

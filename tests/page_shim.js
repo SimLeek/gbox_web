@@ -2,13 +2,13 @@
  * and strength wiring can be tested without a browser or any package. */
 "use strict";
 const fs = require("fs"), path = require("path"), vm = require("vm");
-function load(file, saved) {
+function load(file, saved, beforeMain) {
 const html = fs.readFileSync(file, "utf8"), dir = path.dirname(file);
 const els = {};
 function el(id) {
   if (els[id]) return els[id];
   const cl = new Set();
-  return els[id] = {id, value: "", checked: false, type: "text", textContent: "", innerHTML: "", hidden: false, title: "", placeholder: "", dataset: {},
+  return els[id] = {id, value: "", checked: false, type: "text", textContent: "", innerHTML: "", hidden: false, title: "", placeholder: "", dataset: {}, style: {},
     classList: {add: c => cl.add(c), remove: c => cl.delete(c), toggle: (c, on) => on ? cl.add(c) : cl.delete(c), contains: c => cl.has(c)},
     attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, listeners: {}, addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
     fire(t) { for (const f of this.listeners[t] || []) f({preventDefault() {}}); }, scrollIntoView() {}, remove() {}, prepend() {}, querySelectorAll: () => [],
@@ -24,7 +24,8 @@ const ctx = {console, Math, Number, String, Object, Array, JSON, BigInt, isFinit
   matchMedia: () => ({matches: false}), requestAnimationFrame: () => {}, devicePixelRatio: 1};
 ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
-for (const m of html.matchAll(/<script src="((?:lib|split_ring)\/[^"]+)"><\/script>/g)) vm.runInContext(fs.readFileSync(path.join(dir, m[1]), "utf8"), ctx, {filename: m[1]});
+for (const m of html.matchAll(/<script src="((?:lib|split_ring)\/[^"?]+)(?:\?v=[0-9a-f]*)?"><\/script>/g)) vm.runInContext(fs.readFileSync(path.join(dir, m[1]), "utf8"), ctx, {filename: m[1]});
+if (beforeMain) beforeMain(ctx);  /* e.g. take a function out, as an old cached script would lack it */
 const main = html.split("<script>")[1].split("</script>")[0];
 vm.runInContext(main, ctx, {filename: "main"});
 return {ctx, el, els};

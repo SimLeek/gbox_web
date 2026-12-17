@@ -13,8 +13,8 @@
  * lib/gear_losses.js) in the carrier frame. With the planet as the junction, the work
  * equation sum(T k) = 0 becomes sum(f(T_m k_m)) = 0 with f(x) = eta x when member m drives
  * its mesh (x > 0) and x / eta when the planet drives it. Together with sum(T) = 0 this
- * gives the real torques, forward and back-driven. Planet bearing and churning losses
- * are not counted. */
+ * gives the real torques, forward and back-driven. Bearing, holding and air drag losses
+ * are added in analyse(); oil bath churning is counted when an oil level is set. */
 (function (root) {
   "use strict";
   const U = root.gbox || {};
@@ -71,6 +71,22 @@
    * a = sqrt(4 w R / (pi E*)), R = r1 r2 / (r2 - r1), 1/E* = sum (1 - nu^2)/E. */
   const contactHalf = (w, r1, r2, E1, nu1, E2, nu2) => Math.sqrt(4 * Math.abs(w) * (r1 * r2 / (r2 - r1)) / (Math.PI / ((1 - nu1 * nu1) / E1 + (1 - nu2 * nu2) / E2)));
   const PIN_SIZES = [1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30];
+  /* drawn cup needle bearings (caged), one per stage in each planet: Fw (pin), D (bore
+   * in the plastic), C (width) mm; Cr, C0r N; limiting speed with grease, oil (rpm).
+   * Koyo product pages (jtekt.co.jp/products/bearing/en/p/detail/?pno=HKxxxx, Dec 2026).
+   * Friction: JTEKT table 8-1, "Needle roller and cage assembly | 0.0020~0.0030"; the
+   * high end is used. The pin is the inner raceway: Schaeffler, "The requisite minimum
+   * surface hardness of 670 HV is valid for raceways", so a hardened steel pin. */
+  const NEEDLES = [
+    {name: "HK0306", Fw: 3, D: 6.5, C: 6, Cr: 1600, C0r: 1140, nG: 30000, nO: 46000},
+    {name: "HK0408", Fw: 4, D: 8, C: 8, Cr: 1880, C0r: 1380, nG: 25000, nO: 39000},
+    {name: "HK0509", Fw: 5, D: 9, C: 9, Cr: 2520, C0r: 2070, nG: 23000, nO: 36000},
+    {name: "HK0608", Fw: 6, D: 10, C: 8, Cr: 2340, C0r: 1950, nG: 22000, nO: 33000},
+    {name: "HK0810", Fw: 8, D: 12, C: 10, Cr: 3950, C0r: 4070, nG: 20000, nO: 31000},
+    {name: "HK1010", Fw: 10, D: 14, C: 10, Cr: 4780, C0r: 5510, nG: 19000, nO: 29000},
+    {name: "HK1210", Fw: 12, D: 16, C: 10, Cr: 4960, C0r: 6080, nG: 18000, nO: 28000},
+    {name: "HK1512", Fw: 15, D: 21, C: 12, Cr: 7490, C0r: 9110, nG: 14000, nO: 21000}];
+  const NEEDLE_MU = 0.003, NEEDLE_CUP = {name: "needle cup (steel)", k: 49, E: 190e9, nu: 0.29}, LIFE_H = 2000;
   /* AGMA 2001 rim thickness factor: K_B = 1.6 ln(2.242 / m_B) below m_B = 1.2, else 1.
    * m_B = rim under the tooth root / whole tooth depth. */
   const rimFactor = mB => (!(mB > 0) ? Infinity : mB < 1.2 ? 1.6 * Math.log(2.242 / mB) : 1);
@@ -127,6 +143,44 @@
     if (pin) { out.pin = pin / 2; out.bore = pin / 2 + CARRIER.boreClear / 2; }
     return out;
   }
+  /* air drag (windage) of a part spinning at w (rad/s): a free disk, both faces,
+   * radius R, inner radius Ri for a ring (m). Torque M = 0.5 Cm rho w^2 R^5, so power
+   * w M grows as w^3 R^5. Cm from DTIC AD0766083 (free disk): "Cm = 3.87/R n/2"
+   * (Cochran, laminar) and "Cm = 0.146/Rn 1/5" (von Karman, turbulent), with
+   * "Rn = wR2/V"; laminar below Re 3e5. Air at 20 C. A real housing traps air that
+   * turns with the gears, so this is high (more so when the housing is close). */
+  const AIR = {rho: 1.2, nu: 1.5e-5, reT: 3e5};
+  function windage(w, R, Ri) {
+    w = Math.abs(w); if (!(w > 0) || !(R > 0)) return 0;
+    const Re = w * R * R / AIR.nu, Cm = Re < AIR.reT ? 3.87 / Math.sqrt(Re) : 0.146 / Math.pow(Re, 0.2);
+    const r5 = Math.pow(R, 5) - (Ri > 0 ? Math.pow(Ri, 5) : 0);
+    return 0.5 * Cm * AIR.rho * w * w * w * r5;
+  }
+  /* oil churning of one gear dipping in a bath (Changenet and Velex, J. Mech. Des. 130,
+   * 062603, 2008, eq. 1 and 2): C_ch = 0.5 rho w^2 Rp^3 Sm Cm, power = C_ch w, with
+   * Cm = 1.366 (h/Dp)^0.45 (V0/Dp^3)^0.1 Fr^-0.6 Re^-0.21 for Re_c <= 6000 and
+   * Cm = 3.644 (h/Dp)^0.1 (V0/Dp^3)^-0.35 Fr^-0.88 (b/Dp)^0.85 for Re_c >= 9000,
+   * linear between. Fr = w^2 Rp / g, Re = w Rp^2 / nu, Re_c = w Rp b / nu. Sm: wetted
+   * area, both face segments under the oil plus the dipped arc of the rim. h: depth the
+   * gear dips (m), V0: oil volume (m^3), nu: oil (m^2/s). Ri (m, optional): an annulus
+   * from Ri to Ra, whose faces are wetted only outside Ri. Fit to single spur gears in
+   * a box; a planet set is taken part by part (see analyse). */
+  const OIL = {rho: 870, g: 9.81};
+  function churn(w, Rp, Ra, b, h, V0, nu, Ri) {
+    w = Math.abs(w); if (!(w > 0) || !(h > 0) || !(V0 > 0) || !(nu > 0)) return 0;
+    h = Math.min(h, 2 * Ra);
+    /* area of a circle of radius R under the oil when it dips depth hR */
+    const segment = (R, hR) => { if (!(hR > 0) || !(R > 0)) return 0; const a = Math.acos(1 - Math.min(hR, 2 * R) / R); return R * R * (a - Math.sin(a) * Math.cos(a)); };
+    const th = Math.acos(1 - h / Ra), inner = Ri > 0 ? segment(Ri, h - (Ra - Ri)) : 0;
+    const Sm = 2 * (segment(Ra, h) - inner) + 2 * th * Ra * b;
+    const Dp = 2 * Rp, Fr = w * w * Rp / OIL.g, Re = w * Rp * Rp / nu, Rec = w * Rp * b / nu, v = V0 / (Dp * Dp * Dp);
+    const c1 = 1.366 * Math.pow(h / Dp, 0.45) * Math.pow(v, 0.1) * Math.pow(Fr, -0.6) * Math.pow(Re, -0.21);
+    const c2 = 3.644 * Math.pow(h / Dp, 0.1) * Math.pow(v, -0.35) * Math.pow(Fr, -0.88) * Math.pow(b / Dp, 0.85);
+    const Cm = Rec <= 6000 ? c1 : Rec >= 9000 ? c2 : c1 + (c2 - c1) * (Rec - 6000) / 3000;
+    return 0.5 * OIL.rho * w * w * w * Rp * Rp * Rp * Sm * Cm;
+  }
+  /* mass moment of inertia of a solid (or ring) cylinder, density rho, face h (m) */
+  const Jcyl = (rho, R, h, Ri) => rho * Math.PI * h / 2 * (Math.pow(R, 4) - (Ri > 0 ? Math.pow(Ri, 4) : 0));
   const REVERSED_BEND = 0.7;   /* teeth bent both ways each turn (idler-like planets) */
   /* smallest wall when the page gives none (params.smallestWall, mm): two 0.4 mm nozzle lines */
   const DEFAULT_SMALLEST_WALL_MM = 0.8;
@@ -294,9 +348,9 @@
      * are the teeth, which lie in the two stage planes (z = -L/2 and +L/2). Two
      * equations (force, moment), two unknown plane reactions: solved below. */
     const gap = gapOf(p), Lp = (b + gap) * mm, z1 = -Lp / 2, z2 = Lp / 2;
-    const radial = F => {
-      const q1 = Math.tan(aw) * (Math.abs(F.s1) - Math.abs(F.r1)) + spin(m1, P1);
-      const q2 = Math.tan(aw) * (Math.abs(F.s2) - Math.abs(F.r2)) + spin(m2, P2);
+    const radial = (F, sp = 1) => {
+      const q1 = Math.tan(aw) * (Math.abs(F.s1) - Math.abs(F.r1)) + sp * spin(m1, P1);
+      const q2 = Math.tan(aw) * (Math.abs(F.s2) - Math.abs(F.r2)) + sp * spin(m2, P2);
       const Fn = q1 + q2, M = q1 * z1 + q2 * z2;         /* body force and moment */
       const S2 = (Fn * z1 - M) / (z2 - z1), S1 = -Fn - S2; /* plane reactions */
       return {1: -S1, 2: -S2, force: Fn, moment: M};       /* push each plane must hold */
@@ -348,12 +402,21 @@
     /* the carrier's plain bearings (see bearingLoads). Mid plate: the planet's axle turns
      * in a 3 mm hole between the stages. Pin: the planet turns on its pin along its whole
      * length (2 b + gap), the pin held at the end plates' mid planes. */
-    const cr0 = carrierPlate(S1, P1, S2, P2, m1, sh), car = {type: ctype, lossFw: 0, lossBk: 0};
+    const cr0 = carrierPlate(S1, P1, S2, P2, m1, sh), car = {type: ctype, lossFw: 0, lossBk: 0, lossFwT: 0, lossBkT: 0};
+    /* needle bearings: p.bearing === "needle" with the pin carrier */
+    const ndl = ctype === "pin" && p.bearing === "needle", oiled = p.oiled !== undefined ? !!p.oiled : mu > 0 && mu < 0.1;
+    const NB = dd => NEEDLES.find(x => x.Fw === dd) || null;
     if (ctype !== "none") {
       const target = p.target || 1.5, pinYield = (p.pinMat && p.pinMat.yield) || CARRIER.pinYield, allowB = gear.bendAllow;
       const stageV = (F, Rq) => [[Rq.q1, F.s1 + F.r1], [Rq.q2, F.s2 + F.r2]];
-      const rq = F => ({q1: Math.tan(aw) * (Math.abs(F.s1) - Math.abs(F.r1)) + spin(m1, P1), q2: Math.tan(aw) * (Math.abs(F.s2) - Math.abs(F.r2)) + spin(m2, P2)});
+      const rq = (F, sp = 1) => ({q1: Math.tan(aw) * (Math.abs(F.s1) - Math.abs(F.r1)) + sp * spin(m1, P1), q2: Math.tan(aw) * (Math.abs(F.s2) - Math.abs(F.r2)) + sp * spin(m2, P2)});
       const vf = stageV(Fp, rq(Fp)), vb = stageV(Fpb0, rq(Fpb0));
+      /* the same with no spin: the part of the bearing load that grows with torque */
+      const vf0 = stageV(Fp, rq(Fp, 0)), vb0 = stageV(Fpb0, rq(Fpb0, 0));
+      /* a needle bearing in each stage sits at that stage's face middle, where the
+       * stage's force acts, so each carries its own stage: load per bearing (N) */
+      const nLoad = v => [Math.hypot(v[0][0], v[0][1]), Math.hypot(v[1][0], v[1][1])];
+      const nrel = Math.abs(qw) * 30 / Math.PI, lifeH = p.lifeH > 0 ? p.lifeH : LIFE_H;
       const g = gap * mm, bb = b * mm, aPin = (b + gap / 2 + CARRIER.clear + CARRIER.t / 2) * mm;
       const Lb = ctype === "mid" ? CARRIER.t * mm : 2 * bb + g, zAx = g / 2;
       /* torque through the planet between its stages */
@@ -365,15 +428,24 @@
       const bl = bearingLoads(vf[0], vf[1], bb, g, Lb, zAx, ctype === "pin" ? aPin : 0);
       /* everything at one pin diameter d (mm); d = 0 for the mid plate */
       const at = dmm => {
-        const rb = ctype === "pin" ? (dmm + CARRIER.boreClear) / 2 : 0;          /* bore radius, mm */
-        const rbo = ctype === "pin" ? rb + linT(p) : 0;                           /* hole in the plastic, mm */
+        const nb = ndl ? NB(dmm) : null;
+        const rb = ctype === "pin" ? (nb ? dmm / 2 : (dmm + CARRIER.boreClear) / 2) : 0;   /* bore radius, mm */
+        const rbo = ctype === "pin" ? (nb ? nb.D / 2 : rb + linT(p)) : 0;                    /* hole in the plastic, mm */
         const rf = (ctype === "pin" ? rb : cr0.axle) * mm;                        /* friction radius */
         const Do = 2 * cr0.axle * mm, Di = 2 * rbo * mm;
         const I = Math.PI * (Math.pow(Do, 4) - Math.pow(Di, 4)) / 64, c = Do / 2;
         const sb = I > 0 ? bl.axleM * c / I : Infinity, tau = I > 0 ? Tax * c / (2 * I) : Infinity;
         const axleVm = Math.sqrt(sb * sb + 3 * tau * tau);
         /* pressure on the plastic: on the bore, or on the lining's outside */
-        const press = bl.peak / (2 * (ctype === "pin" ? rbo * mm : rf));
+        let press = bl.peak / (2 * (ctype === "pin" ? rbo * mm : rf)), nd = null;
+        if (nb) {
+          /* the cup presses on the plastic over D x C; rating life ISO 281, exponent 10/3 */
+          const Pn = nLoad(vf), Pm = Math.max(Pn[0], Pn[1]);
+          press = Pm / (nb.D * mm * nb.C * mm);
+          const L10 = Pm > 0 && nrel > 0 ? 1e6 / (60 * nrel) * Math.pow(nb.Cr / Pm, 10 / 3) : Infinity, nlim = oiled ? nb.nO : nb.nG;
+          nd = Object.assign({}, nb, {P: Pn, rpm: nrel, L10, lifeH, nlim, oiled, sfStatic: Pm > 0 ? nb.C0r / Pm : Infinity,
+                                     sfLife: isFinite(L10) ? Math.pow(L10 / lifeH, 0.3) : Infinity, sfSpeed: nrel > 0 ? nlim / nrel : Infinity});
+        }
         const mB1 = (rootP1 - rbo) / ht1, mB2 = (rootP2 - rbo) / ht2;
         const kb1 = ctype === "pin" ? rimFactor(mB1) : 1, kb2 = ctype === "pin" ? rimFactor(mB2) : 1;
         const pinS = ctype === "pin" ? 32 * bl.pinM / (Math.PI * Math.pow(dmm * mm, 3)) : 0;
@@ -381,25 +453,31 @@
         /* the pin side holds when the pin and its bore pressure meet the target; the
          * planet side when the bore does not weaken the teeth (K_B = 1) or they still
          * meet it, and the tube between the stages meets it */
-        const pinOk = Math.min(sf.pin, sf.press) >= target;
+        const pinOk = Math.min(sf.pin, sf.press) >= target && (!nd || (Math.min(nd.sfStatic, nd.sfLife) >= target && nd.sfSpeed >= 1));
         const rimOk = (kb1 === 1 || sf.rim1 >= target) && (kb2 === 1 || sf.rim2 >= target) && sf.axle >= target;
-        return {d: dmm, rb, rbo, rf, axleVm, sb, tau, press, mB1, mB2, kb1, kb2, pinS, sf, pinOk, rimOk};
+        return {d: dmm, rb, rbo, rf, axleVm, sb, tau, press, mB1, mB2, kb1, kb2, pinS, sf, pinOk, rimOk, needle: nd};
       };
       let ch;
+      /* needles: the sizes that fit inside one stage's face */
+      const sizes = ndl ? NEEDLES.filter(x => x.C <= b + 1e-9).map(x => x.Fw) : PIN_SIZES;
+      const holeR = dd => (ndl ? NB(dd).D / 2 : (dd + CARRIER.boreClear) / 2 + linT(p));
       if (ctype === "mid") ch = at(0);
-      else if (p.pin > 0) ch = at(+p.pin);
+      else if (p.pin > 0 && (!ndl || NB(+p.pin))) ch = at(+p.pin);
       else {
-        const fit = PIN_SIZES.filter(dd => (dd + CARRIER.boreClear) / 2 + linT(p) < cr0.axle).map(at);
-        const pinMin = x => Math.min(x.sf.pin, x.sf.press);
-        ch = fit.find(x => x.pinOk && x.rimOk) || fit.find(x => x.pinOk) || fit.reduce((u, x) => (!u || pinMin(x) > pinMin(u) ? x : u), null) || at(PIN_SIZES[0]);
+        const fit = sizes.filter(dd => holeR(dd) < cr0.axle).map(at);
+        const pinMin = x => Math.min(x.sf.pin, x.sf.press, x.needle ? Math.min(x.needle.sfStatic, x.needle.sfLife) : Infinity);
+        ch = fit.find(x => x.pinOk && x.rimOk) || fit.find(x => x.pinOk) || fit.reduce((u, x) => (!u || pinMin(x) > pinMin(u) ? x : u), null) || at(sizes.length ? sizes[0] : PIN_SIZES[0]);
         ch.auto = true;
+        if (ndl && !sizes.length) flags.push("No needle bearing fits a " + b.toFixed(2) + " mm face: widen the gears to 6 mm or more.");
       }
-      Object.assign(car, ch, {aPin: aPin / mm, Lb: Lb / mm, axleR: cr0.axle, Tax, F: bl.F, M: bl.M, pinM: bl.pinM, axleM: bl.axleM, pinR: bl.R, integ: bl.integ, peak: bl.peak, linName: ctype === "pin" && liningOf(p) ? liningOf(p).mat.name : null});
+      Object.assign(car, ch, {aPin: aPin / mm, Lb: Lb / mm, axleR: cr0.axle, Tax, F: bl.F, M: bl.M, pinM: bl.pinM, axleM: bl.axleM, pinR: bl.R, integ: bl.integ, peak: bl.peak, linName: ch.needle ? ch.needle.name + " needle bearings" : ctype === "pin" && liningOf(p) ? liningOf(p).mat.name : null});
       if (ctype === "pin") {
         /* largest bore keeping the rim and the planet wall at the target, smallest pin
          * that keeps the pin and its bore pressure there (0.1 mm steps) */
         let maxD = 0, minD = null;
-        for (let dd = 0.5; (dd + CARRIER.boreClear) / 2 + linT(p) < cr0.axle; dd += 0.1) {
+        const steps = []; if (ndl) { for (const dd of sizes) if (holeR(dd) < cr0.axle) steps.push(dd); }
+        else for (let dd = 0.5; (dd + CARRIER.boreClear) / 2 + linT(p) < cr0.axle; dd += 0.1) steps.push(dd);
+        for (const dd of steps) {
           const x = at(dd);
           if (x.rimOk) maxD = dd;
           if (minD === null && x.pinOk) minD = dd;
@@ -412,7 +490,16 @@
         }
         checks.push({name: "Carrier pin bending (" + ((p.pinMat && p.pinMat.name) || CARRIER.pinName) + ")", kind: "pin", stress: ch.pinS, allow: pinYield, sf: ch.sf.pin, exp: 1});
       }
-      checks.push({name: ctype === "pin" ? "Planet on pin: bearing pressure" : "Planet axle in plate: bearing pressure", kind: "bearing", stress: ch.press, allow: allowB, sf: ch.sf.press, exp: 1});
+      checks.push({name: ch.needle ? "Planet on needle cup: bearing pressure" : ctype === "pin" ? "Planet on pin: bearing pressure" : "Planet axle in plate: bearing pressure", kind: "bearing", stress: ch.press, allow: allowB, sf: ch.sf.press, exp: 1});
+      if (ch.needle) {
+        const n = ch.needle, Pm = Math.max(n.P[0], n.P[1]);
+        checks.push({name: "Needle bearing " + n.name + ": static load", kind: "needle", stress: Pm, allow: n.C0r, sf: n.sfStatic, exp: 1, unit: "N"});
+        if (n.rpm > 0) {
+          checks.push({name: "Needle bearing " + n.name + ": life", kind: "needle", stress: n.L10, allow: n.lifeH, sf: n.sfLife, exp: 1, unit: "h", life: true});
+          checks.push({name: "Needle bearing " + n.name + ": speed", kind: "needle", stress: n.rpm, allow: n.nlim, sf: n.sfSpeed, exp: 1, unit: "rpm"});
+        }
+        flags.push("Needle bearings run on the pin: use a hardened steel pin (670 HV or more), not " + ((p.pinMat && p.pinMat.name) || CARRIER.pinName) + ".");
+      }
       checks.push({name: ctype === "pin" ? "Planet tube between stages" : "Planet axle between stages", kind: "axle", stress: ch.axleVm, allow: allowB, sf: ch.sf.axle, exp: 1, rim: ch.sb, tau: ch.tau});
       /* tilt the bearing play allows before it pushes back (rad): diametral play / length.
        * Play at the outer end of each face = tilt * (b + gap / 2). */
@@ -421,9 +508,17 @@
       if (car.play > 0.1) flags.push("The carrier's play lets each planet tilt " + (car.tilt * 180 / Math.PI).toFixed(1) + " deg, " +
         car.play.toFixed(2) + " mm at the face ends, before it holds: the teeth take the tilt at their ends first.");
       if (mu > 0) {
-        const bb2 = bearingLoads(vb[0], vb[1], bb, g, Lb, zAx, 0);
-        car.lossFw = N * mu * ch.rf * Math.abs(qw) * bl.integ;
-        car.lossBk = N * mu * ch.rf * Math.abs(qw) * bb2.integ;
+        if (ch.needle) {
+          const rw = N * NEEDLE_MU * ch.d / 2 * mm * Math.abs(qw), sum = v => { const P = nLoad(v); return P[0] + P[1]; };
+          car.lossFw = rw * sum(vf); car.lossBk = rw * sum(vb); car.lossFwT = rw * sum(vf0); car.lossBkT = rw * sum(vb0);
+        } else {
+          const bb2 = bearingLoads(vb[0], vb[1], bb, g, Lb, zAx, 0);
+          const bl0 = bearingLoads(vf0[0], vf0[1], bb, g, Lb, zAx, 0), bb0 = bearingLoads(vb0[0], vb0[1], bb, g, Lb, zAx, 0);
+          car.lossFw = N * mu * ch.rf * Math.abs(qw) * bl.integ;
+          car.lossBk = N * mu * ch.rf * Math.abs(qw) * bb2.integ;
+          car.lossFwT = N * mu * ch.rf * Math.abs(qw) * bl0.integ;
+          car.lossBkT = N * mu * ch.rf * Math.abs(qw) * bb0.integ;
+        }
       }
     }
     /* sun 2 holder: sun 2 floats between the planets (no carrier touches it), so it would
@@ -470,22 +565,86 @@
      * h = 0 means open gears (no housing term). */
     const loss = meshLosses(k, d, Tp, eta, win), heat = [];
     /* rubbing of the members that hold the planets in place (both flanks, so 2 Fsup) */
-    const supLoss = (F, sup) => { let L = 0; for (const m of MESHED) L += N * (1 - eta[m]) * 2 * sup[m] * (v[m] || 0); return L; };
+    const supLoss = sup => { let L = 0; for (const m of MESHED) L += N * (1 - eta[m]) * 2 * sup[m] * (v[m] || 0); return L; };
+    /* losses split: the part that grows with torque (teeth and bearings under the mesh
+     * forces) and spin drag (planets flung out at carrier speed), which does not. The
+     * torque part is the loss with spin taken out, or the whole loss when spin lowers it
+     * (spin can push a planet against its ring push and unload it). */
     const supF = R => { const f = {s1: 0, r1: 0, s2: 0, r2: 0}; for (const st of carrierHolds ? [] : [1, 2]) { const h = R[st] < 0 ? "s" + st : "r" + st; if (st === 2 && R[st] < 0 && !p.sun2) continue; f[h] = Math.abs(R[st]) / (2 * Math.tan(aw)); } return f; };
     const supFw = {}; for (const m of MESHED) { supFw[m] = N * (1 - eta[m]) * 2 * Fsup[m] * (v[m] || 0); loss[m] += supFw[m]; }
     const lossSupFw = MESHED.reduce((acc, m) => acc + supFw[m], 0);
     const Fpb = Fpb0;
-    const lossSupBk = supLoss(null, supF(radial(Fpb)));
+    const lossSupBk = supLoss(supF(radial(Fpb)));
+    const lossSupFwT = supLoss(supF(radial(Fp, 0))), lossSupBkT = supLoss(supF(radial(Fpb, 0)));
     const pInFw = Tp[d.inp] * win, pInBk = Math.abs(T[d.out] * (k[d.out] - k[d.fix]) * qw);
-    const effFw = fw.eff - (pInFw > 0 ? (lossSupFw + car.lossFw) / pInFw : 0), effBk = bk.eff - (pInBk > 0 ? (lossSupBk + car.lossBk) / pInBk : 0);
+    /* torque losses take their share of the power through (eta_t); when that is 0 or less
+     * friction beats the input at any torque and the drive locks. Spin drag is a fixed
+     * power on top: eff = P_out / (P_in,mesh + all bearing and holding losses). Back-driven:
+     * torque losses only, since spin drag is gone when it stands still (self-locking). */
+    /* air drag of every turning part, at its speed in the housing (rad/s): suns, rings,
+     * each planet (P1 and P2 faces) and the planets' orbit, taken as a disk out to the
+     * planet tips at carrier speed. Spin drag only: it never locks the drive. */
+    const wOf = m => wc + k[m] * qw, wP = wc + qw, tipP1 = m1 * (P1 / 2 + 1) * mm, tipP2 = m2 * (P2 / 2 + 1) * mm;
+    const ringOut = (R, mod) => mod * (R / 2 + 1.25) * mm + t * mm;
+    const wind = {s1: windage(wOf("s1"), m1 * (S1 / 2 + 1) * mm), s2: p.sun2 ? windage(wOf("s2"), m2 * (S2 / 2 + 1) * mm) : 0,
+      r1: windage(wOf("r1"), ringOut(R1, m1), m1 * (R1 / 2 - 1) * mm), r2: windage(wOf("r2"), ringOut(R2, m2), m2 * (R2 / 2 - 1) * mm),
+      planets: N * (windage(wP, tipP1) + windage(wP, tipP2)), orbit: windage(wc, centerDistance + Math.max(tipP1, tipP2))};
+    const windW = Object.values(wind).reduce((a, x) => a + x, 0);
+    /* oil bath, axis level: p.oilLevel = oil depth / bore diameter (0 = oil film only, no
+     * bath), bore = the bigger ring's root circle, length both stages. Each part dips by
+     * oil surface - its lowest point. Planets: averaged over 24 orbit positions at their
+     * own spin. Their orbit: a disk out to the planet tips at carrier speed, face both
+     * stages, scaled by the share of that disk the planets fill. */
+    const churnP = {s1: 0, s2: 0, r1: 0, r2: 0, planets: 0, orbit: 0};
+    const lvl = p.oilLevel > 0 ? Math.min(1, p.oilLevel) : 0, nu = (p.oilCst > 0 ? p.oilCst : 32) * 1e-6;
+    let oilV0 = 0;
+    if (lvl > 0 && win > 0) {
+      const Rb = Math.max(m1 * (R1 / 2 + 1.25), m2 * (R2 / 2 + 1.25)) * mm, L = (2 * b + gapOf(p)) * mm, ys = -Rb + 2 * Rb * lvl;
+      const th = Math.acos(1 - 2 * lvl); oilV0 = Rb * Rb * (th - Math.sin(th) * Math.cos(th)) * L;
+      const dip = (yc, Ra) => ys - (yc - Ra), tipS1 = m1 * (S1 / 2 + 1) * mm, tipS2 = m2 * (S2 / 2 + 1) * mm;
+      churnP.s1 = churn(wOf("s1"), rp.s1, tipS1, bm, dip(0, tipS1), oilV0, nu);
+      if (p.sun2) churnP.s2 = churn(wOf("s2"), rp.s2, tipS2, bm, dip(0, tipS2), oilV0, nu);
+      churnP.r1 = churn(wOf("r1"), rp.r1, Rb, bm, dip(0, Rb), oilV0, nu);
+      churnP.r2 = churn(wOf("r2"), rp.r2, Rb, bm, dip(0, Rb), oilV0, nu);
+      const rP1 = m1 * P1 / 2 * mm, rP2 = m2 * P2 / 2 * mm, K = 24;
+      for (let i = 0; i < K; i++) {
+        const yc = centerDistance * Math.sin(2 * Math.PI * i / K);
+        churnP.planets += N / K * (churn(wP, rP1, tipP1, bm, dip(yc, tipP1), oilV0, nu) + churn(wP, rP2, tipP2, bm, dip(yc, tipP2), oilV0, nu));
+      }
+      /* the orbit is the annulus Ri..Ro, both stages long (L); each planet fills its own
+       * stage only (face bm), so the share filled is N (tipP1^2 + tipP2^2) bm / ((Ro^2 - Ri^2) L) */
+      const Ro = centerDistance + Math.max(tipP1, tipP2), Ri = Math.max(0, centerDistance - Math.max(tipP1, tipP2));
+      const fill = Math.min(1, N * (tipP1 * tipP1 + tipP2 * tipP2) * bm / ((Ro * Ro - Ri * Ri) * L));
+      churnP.orbit = fill * churn(wc, centerDistance, Ro, L, dip(0, Ro), oilV0, nu, Ri);
+    }
+    const churnW = Object.values(churnP).reduce((a, x) => a + x, 0);
+    /* inertia seen at the input shaft (kg m^2): each part's J times (its speed / input
+     * speed)^2; planets add their orbit m centerDistance^2. Steady efficiency does not depend on it. */
+    const Jp = {sun1: 0, sun2: 0, ring1: 0, ring2: 0, planets: 0};  /* at the input shaft */
+    if (rho > 0) {
+      const wi = win || 1e-30, add = (part, J, w) => { Jp[part] += J * (w / wi) * (w / wi); };
+      add("sun1", Jcyl(rho, rp.s1 / cr, bm), wOf("s1")); if (p.sun2) add("sun2", Jcyl(rho, rp.s2 / cr, bm), wOf("s2"));
+      add("ring1", Jcyl(rho, ringOut(R1, m1), bm, rp.r1 / cr), wOf("r1")); add("ring2", Jcyl(rho, ringOut(R2, m2), bm, rp.r2 / cr), wOf("r2"));
+      const rP1 = m1 * P1 / 2 * mm, rP2 = m2 * P2 / 2 * mm, mP = rho * Math.PI * bm * (rP1 * rP1 + rP2 * rP2);
+      add("planets", N * (Jcyl(rho, rP1, bm) + Jcyl(rho, rP2, bm)), wP); add("planets", N * mP * centerDistance * centerDistance, wc);
+    }
+    const Jin = Object.values(Jp).reduce((a, x) => a + x, 0), Jout = Jin / (ratio * ratio);
+    const lossTot = lossSupFw + car.lossFw + windW + churnW, ltFw = Math.min(lossTot - windW - churnW, lossSupFwT + car.lossFwT), dragFw = lossTot - ltFw;
+    const etaT = fw.eff - (pInFw > 0 ? ltFw / pInFw : 0), pOut = fw.eff * pInFw;
+    const effFw = !(etaT > 0) ? etaT : pInFw > 0 ? pOut / (pInFw + lossTot) : fw.eff;
+    const effBk = bk.eff - (pInBk > 0 ? Math.min(lossSupBk + car.lossBk, lossSupBkT + car.lossBkT) / pInBk : 0);
     const rootR1 = m1 * (R1 / 2 + 1.25 + sh.x.r1), rootR2 = m2 * (R2 / 2 + 1.25 + sh.x.r2);
     const rOutM = (Math.max(rootR1, rootR2) + t) * mm;
     const lenM = (2 * b + gapOf(p) + endsOf(p) + 2 * t) * mm, areaM2 = 2 * Math.PI * rOutM * lenM + 2 * Math.PI * rOutM * rOutM;
     let housingRise = 0;
-    if (mu > 0 && win > 0 && !(effFw > 0)) flags.push("Locks when driven: friction beats the input. Add a carrier, oil it or lower the ratio.");
-    if (mu > 0 && win > 0 && effFw > 0) {
+    if (mu > 0 && win > 0 && !(etaT > 0)) {
+      flags.push("Locks when driven: friction beats the input. " + (ndl ? "Oil it" : "Add a carrier, needle bearings, oil it") + " or lower the ratio.");
+      /* a check, so sizing never stops on a locked size: friction share of the mesh output */
+      checks.push({name: "Locks: friction beats the input", kind: "lock", stress: ltFw / pInFw, allow: fw.eff, sf: fw.eff / (ltFw / pInFw), exp: 1});
+    }
+    if (mu > 0 && win > 0 && etaT > 0) {
       const amb = p.ambient === undefined ? 25 : p.ambient, lim = p.heatLimit === undefined ? Infinity : p.heatLimit;
-      const totalLoss = MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw, h = p.housingH || 0;
+      const totalLoss = MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW + churnW, h = p.housingH || 0;
       if (h > 0 && totalLoss > 0) {
         housingRise = totalLoss / (h * areaM2);
         checks.push({name: "Housing heat", kind: "heat", stress: housingRise, allow: lim - amb, sf: (lim - amb) / housingRise, temp: amb + housingRise, limit: lim, ambient: amb});
@@ -532,7 +691,7 @@
         const Rcond = Math.log((cp.hole + CARRIER.rim) / cp.hole) / (2 * Math.PI * kPlate * cp.t * mm);
         const Aconv = 2 * Math.PI * (cp.rOut * cp.rOut - cp.rIn * cp.rIn) * mm * mm / N, Rconv = 1 / (hIn * Aconv);
         const Ra = Rpin + (Rcond + Rconv) / 2;
-        const lin = liningOf(p), pm = p.pinMat || {}, Ep = pm.E || CARRIER.pinE, np = pm.nu || CARRIER.pinNu;
+        const lin = car.needle ? {mat: NEEDLE_CUP, t: car.rbo - car.rb} : liningOf(p), pm = p.pinMat || {}, Ep = pm.E || CARRIER.pinE, np = pm.nu || CARRIER.pinNu;
         const Eb = lin ? (lin.mat.E || CARRIER.pinE) : gear.E, nb = lin ? (lin.mat.nu || CARRIER.pinNu) : (gear.nu || 0.38);
         const wPeak = car.peak, aC = contactHalf(wPeak, rp, car.rb * mm, Ep, np, Eb, nb), phi0 = aC / (car.rb * mm);
         const rRoot = Math.min(m1 * (P1 / 2 - 1.25 + sh.x.p1), m2 * (P2 / 2 - 1.25 + sh.x.p2)) * mm;
@@ -546,6 +705,7 @@
         car.hot = {temp: amb + tot, rise: x, even: x0, root: amb + housingRise + y, pinShare: (x0 / Ra) / Pb, Pb, Ra, Rg, Rc, Rpin, Rcond, Rconv, kp, kg, kPlate,
                    contactDeg: 2 * phi0 * 180 / Math.PI, spread: sp.peak / sp.even, peakFactor: f, lining: lin ? lin.mat.name : null};
         checks.push({name: "Planet bore on pin heat", kind: "heat", stress: tot, allow, sf: allow / tot, temp: amb + tot, limit: lim, ambient: amb, pinShare: car.hot.pinShare, contactDeg: car.hot.contactDeg, lining: car.hot.lining});
+        if (car.needle) checks[checks.length - 1].name = "Planet bore on needle bearing heat";
       }
     }
     /* ring walls: rim bending from the planet loads plus twist from the ring torque */
@@ -572,20 +732,73 @@
     const rOut = Math.max(rootR1, rootR2) + t;
     for (const pr of sh.problems) flags.push(pr.text + ".");
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
-    return {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
+    const lockC = checks.find(c => c.kind === "lock"); if (lockC) worst = lockC;  /* nothing else matters if it cannot turn */
+    const res = {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
             housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(aw)}, outerDiameter: 2 * rOut, shift: sh,
-            eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), meshForward: fw.eff, meshBack: bk.eff},
+            eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), lockFw: mu > 0 && win > 0 && !(etaT > 0), torquePart: etaT, dragW: dragFw, windW, wind, churnW, churn: churnP, oil: {level: lvl, cSt: nu * 1e6, V0: oilV0}, meshForward: fw.eff, meshBack: bk.eff},
             support: {carrier: carrierHolds, R: Rp, holder, Fsup, lossW: lossSupFw, spinRpm: wc * 30 / Math.PI}, carrier: car, sunHold, v, Kv, loss, heat,
-            lossW: MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw, powerIn: Tp[d.inp] * win, housingRise, housingArea: areaM2};
+            inertia: {out: Jout, in: Jin, parts: Jp}, lossW: MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW + churnW - (etaT > 0 ? 0 : dragFw), powerIn: etaT > 0 ? pInFw + lossTot : pInFw, housingRise, housingArea: areaM2};
+    speedLimits(res, p);
+    return res;
   }
 
+  /* speed-up and braking at the input shaft. m: {powerW: motor power at full speed (its
+   * torque P / w is held from 0 to full speed), rotorJ: motor rotor (kg m^2), loadJ: load
+   * at the output (kg m^2)}. No load torque. Speeding up, what sits behind the teeth
+   * costs J / eta (torque part of the driven efficiency); braking, it pushes back through
+   * the teeth at the back-driven efficiency (0 if it self-locks). Spin and air drag
+   * (eff.dragW at full speed) taken as w^3: it slows the speed-up and helps the brake.
+   * J dw/dt = T -/+ c w^2 gives closed forms (atanh up, atan down). */
+  function motion(r, p, m) {
+    const wm = (p.rpm || 0) * Math.PI / 30;
+    if (!(wm > 0) || !r || !r.inertia) return null;
+    const P = m.powerW > 0 ? m.powerW : r.powerIn, T = P / wm, c = (r.eff.dragW || 0) / (wm * wm * wm);
+    const Jr = m.rotorJ > 0 ? m.rotorJ : 0, Jl = (m.loadJ > 0 ? m.loadJ : 0) * r.ratio * r.ratio, Jg = r.inertia.in;
+    const etaU = r.eff.torquePart, etaB = Math.max(0, r.eff.back);
+    const parts = Object.assign({rotor: Jr, load: Jl}, r.inertia.parts);
+    let top = "rotor"; for (const k in parts) if (parts[k] > parts[top]) top = k;
+    const out = {powerW: P, torque: T, J: Jr + Jg + Jl, parts, top, up: Infinity, down: 0};
+    out.stuck = !(etaU > 0.01);  /* friction takes 99% of the torque or more */
+    if (!out.stuck) {
+      const Ju = Jr + (Jg + Jl) / etaU, x = wm * Math.sqrt(c / T);
+      out.up = c > 0 ? (x < 1 ? Ju / Math.sqrt(T * c) * Math.atanh(x) : Infinity) : Ju * wm / T;
+    }
+    const Jd = Jr + (Jg + Jl) * etaB;
+    out.down = c > 0 ? Jd / Math.sqrt(T * c) * Math.atan(wm * Math.sqrt(c / T)) : Jd * wm / T;
+    out.selfLocks = !(r.eff.back > 0);
+    return out;
+  }
+  /* speed-up limits as a check, so sizing and Max efficiency keep to them. p.speedUp =
+   * {min, max} seconds (either may be empty) with p.motor = {powerW, rotorJ, loadJ} as in
+   * motion(). Max: fast response; min: momentum (a heavier, slower set). SF here is the
+   * target times the share of the limit left, so it passes exactly inside the limits. */
+  function speedLimits(r, p) {
+    if (p.minModule > 0 && Math.min(r.m1, r.m2) < p.minModule - 1e-9)
+      r.flags.push("Module " + Math.min(r.m1, r.m2).toFixed(2) + " mm is under the smallest printable, " + p.minModule + " mm.");
+    const L = p.speedUp || {}, lo = L.min > 0 ? L.min : 0, hi = L.max > 0 ? L.max : Infinity;
+    if (!(lo > 0) && hi === Infinity) return;
+    const mo = motion(r, p, p.motor || {});
+    if (!mo) return;
+    const t = mo.stuck ? Infinity : mo.up, tg = p.target > 0 ? p.target : 1;
+    const sf = t === Infinity ? 0 : tg * Math.min(hi / t, lo > 0 ? t / lo : Infinity);
+    r.checks.push({name: "Speed-up time", kind: "time", stress: t, allow: hi, min: lo, sf, slow: t > hi, fast: t < lo});
+    r.motion = mo;
+    if (!r.worst || sf < r.worst.sf) { const lockC = r.checks.find(c => c.kind === "lock"); r.worst = lockC || r.checks[r.checks.length - 1]; }
+  }
+  /* smallest module 1 that keeps both stages at or above p.minModule (mm) */
+  function moduleFloor(p) {
+    if (!(p.minModule > 0)) return 0;
+    return p.minModule * Math.max(1, (p.S2 + p.P2) / (p.S1 + p.P1));
+  }
   /* sizes what is unlocked. lock: {m1, b, t} booleans. Every gear check (bending,
    * surface, heat) gets safer as the module or face width grows, so the smallest value
    * that meets the target is found by bisection (on a log scale). */
   function size(p, lock, target) {
     let q = Object.assign({}, p, {target});
     let r = analyse(q);
-    const gearSf = x => { let m = Infinity; for (const c of x.checks) if (c.kind !== "wall") m = Math.min(m, c.sf); return m; };
+    /* a locked size ranks under every size that turns (its heat is not even known), and
+     * among locked sizes the one nearest to turning ranks highest */
+    const gearSf = x => { let m = Infinity; for (const c of x.checks) if (c.kind === "lock") return c.sf - 10; else if (c.kind !== "wall") m = Math.min(m, c.sf); return m; };
     const key = !lock.m1 ? "m1" : !lock.b ? "b" : null;
     /* gear size and wall depend on each other (the wall sets the housing skin that sheds
      * heat), so size both a few times until they settle */
@@ -594,15 +807,23 @@
       if (key && isFinite(gearSf(r))) {
         /* safety need not grow with size (spin force grows faster than the teeth), so
          * scan a log grid for the first size that meets the target, then bisect */
-        const lo0 = Math.log(key === "m1" ? 0.02 : 0.05), hi0 = Math.log(key === "m1" ? 500 : 5000), n = 60;
-        const at = x => { q[key] = Math.exp(x); return gearSf(analyse(q)); };
+        const lo0 = Math.log(key === "m1" ? Math.max(0.02, moduleFloor(q)) : 0.05), hi0 = Math.log(key === "m1" ? 500 : 5000), n = 60;
+        let anyLock = false;
+        const at = x => { q[key] = Math.exp(x); const y = analyse(q); if (y.eff.lockFw) anyLock = true; return gearSf(y); };
         let lo = null, hi = null, best = lo0, bestSf = -Infinity;
-        for (let i = 0; i <= n; i++) {
-          const x = lo0 + (hi0 - lo0) * i / n, sf = at(x);
-          if (sf > bestSf) { bestSf = sf; best = x; }
-          if (sf >= target) { hi = x; lo = i > 0 ? lo0 + (hi0 - lo0) * (i - 1) / n : x; break; }
-        }
-        if (hi === null) { q[key] = Math.exp(best); r = analyse(q); r.gearUnreachable = true; }
+        const scan = (a, z, k) => {
+          for (let i = 0; i <= k; i++) {
+            const x = a + (z - a) * i / k, sf = at(x);
+            if (sf > bestSf) { bestSf = sf; best = x; }
+            if (sf >= target) { hi = x; lo = i > 0 ? a + (z - a) * (i - 1) / k : x; return; }
+          }
+        };
+        scan(lo0, hi0, n);
+        /* teeth pass from some size up while spin heat on the pins fails from a slightly
+         * bigger one, so the passing window can be narrower than one grid step (0.90 to
+         * 0.98 mm of module): look again, finer, around the best size seen */
+        for (let step = (hi0 - lo0) / n; hi === null && step > 1e-4; step /= 20) scan(Math.max(lo0, best - step), Math.min(hi0, best + step), 40);
+        if (hi === null) { q[key] = Math.exp(best); r = analyse(q); r.gearUnreachable = true; r.locksSmall = anyLock && !r.eff.lockFw; }
         else {
           for (let i = 0; i < 60 && hi - lo > 1e-12; i++) { const mid = (lo + hi) / 2; if (at(mid) >= target) hi = mid; else lo = mid; }
           q[key] = Math.exp(hi); r = analyse(q);
@@ -616,17 +837,93 @@
           if (t === null) ok = false; else need = Math.max(need, t * 1e3);
         }
         q.t = ok ? need : 1000;
-        const gu = r.gearUnreachable;
+        const gu = r.gearUnreachable, ls = r.locksSmall;
         r = analyse(q);
         r.wallUnreachable = !ok;
-        if (gu) r.gearUnreachable = true;
+        if (gu) { r.gearUnreachable = true; r.locksSmall = ls; }
       }
       if ([q.m1, q.b, q.t].join() === before || !key || lock.t) break;
     }
     return {params: q, result: r};
   }
 
-  const api = {boreSpread, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES,
+  /* most efficient size: varies the unlocked module 1 and face width (lock: {m1, b, t})
+   * for the highest driven efficiency with every gear, pin and heat check at the target.
+   * Efficiency against size is mostly one hill, but pin and needle sizes come in steps and
+   * the best point usually sits on a check's limit, so a log grid finds the hill and a
+   * pattern search climbs it. Sizes within 0.1% of the best efficiency are then shrunk
+   * to the least material (module^2 x face). Returns null when nothing is free. */
+  function optimize(p, lock, target) {
+    const vm = !lock.m1, vb = !lock.b;
+    if (!vm && !vb) return null;
+    const base = size(p, lock, target), q0 = base.params;
+    /* an unlocked wall is sized again at the end (size below), so it need not pass here;
+     * a locked one stays as it is and must */
+    const ok = r => !r.eff.lockFw && r.checks.every(c => (c.kind === "wall" && !lock.t) || c.sf >= target);
+    const m0 = Math.log(q0.m1), b0 = Math.log(q0.b);
+    /* module within 5x of the sized one, face 2 to 80 mm */
+    const floorModule = moduleFloor(q0), mf = floorModule > 0 ? Math.log(floorModule) : -Infinity;  /* smallest printable */
+    const mr = vm ? [Math.max(mf, m0 - Math.log(5)), Math.max(mf, m0) + Math.log(5)] : [m0, m0], br = vb ? [Math.log(2), Math.log(80)] : [b0, b0];
+    const clamp = (x, r) => Math.min(r[1], Math.max(r[0], x));
+    const M1 = lm => vm ? Math.exp(lm) : q0.m1, B = lb => vb ? Math.exp(lb) : q0.b;  /* a locked one stays exact */
+    const cache = new Map();
+    const run = (lm, lb) => {
+      lm = clamp(lm, mr); lb = clamp(lb, br);
+      const k = lm.toFixed(5) + "," + lb.toFixed(5);
+      if (!cache.has(k)) {
+        const r = analyse(Object.assign({}, q0, {m1: M1(lm), b: B(lb)}));
+        cache.set(k, {lm, lb, eff: r.eff.forward, ok: ok(r), vol: 2 * lm + lb, od: r.outerDiameter});
+      }
+      return cache.get(k);
+    };
+    const nm = vm ? 16 : 0, nb = vb ? 10 : 0;
+    const pts = [run(m0, b0)];
+    for (let i = 0; i <= nm; i++) for (let j = 0; j <= nb; j++)
+      pts.push(run(mr[0] + (mr[1] - mr[0]) * (nm ? i / nm : 0), br[0] + (br[1] - br[0]) * (nb ? j / nb : 0)));
+    /* pattern search from a start: f to maximise, g extra feasibility */
+    const climb = (start, f, g) => {
+      let x = start, st = vm ? (mr[1] - mr[0]) / nm : (br[1] - br[0]) / nb;
+      while (st > 2e-4) {
+        let moved = false;
+        for (const [dm, db] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+          if ((dm && !vm) || (db && !vb)) continue;
+          const y = run(x.lm + dm * st, x.lb + db * st);
+          if (y.ok && g(y) && f(y) > f(x) + 1e-12) { x = y; moved = true; break; }
+        }
+        if (!moved) st /= 2;
+      }
+      return x;
+    };
+    let best = null;
+    for (const s of pts.filter(x => x.ok).sort((u, w) => w.eff - u.eff).slice(0, 3)) {
+      const x = climb(s, y => y.eff, () => true); if (!best || x.eff > best.eff) best = x;
+    }
+    /* what each outer diameter can reach: the best efficiency at or below it. Sizes
+     * within 0.05 mm of OD count as one: face width alone does not move the OD, and a
+     * column of face widths at one OD is no trade to pick from */
+    const frontier = () => {
+      const f = [...cache.values()].filter(x => x.ok).sort((u, w) => u.od - w.od), out = [];
+      for (const x of f) {
+        const y = {od: x.od, eff: x.eff, m1: M1(x.lm), b: B(x.lb)}, last = out[out.length - 1];
+        if (last && x.od - last.od < 0.05) { if (x.eff > last.eff) out[out.length - 1] = y; }
+        else if (!last || x.eff > last.eff + 0.0005) out.push(y);
+      }
+      return out;
+    };
+    const start = {eff: base.result.eff.forward, od: base.result.outerDiameter, ok: pts[0].ok};
+    if (!best) return {params: q0, result: base.result, before: start, found: false, frontier: []};
+    const floor = Math.max(best.eff - 0.001, pts[0].ok ? pts[0].eff : 0);  /* never below where it started */
+    let lean = best;
+    for (const s of [best].concat(pts.filter(x => x.ok && x.eff >= floor))) {
+      const x = climb(s, y => -y.vol, y => y.eff >= floor);
+      if (x.vol < lean.vol) lean = x;
+    }
+    const out = size(Object.assign({}, q0, {m1: M1(lean.lm), b: B(lean.lb)}), {m1: true, b: true, t: lock.t}, target);
+    out.before = start; out.found = true; out.frontier = frontier();
+    return out;
+  }
+
+  const api = {boreSpread, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;
