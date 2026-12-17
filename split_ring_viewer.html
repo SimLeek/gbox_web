@@ -44,6 +44,8 @@ button{cursor:pointer;font-weight:600}
 button.go{background:var(--yel);color:#101418;border-color:#e0b800}
 :focus-visible{outline:3px solid #c99a00;outline-offset:2px}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hrow{display:flex;align-items:center;gap:12px}.hrow button{width:auto;padding:6px 16px}
+.hgrid{display:grid;grid-template-columns:auto 1fr 1fr;gap:6px 8px;align-items:center;font-size:14px;color:var(--soft)}.hgrid b{color:var(--ink);font-weight:600}.hgrid input[type=checkbox]{justify-self:start}
 .lower{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;max-width:1240px;margin:0 auto}
 @media(max-width:900px){.lower{grid-template-columns:minmax(0,1fr)}}
 .search{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-bottom:12px;align-items:end}
@@ -105,6 +107,23 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <label>Pull apart <input id="expl" type="range" min="0" max="1" step="0.05" value="0"></label>
       <div id="showparts" class="chips" aria-label="Show parts"></div>
     </div>
+    <fieldset id="holefs" style="margin-top:12px"><legend>Holes and STL</legend>
+      <div class="hrow"><button id="stl" type="button" class="go" title="One STL file per part, as made, assembled at angle 0, in mm. Bought screws, inserts and needle bearings left out">&#x2B07; Download STL</button><span id="stlmsg" class="note"></span></div>
+      <div id="stlerr" class="err" hidden></div>
+      <div id="screwgrid" class="hgrid">
+        <span></span><b class="tip" title="Ring 1 ears and the sleeve feet on them">Ears</b><b class="tip" title="Ring 2's top face">Output</b>
+        <span class="tip" title="Added to each screw hole's diameter. Below 0: tighter">XY, mm</span><input id="exy" type="text" value="0" inputmode="decimal" aria-label="Ear holes XY, mm"><input id="oxy" type="text" value="0" inputmode="decimal" aria-label="Output holes XY, mm">
+        <span class="tip" title="Hole goes through the whole ear, or ring 2's whole top">Through all</span><input id="ethru" type="checkbox" checked aria-label="Ear holes through all"><input id="othru" type="checkbox" aria-label="Output holes through all">
+        <span class="tip" title="From where the screw goes in: the sleeve foot's top (ears), ring 2's top (output). Open lock = auto: takes the whole thread or insert. Deeper makes the part thicker">Depth, mm</span><span class="lk"><input id="edep" type="text" value="" inputmode="decimal" aria-label="Ear hole depth, mm"><button type="button" class="lock" data-f="edep" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span><span class="lk"><input id="odep" type="text" value="" inputmode="decimal" aria-label="Output hole depth, mm"><button type="button" class="lock" data-f="odep" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span>
+        <span id="inslab" class="tip" title="Brass heat-set inserts, CNC Kitchen standard sizes, in place of tapped holes. Prints only">Inserts</span><input id="eins" type="checkbox" aria-label="Heat-set inserts in the ears"><input id="oins" type="checkbox" aria-label="Heat-set inserts in the output face">
+      </div>
+      <div class="row">
+        <label><span class="tip" title="Pin hole diameter minus pin diameter, for the sun pin (sun 1, cap) and the carrier pins (plates). Below 0: press fit. Open lock = auto: 0 for print (printed holes come out small), -0.01 for CNC (H7/p6)">Pin holes, mm</span><span class="lk"><input id="phole" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="phole" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+        <label id="lholebox"><span class="tip" title="Planet hole minus lining diameter. Below 0: press or heat it in. Above 0: room for glue. Open lock = auto, as pin holes">Lining hole, mm</span><span class="lk"><input id="lhole" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="lhole" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+        <label><span class="tip" title="Carrier plates and the sun 2 cap touch the planets and sun 2 only on a beveled land round the pin, this high. 0: flat faces. Open lock = auto">Face bevel, mm</span><span class="lk"><input id="bevel" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="bevel" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+      </div>
+      <p id="holemsg" class="note"></p>
+    </fieldset>
   </div>
   <aside>
     <fieldset><legend>Find by ratio</legend>
@@ -276,16 +295,22 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/exporters/STLExporter.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="lib/units.js?v=254ea87090"></script>
 <script src="lib/materials.js?v=1553c7698f"></script>
 <script src="lib/gear_strength.js?v=c085352e57"></script>
 <script src="lib/housing.js?v=b171bfb5e4"></script>
 <script src="lib/profile_shift.js?v=81f560a79a"></script>
-<script src="lib/made_shape.js?v=d7c000de59"></script>
+<script src="lib/made_shape.js?v=532fe64a57"></script>
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
+<script src="lib/stl.js?v=eab4ed65de"></script>
 <script src="lib/sleeve.js?v=62c928cf76"></script>
 <script src="split_ring/split_ring_calc.js?v=badad03f42"></script>
-<script src="split_ring/split_ring_housing.js?v=aaaf241f52"></script>
+<script src="split_ring/split_ring_housing.js?v=21683fb651"></script>
+<script src="split_ring/split_ring_assembly.js?v=646aec2f8b"></script>
+<script src="split_ring/split_ring_report.js?v=8f0794a489"></script>
 <script>
 {
 const TAU = Math.PI * 2, BL = 0.1;
@@ -312,7 +337,7 @@ const showPageError = (function () {
 /* a browser that kept an old copy of a script file mixes versions: say so plainly */
 {
   const need = {"split_ring/split_ring_calc.js": [SR, ["motion", "optimize", "analyse", "size", "isSun1InRing1HeldRing2OutPinCarrier"]],
-                "split_ring/split_ring_housing.js": [SH, ["design", "stallTorques"]], "lib/sleeve.js": [SL, ["resolveSleeve", "mesh"]]};
+                "split_ring/split_ring_housing.js": [SH, ["design", "stallTorques"]], "lib/sleeve.js": [SL, ["resolveSleeve", "mesh"]], "lib/stl.js": [G.stl, ["check"]]};
   const old = Object.keys(need).filter(f => { const [o, fs] = need[f]; return !o || fs.some(n => typeof o[n] !== "function"); });
   if (old.length) showPageError("this browser loaded an old copy of " + old.join(", ") + ". Reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac)", "");
 }
@@ -374,7 +399,7 @@ const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "hs1", "hs2", "hr1", "hr2", "hcar", "wt",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2, sh) {
@@ -444,7 +469,38 @@ function design() {
   const C = STR && STR.result.carrier, rb = pin > 0 && C ? C.rb : 0, rbo = pin > 0 && C ? C.rbo : 0, needle = pin > 0 && C && C.needle ? C.needle : null;
   const HZ = STR && STR.housing && SR.isSun1InRing1HeldRing2OutPinCarrier({carrier, drive: drive()}) ? STR.housing : null;
   const SLV = STR && STR.result.sleeve, sleeve = SLV ? {t: SLV.t, core: Math.max(0, SLV.t - SLV.preloadMin), stages: SLV.stages} : null;
-  return {S1, P1, S2, P2, N, R1, R2, m1, m2, centerDistance, h, t, sun2, carrier, pin, rb, rbo, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r, HZ, needle, sleeve};
+  const out = {S1, P1, S2, P2, N, R1, R2, m1, m2, centerDistance, h, t, sun2, carrier, pin, rb, rbo, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r, HZ, needle, sleeve, holes: HOLES};
+  out.fit = fitPlan(out);
+  return out;
+}
+/* Where each pin, its holes and the face lands go, mm, z up from sun 1's bottom face.
+ * build() makes the shapes from this, and the tests check that they line up.
+ *   sun      the sun pin: hammered into a blind hole in sun 1's top end (through the
+ *            hub when housed), sun 2 turns on it, the cap is pressed on, flush on top
+ *   carrier  a pin through each planet, pressed into both plates, flush outside
+ *   planet   the plastic hole round a lining: its outer diameter plus the offset */
+function fitPlan(D) {
+  const z1 = D.h, z2 = D.h + D.gap, z3 = 2 * D.h + D.gap, H = D.holes, f = {};
+  const press = r => Math.max(0.05, r + H.pin / 2);
+  if (D.sun2 && D.sunPin > 0) {
+    const r = D.sunPin / 2, rh = press(r), bore = r + SR.CARRIER.boreClear / 2, cz = z3 + SR.CARRIER.clear, ct = D.sunCapT;
+    const rl = Math.min(bore + LAND_MM, D.sunCapR - H.bevel - 0.5);
+    f.sun = {pin: {r, z0: z1 / 2, z1: cz + ct}, sun1Hole: {r: rh, z0: z1 / 2, z1: D.HZ ? z2 : z1}, sun2Bore: {r: bore, z0: z2, z1: z3},
+             cap: {r: rh, rOut: D.sunCapR, z0: cz, z1: cz + ct}, land: H.bevel > 0 && rl > rh ? {r: rh, rl, z: cz, up: -H.bevel} : null};
+  }
+  if (D.carrier === "pin" && D.pin > 0) {
+    const c = SR.carrierPlate(D.S1, D.P1, D.S2, D.P2, D.m1, D.sh, D.pin), rh = press(c.pin);
+    const lined = !D.needle && D.rbo > D.rb + 1e-9;
+    /* the land meets the lining's end when lined, else the planet just past its bore (or
+     * past the needle cup's hole), and stays inside the plate */
+    const rl = Math.min(D.needle ? D.rbo + LAND_MM : lined ? D.rbo : D.rb + LAND_MM, c.hole + SR.CARRIER.rim - H.bevel - 0.2);
+    const at = D.phis.map(p => ({x: D.centerDistance * Math.cos(p), y: D.centerDistance * Math.sin(p)}));
+    f.carrier = {c, plates: [{z0: -c.z - c.t, z1: -c.z}, {z0: z3 + c.z, z1: z3 + c.z + c.t}],
+                 pins: at.map(p => ({x: p.x, y: p.y, r: c.pin, z0: -c.z - c.t, z1: z3 + c.z + c.t})), holes: at.map(p => ({x: p.x, y: p.y, r: rh})),
+                 land: H.bevel > 0 && rl > rh ? {r: rh, rl, up: H.bevel} : null};
+    f.planet = {bore: D.rb, hole: lined ? Math.max(D.rb, D.rbo + H.lining / 2) : D.rbo, lining: lined ? D.rbo : 0, z0: 0, z1: z3};
+  }
+  return f;
 }
 
 /* pose every member for input angle th, fixed member held at 0 */
@@ -458,21 +514,25 @@ function pose(th) {
 
 /* ---------- three.js scene ---------- */
 let renderer, scene, camera, controls, parts = {}, mats = {};
+/* the scene and materials need no WebGL, so the model (and its STL files) builds
+ * even where the view can't start */
+function initModel() {
+  scene = new THREE.Scene();
+  const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
+  mats = {sun: mk(0xe2a400), ring1: mk(0x8c97a3, {transparent: true}), ring2: mk(0x5b6b7c, {transparent: true}), axle: mk(0x9aa3ab), carrier: mk(0xc9d1d9), bad: mk(0xd9393f), mark: mk(0x101418),
+          sleeve: mk(0xb4b2e6, {transparent: true}), shell: mk(0xe06aa0, {transparent: true, opacity: 0.55, roughness: 0.8, metalness: 0}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), bearing: mk(0x3a6ea5, {metalness: 0.6, roughness: 0.35})};
+}
 function initScene() {
   const view = $("view");
   renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   view.prepend(renderer.domElement);
-  scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(40, 1, 0.1, 5000);
   camera.up.set(0, 0, 1);
   controls = new THREE.OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.75));
   const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(1, -1.4, 2.2); scene.add(sun);
-  const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
-  mats = {sun: mk(0xe2a400), ring1: mk(0x8c97a3, {transparent: true}), ring2: mk(0x5b6b7c, {transparent: true}), axle: mk(0x9aa3ab), carrier: mk(0xc9d1d9), bad: mk(0xd9393f), mark: mk(0x101418),
-          sleeve: mk(0xb4b2e6, {transparent: true}), shell: mk(0xe06aa0, {transparent: true, opacity: 0.55, roughness: 0.8, metalness: 0}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), bearing: mk(0x3a6ea5, {metalness: 0.6, roughness: 0.35})};
   const ro = new ResizeObserver(resize); ro.observe(view);
   $("loading").remove();
 }
@@ -487,33 +547,22 @@ function gearMesh(z, m, z0, z1, mat, x, ha, bore) {
   g.translate(0, 0, z0);
   return new THREE.Mesh(g, mat);
 }
-/* move each point of a closed outline inward along its normal by d (mm): the sleeved
- * planet's core under a shell of thickness d (fine for a picture; tips may pinch) */
-function inset(pts, d) {
-  let area = 0; const n = pts.length;
-  for (let i = 0; i < n; i++) { const p = pts[i], q = pts[(i + 1) % n]; area += p.x * q.y - q.x * p.y; }
-  const sgn = area > 0 ? 1 : -1;
-  let out = pts.map((p, i) => {
-    const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n], tx = b.x - a.x, ty = b.y - a.y, L = Math.hypot(tx, ty) || 1;
-    const v = new THREE.Vector2(p.x - sgn * d * ty / L, p.y + sgn * d * tx / L); v.src = p; return v;
-  });
-  /* corners rounder than d turn inside out: drop points whose step runs against the
-   * outline's step there, until none does */
-  for (let pass = 0; pass < 8; pass++) {
-    const keep = out.filter((v, i) => {
-      const w = out[(i + 1) % out.length], p = v.src, q = w.src;
-      return (w.x - v.x) * (q.x - p.x) + (w.y - v.y) * (q.y - p.y) > 0;
-    });
-    if (keep.length === out.length || keep.length < 3) break;
-    out = keep;
-  }
-  return out;
+/* the sleeved planet's core under a shell of thickness d (mm): every point of the tooth
+ * at least d from its edge, so the core's tips stay on a circle d inside the tip circle
+ * and its flanks run d inside the flanks (made_shape.js erode) */
+function inset(pts, d) { return MS.erode(pts.map(p => [p.x, p.y]), d).map(([x, y]) => new THREE.Vector2(x, y)); }
+/* the last few cores, by the gear and the shell: every planet of a stage shares one */
+const CORES = new Map();
+function coreOf(z, m, x, ha, outer, d) {
+  const key = [z, m, x, ha, MAKE.method, MAKE.tool, BL, d].join();
+  if (!CORES.has(key)) { if (CORES.size > 8) CORES.delete(CORES.keys().next().value); CORES.set(key, inset(outer, d)); }
+  return CORES.get(key);
 }
 /* sleeved planet: solid core, see-through shell, and a lip of the shell's thickness that
  * takes the place of the outer end face (at z0 if lipAtStart, else at z1), so the core
  * is that much shorter */
 function sleevedPlanet(z, m, z0, z1, mat, x, ha, bore, S, lipAtStart) {
-  const outer = outline(z, m, false, x, ha), core = inset(outer, S.core), grp = new THREE.Group();
+  const outer = outline(z, m, false, x, ha), core = coreOf(z, m, x, ha, outer, S.core), grp = new THREE.Group();
   const holed = (pts, holePts) => {
     const sh = new THREE.Shape(pts);
     if (holePts) sh.holes.push(new THREE.Path(holePts));
@@ -573,6 +622,30 @@ function holedTube(rIn, rOut, z0, z1, mat, holes) {
   const g = new THREE.ExtrudeGeometry(sh, {depth: z1 - z0, bevelEnabled: false, curveSegments: 96});
   g.translate(0, 0, z0); return new THREE.Mesh(g, mat);
 }
+/* box like block(), with a round hole of radius hr at radius rc (none when hr is 0) */
+function holedBlock(t, r0, r1, w, z0, z1, mat, rc, hr) {
+  const sh = new THREE.Shape();
+  sh.moveTo(r0, -w / 2); sh.lineTo(r1, -w / 2); sh.lineTo(r1, w / 2); sh.lineTo(r0, w / 2); sh.lineTo(r0, -w / 2);
+  if (hr > 0) { const h = new THREE.Path(); h.absarc(rc, 0, hr, 0, TAU, true); sh.holes.push(h); }
+  const g = new THREE.ExtrudeGeometry(sh, {depth: z1 - z0, bevelEnabled: false, curveSegments: 32});
+  g.translate(0, 0, z0); const m = new THREE.Mesh(g, mat); m.rotation.z = t; return m;
+}
+/* solid of revolution about z from a closed (r, z) outline, either winding */
+function lathe(rz, mat, x, y) {
+  let area = 0;
+  for (let i = 0; i < rz.length; i++) { const [a, b] = rz[i], [c, d] = rz[(i + 1) % rz.length]; area += a * d - c * b; }
+  const pts = (area > 0 ? rz : rz.slice().reverse()).map(([r, z]) => new THREE.Vector2(r, z));
+  pts.push(pts[0].clone());
+  const g = new THREE.LatheGeometry(pts, 48); g.rotateX(Math.PI / 2);
+  const m = new THREE.Mesh(g, mat); m.position.set(x || 0, y || 0, 0); return m;
+}
+/* Beveled land round a pin hole on a face at z = zFace, standing `up` mm off it (up < 0:
+ * downward): flat from the hole (radius rh) out to rl, then a 45 degree bevel down to the
+ * face, and 0.01 mm into the part behind it so no faces coincide. */
+function land(rh, rl, up, zFace, mat, x, y) {
+  const s = Math.sign(up), b = Math.abs(up), back = zFace - s * 0.01;
+  return lathe([[rh, back], [rl + b, back], [rl + b, zFace], [rl, zFace + up], [rh, zFace + up]], mat, x, y);
+}
 function ringTeeth(z, m, z0, z1, mat, x, rout, rot) {
   const shape = new THREE.Shape(); shape.absarc(0, 0, rout, 0, TAU, false);
   shape.holes.push(new THREE.Path(outline(z, m, true, x)));
@@ -586,27 +659,40 @@ function buildHoused(H, z1, z2, z3) {
   r1.add(ringTeeth(D.R1, D.m1, 0, z1, mats.ring1, X.r1, P.outerRadius, D.r1r),
          tube(P.ring1RootRadius, P.outerRadius, P.zBandBottom, 0, mats.ring1), tube(P.ringLipInnerRadius, P.outerRadius, P.zRing1Bottom, P.zBandBottom, mats.ring1),
          tube(P.pocketRadius, P.ring1RootRadius, P.zBandBottom, P.zPocketWall1Top, mats.ring1));
-  for (const t of P.earAngles) r1.add(block(t, P.outerRadius - 1, P.earTipRadius, P.earWidth, P.zRing1Bottom, P.zEarTop, mats.ring1));
+  /* ear holes from the top: through the ear, or blind; tapped, or for a heat-set insert */
+  const earHoleBottom = P.zEarTop - Math.min(P.earThickness, Math.max(0, P.earHole.depth));
+  for (const t of P.earAngles) {
+    if (earHoleBottom > P.zRing1Bottom + 1e-9) r1.add(block(t, P.outerRadius - 1, P.earTipRadius, P.earWidth, P.zRing1Bottom, earHoleBottom + 0.01, mats.ring1));
+    if (earHoleBottom < P.zEarTop - 1e-9) r1.add(holedBlock(t, P.outerRadius - 1, P.earTipRadius, P.earWidth, earHoleBottom, P.zEarTop, mats.ring1, P.earScrewRadius, P.earHole.d / 2));
+  }
   const r2 = new THREE.Group();
   r2.add(ringTeeth(D.R2, D.m2, z2, z3, mats.ring2, X.r2, P.ring2OuterRadius),
          tube(P.ring2RootRadius, P.ring2OuterRadius, z3, P.zGrooveBottom, mats.ring2), tube(P.ring2RootRadius, P.grooveRadius, P.zGrooveBottom, P.zGrooveTop, mats.ring2),
          tube(P.ring2RootRadius, P.ring2OuterRadius, P.zGrooveTop, P.zBandTop, mats.ring2));
   // top over the carrier, pocket wall round the top plate, and the blind tapped output holes
-  const oh = P.outputAngles.map(t => ({x: P.outputScrewRadius * Math.cos(t), y: P.outputScrewRadius * Math.sin(t), r: out.tap / 2}));
-  r2.add(tube(P.ringLipInnerRadius, P.ring2OuterRadius, P.zBandTop, P.zTop - P.outputThreadDepth, mats.ring2),
-         holedTube(P.ringLipInnerRadius, P.ring2OuterRadius, P.zTop - P.outputThreadDepth, P.zTop, mats.ring2, oh),
+  const oh = P.outputAngles.map(t => ({x: P.outputScrewRadius * Math.cos(t), y: P.outputScrewRadius * Math.sin(t), r: P.outHole.d / 2}));
+  const outHoleBottom = P.zTop - Math.min(P.topThickness, P.outputHoleDepth);
+  if (outHoleBottom > P.zBandTop + 1e-9) r2.add(tube(P.ringLipInnerRadius, P.ring2OuterRadius, P.zBandTop, outHoleBottom + 0.01, mats.ring2));
+  r2.add(holedTube(P.ringLipInnerRadius, P.ring2OuterRadius, outHoleBottom, P.zTop, mats.ring2, P.outputHoleDepth > 0 ? oh : []),
          tube(P.pocketRadius, P.ring2RootRadius + 0.01, P.zPocketWall2Bottom, P.zBandTop, mats.ring2));
   const sl = new THREE.Group(), K = P.earAngles.length, gapAngle = S.segmentGap / 2 / P.outerRadius;
   for (let k = 0; k < K; k++) {
     const a0 = TAU * k / K + gapAngle, span = TAU / K - 2 * gapAngle;
     sl.add(sector(a0, span, P.sleeveInnerRadius, P.sleeveOuterRadius, P.zEarTop, P.zTop, mats.sleeve),
            sector(a0, span, P.sleeveLipInnerRadius, P.sleeveInnerRadius + 0.01, P.zGrooveBottom + S.lipAxialPlay, P.zGrooveTop - S.lipAxialPlay, mats.sleeve),
-           block(P.earAngles[k], P.sleeveOuterRadius - 0.01, P.earTipRadius, P.earWidth, P.zEarTop, P.zEarTop + P.footThickness, mats.sleeve));
+           holedBlock(P.earAngles[k], P.sleeveOuterRadius - 0.01, P.earTipRadius, P.earWidth, P.zEarTop, P.zEarTop + P.footThickness, mats.sleeve, P.earScrewRadius, P.footHoleDiameter / 2));
   }
-  const esc = new THREE.Group();
-  for (const t of P.earAngles) esc.add(screw(t, P.earScrewRadius, ear, P.zRing1Bottom, P.zEarTop + P.footThickness));
-  parts.s1.add(tube(0, P.hubRadius, z1 - 0.01, z2, mats.sun));
-  Object.assign(parts, {r1, r2, sl, esc});
+  /* bought: ear screws (shortest standard length that takes all the thread) and inserts */
+  const esc = new THREE.Group(), oin = new THREE.Group(), zHead = P.zEarTop + P.footThickness;
+  const insert = (x, y, h, s, zTop) => { const m = tube(s.d / 2, h.d / 2, zTop - h.insert.L, zTop, mats.screw); m.position.set(x, y, 0); return m; };
+  for (const t of P.earAngles) {
+    esc.add(screw(t, P.earScrewRadius, ear, zHead - (P.earScrewLength || zHead - P.zRing1Bottom), zHead));
+    if (P.earHole.kind === "insert") esc.add(insert(P.earScrewRadius * Math.cos(t), P.earScrewRadius * Math.sin(t), P.earHole, ear, P.zEarTop));
+  }
+  if (P.outHole.kind === "insert") for (const o of oh) oin.add(insert(o.x, o.y, P.outHole, out, P.zTop));
+  /* the hub under sun 2, with the sun pin's press hole through it */
+  parts.s1.add(tube(D.fit.sun ? D.fit.sun.sun1Hole.r : 0, P.hubRadius, z1 - 0.01, z2, mats.sun));
+  Object.assign(parts, {r1, r2, sl, esc}, oin.children.length ? {oin} : {});
 }
 const SHOW = {};
 const GROUPS = [["r1", "Ring 1"], ["r2", "Ring 2"], ["sl", "Sleeve"], ["c", "Carrier"], ["planets", "Planets"], ["s1", "Sun 1"], ["s2", "Sun 2"], ["screws", "Screws"], ["bearings", "Bearings"]];
@@ -614,7 +700,7 @@ function groupObjs(k) {
   /* the planets' own meshes, so the bearings inside can show while the planets are hidden */
   if (k === "planets") return [].concat(...Object.keys(parts).filter(n => /^planet/.test(n)).map(n => parts[n].children.filter(c => c !== parts[n].userData.bearings)));
   if (k === "s2") return [parts.s2, parts.sp].filter(Boolean);
-  if (k === "screws") return [parts.esc].filter(Boolean);
+  if (k === "screws") return [parts.esc, parts.oin].filter(Boolean);
   if (k === "bearings") return Object.keys(parts).filter(n => /^planet/.test(n)).map(n => parts[n].userData.bearings).filter(Boolean);
   return parts[k] ? [parts[k]] : [];
 }
@@ -632,23 +718,24 @@ function build() {
   if (!D) return;
   const GAP = D.gap, z1 = D.h, z2 = D.h + GAP, z3 = 2 * D.h + GAP;
   const X = D.sh.x, HA = D.sh.ha;
-  const sb = D.sun2 && D.sunPin > 0 ? D.sunPin / 2 + SR.CARRIER.boreClear / 2 : 0;
-  parts.s1 = gearMesh(D.S1, D.m1, 0, z1, mats.sun, X.s1, HA.s1, sb);
+  /* sun 1: solid under the sun pin's blind hole, and the hole from there up */
+  const F = D.fit, SP = F.sun;
+  parts.s1 = gearMesh(D.S1, D.m1, 0, SP ? SP.sun1Hole.z0 : z1, mats.sun, X.s1, HA.s1, 0);
+  if (SP) parts.s1.add(gearMesh(D.S1, D.m1, SP.sun1Hole.z0 - 0.01, z1, mats.sun, X.s1, HA.s1, SP.sun1Hole.r));
   if (D.HZ) buildHoused(D.HZ, z1, z2, z3);
   else {
     parts.r1 = ringMesh(D.R1, D.m1, 0, z1, mats.ring1, X.r1);
     parts.r2 = ringMesh(D.R2, D.m2, z2, z3, mats.ring2, X.r2);
   }
-  if (D.sun2) parts.s2 = gearMesh(D.S2, D.m2, z2, z3, mats.sun, X.s2, HA.s2, sb);
-  if (sb > 0) {
-    /* sun 2 holder: pin fixed in sun 1, through sun 2, to a cap 0.5 mm over sun 2; ends
-     * inside the cap and sun 1 so no faces coincide */
-    const cz = z3 + SR.CARRIER.clear, ct = D.sunCapT, grp = new THREE.Group();
-    const pm = new THREE.Mesh(new THREE.CylinderGeometry(D.sunPin / 2, D.sunPin / 2, cz + ct / 2 - z1 / 2, 24), mats.axle);
-    pm.rotation.x = Math.PI / 2; pm.position.z = (z1 / 2 + cz + ct / 2) / 2; grp.add(pm);
-    const cs = new THREE.Shape(); cs.absarc(0, 0, D.sunCapR, 0, TAU, false);
-    const cg = new THREE.ExtrudeGeometry(cs, {depth: ct, bevelEnabled: false, curveSegments: 48});
-    const cap = new THREE.Mesh(cg, mats.carrier); cap.position.z = cz; grp.add(cap);
+  if (D.sun2) parts.s2 = gearMesh(D.S2, D.m2, z2, z3, mats.sun, X.s2, HA.s2, SP ? SP.sun2Bore.r : 0);
+  if (SP) {
+    /* sun 2 holder: pin from the bottom of sun 1's hole, through sun 2, flush with the top
+     * of a cap 0.5 mm over sun 2. The cap touches sun 2 only on a beveled land round the pin */
+    const grp = new THREE.Group(), pn = SP.pin, cp = SP.cap;
+    const pm = new THREE.Mesh(new THREE.CylinderGeometry(pn.r, pn.r, pn.z1 - pn.z0, 24), mats.axle);
+    pm.rotation.x = Math.PI / 2; pm.position.z = (pn.z0 + pn.z1) / 2; grp.add(pm);
+    grp.add(lathe([[cp.r, cp.z0], [cp.rOut, cp.z0], [cp.rOut, cp.z1], [cp.r, cp.z1]], mats.carrier));
+    if (SP.land) grp.add(land(SP.land.r, SP.land.rl, SP.land.up, SP.land.z, mats.carrier));
     parts.sp = grp;
   }
   const hues = [0x2a9d8f, 0x3d7dd8, 0x8e5bd6, 0xd0603a, 0x3fa34d, 0xb8478f, 0x5f7f1f, 0x2b6f8f, 0xa66d1d, 0x6a5acd, 0x1f8a70, 0x9b3d3d];
@@ -657,16 +744,18 @@ function build() {
     const grp = new THREE.Group();
     const base = new THREE.MeshStandardMaterial({color: hues[i % hues.length], metalness: 0.25, roughness: 0.5});
     const bore = D.carrier === "pin" && D.pin > 0 ? D.rbo : 0;
-    const a = D.sleeve && D.sleeve.stages.includes(1) ? sleevedPlanet(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore, D.sleeve, true) : gearMesh(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore);
-    const b = D.sleeve && D.sleeve.stages.includes(2) ? sleevedPlanet(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore, D.sleeve, false) : gearMesh(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore);
+    /* a lining's hole in the plastic: its outer diameter plus the lining hole offset */
+    const lined = !!(F.planet && F.planet.lining), hole = F.planet ? F.planet.hole : 0;
+    const a = D.sleeve && D.sleeve.stages.includes(1) ? sleevedPlanet(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, hole, D.sleeve, true) : gearMesh(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, hole);
+    const b = D.sleeve && D.sleeve.stages.includes(2) ? sleevedPlanet(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, hole, D.sleeve, false) : gearMesh(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, hole);
     a.userData.base = a.material.color.getHex(); b.userData.base = b.material.color.getHex();
     grp.add(a, b);
     if (axR > 0) {
       const sh = new THREE.Shape(); sh.absarc(0, 0, axR, 0, TAU, false);
-      if (bore > 0) { const h = new THREE.Path(); h.absarc(0, 0, bore, 0, TAU, true); sh.holes.push(h); }
+      if (hole > 0) { const h = new THREE.Path(); h.absarc(0, 0, hole, 0, TAU, true); sh.holes.push(h); }
       const tube = new THREE.ExtrudeGeometry(sh, {depth: GAP + 0.02, bevelEnabled: false, curveSegments: 40});
       tube.translate(0, 0, -(GAP + 0.02) / 2);
-      const ax = new THREE.Mesh(tube, mats.axle);
+      const ax = new THREE.Mesh(tube, mats.axle); ax.userData.planetBody = true;
       ax.position.z = z1 + GAP / 2; grp.add(ax);
     }
     if (D.needle) {
@@ -680,7 +769,7 @@ function build() {
         m.position.z = zc - C / 2; m.userData.z0 = m.position.z; bg.add(m);
       }
       grp.add(bg); grp.userData.bearings = bg;
-    } else if (bore > D.rb + 1e-9) {
+    } else if (lined) {
       /* metal lining: a tube from the pin bore out to the hole in the plastic */
       const ls = new THREE.Shape(); ls.absarc(0, 0, bore, 0, TAU, false);
       const lh = new THREE.Path(); lh.absarc(0, 0, D.rb, 0, TAU, true); ls.holes.push(lh);
@@ -696,25 +785,31 @@ function build() {
     const c = SR.carrierPlate(D.S1, D.P1, D.S2, D.P2, D.m1, D.sh, pin), sh = new THREE.Shape();
     sh.absarc(0, 0, c.rOut, 0, TAU, false);
     if (c.rIn > 0) { const h = new THREE.Path(); h.absarc(0, 0, c.rIn, 0, TAU, true); sh.holes.push(h); }
-    if (!pin) for (const f of D.phis) { const h = new THREE.Path(); h.absarc(D.centerDistance * Math.cos(f), D.centerDistance * Math.sin(f), c.hole, 0, TAU, true); sh.holes.push(h); }
+    /* mid: a bearing hole on each axle. pin: a press hole for each pin */
+    const holes = pin ? F.carrier.holes : D.phis.map(f => ({x: D.centerDistance * Math.cos(f), y: D.centerDistance * Math.sin(f), r: c.hole}));
+    for (const o of holes) { const h = new THREE.Path(); h.absarc(o.x, o.y, o.r, 0, TAU, true); sh.holes.push(h); }
     const g = new THREE.ExtrudeGeometry(sh, {depth: c.t, bevelEnabled: false, curveSegments: 64});
     const grp = new THREE.Group();
     if (!pin) { const mesh = new THREE.Mesh(g, mats.carrier); mesh.position.z = z1 + c.z; grp.add(mesh); }
     else {
       const lo = new THREE.Mesh(g, mats.carrier), hi = new THREE.Mesh(g.clone(), mats.carrier);
       lo.position.z = -c.z - c.t; hi.position.z = z3 + c.z; grp.add(lo, hi);
-      /* pins end at the plates' mid planes, so their ends never sit on a plate face */
-      const L = z3 + 2 * c.z + c.t;
-      for (const f of D.phis) {
-        const pm = new THREE.Mesh(new THREE.CylinderGeometry(c.pin, c.pin, L, 24), mats.axle);
-        pm.rotation.x = Math.PI / 2; pm.position.set(D.centerDistance * Math.cos(f), D.centerDistance * Math.sin(f), z3 / 2); grp.add(pm);
+      /* The plates touch the planets only on a beveled land round each pin: on the
+       * lining's end when lined, else just past the bore (or the needle cup's hole) */
+      /* pins run through both plates, flush with their outer faces */
+      const LD = F.carrier.land;
+      for (const q of F.carrier.pins) {
+        const pm = new THREE.Mesh(new THREE.CylinderGeometry(q.r, q.r, q.z1 - q.z0, 24), mats.axle);
+        pm.rotation.x = Math.PI / 2; pm.position.set(q.x, q.y, (q.z0 + q.z1) / 2); grp.add(pm);
+        if (LD) { lo.add(land(LD.r, LD.rl, LD.up, c.t, mats.carrier, q.x, q.y)); hi.add(land(LD.r, LD.rl, -LD.up, 0, mats.carrier, q.x, q.y)); }
       }
     }
     parts.c = grp;
   }
-  for (const k of ["s1", "r1", "r2", "s2", "c", "sp", "sl", "esc"]) if (parts[k]) scene.add(parts[k]);
+  for (const k of ["s1", "r1", "r2", "s2", "c", "sp", "sl", "esc", "oin"]) if (parts[k]) scene.add(parts[k]);
   const R = D.m2 * D.R2 / 2 + 1.25 * D.m2 + D.t, R1o = D.m1 * D.R1 / 2 + 1.25 * D.m1 + D.t, big = D.HZ ? D.HZ.layout.earTipRadius : Math.max(R, R1o);
   showBoxes();
+  if (!camera) return;
   controls.target.set(0, 0, z3 / 2);
   camera.position.set(big * 1.6, -big * 2.2, z3 / 2 + big * 1.6);
   camera.near = big / 50; camera.far = big * 40; camera.updateProjectionMatrix();
@@ -797,7 +892,7 @@ function renderChecks() {
 let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
-const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", nozzle: "plain", slvt: "plain", slvp: "plain", slvtol: "plain", mill: "plain", sedge: "plain",
+const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", nozzle: "plain", slvt: "plain", slvp: "plain", slvtol: "plain", mill: "plain", sedge: "plain", exy: "plain", oxy: "plain", edep: "plain", odep: "plain", phole: "plain", lhole: "plain", bevel: "plain",
               gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", mp: "plain", mj: "plain", lj: "plain", ol: "plain", ov: "plain", tmin: "plain", tmax: "plain", mmin: "plain", life: "plain"};
 const UNIT = {};
 function setLock(f, on) {
@@ -823,7 +918,8 @@ function val(id, need) {
 function show(id, v) { $(id).value = UN.format(v, KIND[id], UNIT[id], 4); $(id).classList.remove("badin"); }
 /* fields with an auto or default value: open lock = the field shows that value and follows
  * it; typing a value, or closing the lock, keeps yours. Opening it goes back to auto. */
-const SOFT = {nozzle: false, mill: false, swall: false, slvp: false, pin: false, gE: false, gB: false, gC: false, gH: false, gK: false, pY: false, pK: false, cK: false};
+const SOFT = {nozzle: false, mill: false, swall: false, slvp: false, pin: false, gE: false, gB: false, gC: false, gH: false, gK: false, pY: false, pK: false, cK: false,
+              phole: false, lhole: false, bevel: false, edep: false, odep: false};
 function setSoft(f, on) {
   SOFT[f] = on;
   const b = document.querySelector('button.lock[data-f="' + f + '"]');
@@ -911,7 +1007,33 @@ function drawFront(F) {
   svg.innerHTML = h;
 }
 function pickFront(i) { if (FRONT && FRONT.pts[i]) { OPT = {pick: FRONT.pts[i]}; refresh(); } }
+/* hole options, mm: the housing's screw holes ({insert, xy, through, depth} for the ears
+ * and the output face; depth null = auto), the pin and lining hole offsets (hole minus
+ * metal diameter) and the face bevel on the carrier plates and the sun 2 cap */
+const BEVEL_MM = 0.3, LAND_MM = 1;
+let HOLES = {ear: {insert: false, xy: 0, through: true, depth: null}, out: {insert: false, xy: 0, through: false, depth: null}, pin: 0, lining: 0, bevel: BEVEL_MM, notes: []};
+function holeOpts() {
+  const method = $("make").value, inserts = method !== "cnc", press = method === "cnc" ? -0.01 : 0, notes = [];
+  for (const id of ["eins", "oins", "inslab"]) $(id).hidden = !inserts;
+  soft("phole", fx(press)); soft("lhole", fx(press)); soft("bevel", fx(BEVEL_MM));
+  const num = id => { const v = val(id); return Number.isFinite(v) ? v : 0; };
+  const off = id => { const v = softVal(id); return Number.isFinite(v) ? v : press; };
+  let bevel = softVal("bevel");
+  if (!Number.isFinite(bevel)) bevel = BEVEL_MM;
+  /* the land takes up end play; leave 0.1 mm of it */
+  const most = SR.CARRIER.clear - 0.1;
+  if (bevel < 0) { notes.push("Bevel under 0 mm: flat faces"); bevel = 0; }
+  if (bevel > most) { notes.push("Bevel held to " + fx(most) + " mm: 0.1 mm under the " + fx(SR.CARRIER.clear) + " mm end play"); bevel = most; }
+  const joint = e => {
+    const through = $(e + "thru").checked, depth = softVal(e + "dep");
+    $(e + "dep").disabled = through; document.querySelector('button.lock[data-f="' + e + 'dep"]').disabled = through;
+    return {insert: inserts && $(e + "ins").checked, xy: num(e + "xy"), through, depth: Number.isFinite(depth) ? depth : null};
+  };
+  HOLES = {ear: joint("e"), out: joint("o"), pin: off("phole"), lining: off("lhole"), bevel, notes};
+  return HOLES;
+}
 function sizeDesign() {
+  holeOpts();
   const shown = STR;  /* what the page showed before this sizing */
   STR = null;
   const g = id => Math.round(+$(id).value);
@@ -1090,7 +1212,7 @@ function housingOf(s, p, gearMat) {
   const q = s.params, a = s.result, sh = a.shift, d = p.drive;
   const m2 = q.m1 * (p.S1 + p.P1) / (p.S2 + p.P2), pinCircleRadius = q.m1 * (p.S1 + p.P1) / 2 * sh.cdRatio;
   const g = {S1: p.S1, P1: p.P1, S2: p.S2, P2: p.P2, N: p.N, m1: q.m1, m2, pinCircleRadius, x: sh.x, h: q.b, t: q.t, pin: a.carrier.d,
-             limits: {smallestWall: p.smallestWall, screwEdge: p.screwEdge}};
+             limits: {smallestWall: p.smallestWall, screwEdge: p.screwEdge}, holes: {ear: HOLES.ear, out: HOLES.out}};
   const T = SH.stallTorques(SR.kOf(p.S1, p.P1, p.S2, p.P2), a.T[d.inp]);
   if (!T) { s.housingError = "Ring 2 turns with ring 1, so it has no output torque: no housing."; return null; }
   return SH.design(g, T, p.target, gearMat.bendAllow / MA.BEND_OF_YIELD);
@@ -1226,6 +1348,7 @@ function update() {
   parts.s1.rotation.z = w.s1;
   parts.r1.rotation.z = (D.HZ ? 0 : D.r1r) + w.r1; parts.r1.position.z = -rlift;
   parts.r2.rotation.z = w.r2; parts.r2.position.z = lift + rlift;
+  if (parts.oin) { parts.oin.rotation.z = w.r2; parts.oin.position.z = lift + rlift; }
   if (parts.s2) { parts.s2.rotation.z = D.s2r + w.s2; parts.s2.position.z = lift; }
   if (parts.sp) { parts.sp.rotation.z = w.s1; parts.sp.position.z = lift; }
   if (parts.c) { parts.c.rotation.z = w.c; parts.c.position.z = lift / 2; }
@@ -1384,7 +1507,8 @@ function UNITS_PCT(x) {
 }
 
 /* ---------- wiring ---------- */
-function save() { try { const o = Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])); o.locks = LOCK; o.soft = SOFT; o.units = UNIT; o.mv = 2; localStorage.setItem("splitring", JSON.stringify(o)); } catch (e) {} }
+function savedState() { const o = Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])); o.locks = LOCK; o.soft = SOFT; o.units = UNIT; o.mv = 2; return o; }
+function save() { try { localStorage.setItem("splitring", JSON.stringify(savedState())); } catch (e) {} }
 function restore() {
   try {
     const s = JSON.parse(localStorage.getItem("splitring") || "{}");
@@ -1402,17 +1526,40 @@ function restore() {
     $("wtv").textContent = $("wt").value + "%";
   } catch (e) { fillSelects(); fillMaterials(); }
 }
-function refresh() { sizeDesign(); D = design(); if (renderer) build(); renderChecks(); renderStrength(); save(); }
+/* the hole box: which rows apply, and the holes the parts get */
+function renderHoles() {
+  const HZ = D && D.HZ, C = STR && STR.result.carrier, H = STR && STR.result.sunHold, mm = v => UN.fmt(v, 3) + "\u00a0mm";
+  const lined = !!(C && C.d > 0 && !C.needle && C.rbo > C.rb + 1e-9);
+  $("screwgrid").hidden = !HZ; $("lholebox").hidden = !lined;
+  const out = [], dia = "\u2300", x = " \u00d7 ", mid = " \u00b7 ";
+  if (HZ) {
+    const P = HZ.layout, e = HZ.screws.ear, o = HZ.screws.out, kind = h => (h.kind === "insert" ? "insert " : "tap ") + dia + mm(h.d);
+    const lo = o.hole.thread, hi = P.outputHoleDepth, deep = h => (h.through ? " through " + mm(h.part) : x + mm(Math.max(0, h.depth)) + " deep");
+    soft("edep", fx(P.earHole.fromEntry)); soft("odep", fx(P.outHole.fromEntry));
+    out.push("Ears " + e.n + x + e.s.name + ": " + kind(P.earHole) + deep(P.earHole) + mid + "feet " + dia + mm(P.footHoleDiameter) + (P.earScrewLength ? mid + e.s.name + x + P.earScrewLength + "\u00a0mm" : ""));
+    out.push("Output " + o.n + x + o.s.name + ": " + kind(P.outHole) + deep(P.outHole) + mid + "screw = part + " + (Math.abs(hi - lo) < 1e-6 ? mm(hi) : UN.fmt(lo, 3) + " to " + mm(hi)));
+    /* a through output hole over the top carrier plate: the screw tip has only the end play */
+    if (P.outHole.through && P.outputScrewRadius - P.outHole.d / 2 < P.plateOuterRadius) out.push('<span class="mid">Output through: screw tips ' + mm(SH.L.clearance) + " max under ring 2's top, or they rub the carrier</span>");
+  }
+  const ph = d => dia + mm(Math.max(0.1, d + D.holes.pin));
+  if (H && D && D.sun2) out.push("Sun pin " + dia + mm(H.d) + ": " + ph(H.d) + " in sun 1 top, cap");
+  if (C && C.d > 0 && D && D.carrier === "pin") out.push("Carrier pins " + dia + mm(C.d) + ": " + ph(C.d) + " in plates");
+  if (lined) out.push("Lining " + dia + mm(2 * C.rbo) + ": planet " + dia + mm(Math.max(2 * C.rb, 2 * C.rbo + D.holes.lining)));
+  if (D && D.holes.bevel > 0 && ((C && C.d > 0) || H)) out.push("Bevel " + mm(D.holes.bevel) + " at each pin");
+  /* all text built here from numbers and fixed words */
+  $("holemsg").innerHTML = out.concat(D ? D.holes.notes.map(n => '<span class="mid">' + n + "</span>") : []).join("<br>");
+}
+function refresh() { sizeDesign(); D = design(); if (renderer) build(); renderChecks(); renderStrength(); renderHoles(); save(); }
 
 restore(); readSpeed();
-try { sizeDesign(); D = design(); renderChecks(); renderStrength(); }
+try { sizeDesign(); D = design(); renderChecks(); renderStrength(); renderHoles(); }
 catch (e) { showPageError(e.message || String(e), "first sizing"); }  /* the inputs and the 3D view still start */
 for (const f in SOFT) {
   /* runs before the refresh on the same change: a typed value locks, an emptied one unlocks */
   $(f).addEventListener("change", () => setSoft(f, !!$(f).value.trim()));
   document.querySelector('button.lock[data-f="' + f + '"]').onclick = () => { setSoft(f, !SOFT[f]); refresh(); };
 }
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol",
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });
@@ -1435,11 +1582,165 @@ $("res").addEventListener("change", () => { if ($("res").value !== "") loadResul
 search();
 $("opt").onclick = () => { OPT = {max: true}; refresh(); };
 $("effchart").addEventListener("click", e => { const i = e.target && e.target.getAttribute && e.target.getAttribute("data-i"); if (i !== null && i !== undefined) pickFront(+i); });
-window.splitRing = {motion: () => motionOf(STR), optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
+/* ---------- STL files: one per part, as made (the shapes drawn), at angle 0 ---------- */
+/* STL zip folder by how each part is made: metal (milled gears, pins, linings, metal
+ * plates), printed plastic, plastic milled when Made by is CNC, or cast (silicone, nitrile) */
+function stlFolder(file) {
+  const gear = MA.MATERIALS[$("gmat").value], sleeve = SL.SLEEVE_MATERIALS[$("slvmat").value];
+  const gearFolder = gear && gear.cnc ? "metal" : $("make").value === "cnc" ? "milled_plastic" : "printed";
+  if (/_pin(_|$)|_lining$/.test(file)) return "metal";
+  if (/^planet_\d+_sleeve_/.test(file)) return sleeve && sleeve.cast ? "cast" : "printed";
+  if (/^carrier_plate|^sun_2_cap/.test(file)) return $("cmat").value ? "metal" : gearFolder;
+  return gearFolder;
+}
+function stlParts() {
+  if (!D) throw new Error("No design to export.");
+  if (!driveOk(drive())) throw new Error("Fix the drive first: " + (driveErr(drive()) || "no valid drive") + ".");
+  if (!scene) throw new Error("The 3D library did not load, so there are no part shapes to export.");
+  if (!renderer || !parts.s1) build();
+  /* rest pose: angle 0, not pulled apart */
+  const keep = {theta, expl: $("expl").value};
+  theta = 0; $("expl").value = "0"; update(); scene.updateMatrixWorld(true);
+  const list = [], name = id => ($(id) && $(id).value) || "";
+  const gear = name("gmat") || "gear material", carrier = name("cmat") || gear, pin = name("pmat") || "pin metal";
+  const isBought = c => c.material === mats.screw || c.material === mats.bearing;
+  const meshes = (objs, keepIt) => { const out = []; for (const o of objs) if (o) o.traverse(c => { if (c.isMesh && !isBought(c) && keepIt(c)) out.push(c); }); return out; };
+  const add = (file, material, objs, keepIt) => { const m = meshes(objs, keepIt || (() => true)); if (m.length) list.push({file, folder: stlFolder(file), material, meshes: m}); };
+  const notAxle = c => c.material !== mats.axle, axle = c => c.material === mats.axle;
+  add("sun_1", gear, [parts.s1]);
+  add("ring_1", gear, [parts.r1]);
+  add("ring_2", gear, [parts.r2]);
+  if (parts.sl) {
+    /* the housing sleeve is printed in segments, three meshes each */
+    const kids = parts.sl.children;
+    for (let k = 0; 3 * k < kids.length; k++) add("housing_sleeve_" + (k + 1), gear, kids.slice(3 * k, 3 * k + 3));
+  }
+  add("sun_2", gear, [parts.s2]);
+  if (parts.sp) { add("sun_2_cap", carrier, [parts.sp], notAxle); add("sun_2_pin", pin, [parts.sp], axle); }
+  if (parts.c) {
+    const plates = parts.c.children.filter(notAxle), pins = parts.c.children.filter(axle);
+    if (plates.length === 1) add("carrier_plate", carrier, plates);
+    else plates.forEach((pl, i) => add(i ? "carrier_plate_top" : "carrier_plate_bottom", carrier, [pl]));
+    pins.forEach((pm, i) => add("carrier_pin_" + (i + 1), pin, [pm]));
+  }
+  const sleeveMat = name("slvmat") || "sleeve material", lining = name("lin") || "lining metal";
+  D.planets.forEach((p, i) => {
+    const n = "planet_" + (i + 1), kids = p.grp.children;
+    const core = c => c.material !== mats.shell && (c.material !== mats.axle || c.userData.planetBody);
+    add(n, gear, kids, core);
+    if (D.sleeve) for (const st of D.sleeve.stages) add(n + "_sleeve_" + st, sleeveMat, [st === 1 ? p.a : p.b], c => c.material === mats.shell);
+    add(n + "_lining", lining, kids, c => c.material === mats.axle && !c.userData.planetBody);
+  });
+  /* each part to binary STL with three.js's STLExporter (rest pose, world frame, mm), read back
+   * with its STLLoader, and each mesh's triangles in the file checked as its own solid:
+   * a part's solids may touch or overlap, which a slicer merges */
+  if (!(THREE.STLExporter && THREE.STLLoader)) throw new Error("three.js's STL exporter did not load. Reload the page.");
+  const exporter = new THREE.STLExporter(), loader = new THREE.STLLoader();
+  for (const part of list) {
+    const meshes = part.meshes;
+    /* the exporter only walks what it is given: these meshes, in place in the scene */
+    const view = exporter.parse({traverse: visit => meshes.forEach(visit)}, {binary: true});
+    const corners = loader.parse(view.buffer).attributes.position.array;
+    const check = {triangles: 0, shells: 0, open: 0, flipped: 0, degenerate: 0, volume: 0, closed: true};
+    let at = 0;
+    for (const m of meshes) {
+      const g = m.geometry, n = 3 * (g.index ? g.index.count : g.attributes.position.count);
+      const c = G.stl.check(corners.subarray(at, at + n));
+      at += n;
+      for (const k of ["triangles", "shells", "open", "flipped", "degenerate", "volume"]) check[k] += c[k];
+      check.closed = check.closed && c.closed && c.volume > 0;
+    }
+    part.stl = new Uint8Array(view.buffer); part.check = check;
+    delete part.meshes;
+  }
+  theta = keep.theta; $("expl").value = keep.expl; update();
+  return list;
+}
+/* what the assembly guide needs (split_ring/split_ring_assembly.js), from the design and
+ * the STL list; radii in mm from the drawn outlines */
+function assemblyData(list) {
+  const F = D.fit || {}, X = D.sh.x, HA = D.sh.ha || {}, HZ = D.HZ;
+  const rOut = (z, m, x, ha) => Math.max(...outline(z, m, false, x, ha).map(p => p.length()));
+  const rIn = (z, m, x) => Math.min(...outline(z, m, true, x).map(p => p.length()));
+  const c = F.carrier && F.carrier.c;
+  const radii = {sun1Tip: rOut(D.S1, D.m1, X.s1, HA.s1), sun2Tip: D.sun2 ? rOut(D.S2, D.m2, X.s2, HA.s2) : 0, capR: F.sun ? F.sun.cap.rOut : 0,
+                 plateIn: c ? c.rIn : 0, plateOut: c ? c.rOut : 0, cd: D.centerDistance,
+                 p1Tip: rOut(D.P1, D.m1, X.p1, HA.p1), p2Tip: rOut(D.P2, D.m2, X.p2, HA.p2), ring1Tip: rIn(D.R1, D.m1, X.r1), ring2Tip: rIn(D.R2, D.m2, X.r2)};
+  const S = parts.sp && F.sun ? {pinD: 2 * F.sun.pin.r, pinLen: F.sun.pin.z1 - F.sun.pin.z0, capR: F.sun.cap.rOut} : null;
+  const C = F.carrier ? {type: "pin", n: F.carrier.pins.length, pinD: 2 * F.carrier.pins[0].r, pinLen: F.carrier.pins[0].z1 - F.carrier.pins[0].z0}
+    : D.carrier === "mid" && parts.c ? {type: "mid"} : null;
+  const planets = {n: D.N, lining: F.planet && F.planet.lining > 0 ? {d: 2 * F.planet.lining, fit: D.holes.lining} : null,
+                   needle: D.needle ? D.needle.name || String(D.needle) : null, sleeves: D.sleeve ? {stages: D.sleeve.stages} : null};
+  let housed = null;
+  if (HZ) {
+    const P = HZ.layout, e = HZ.screws.ear, o = HZ.screws.out;
+    housed = {ear: {n: e.n, name: e.s.name, length: P.earScrewLength, insert: P.earHole.kind === "insert"},
+              out: {n: o.n, name: o.s.name, insert: P.outHole.kind === "insert", through: P.outHole.through, depth: Math.max(0, P.outHole.fromEntry)},
+              segments: SH.L.segments, endPlay: SH.L.clearance};
+  }
+  return {title: [D.S1, D.P1, D.S2, D.P2].join("-"), files: list.map(p => ({file: p.file, folder: p.folder})), sun: S, carrier: C, planets, radii, housed,
+          oiled: $("oil").checked, shaft: null};
+}
+/* what the design file (split_ring/split_ring_report.js) needs: every input as the page
+ * shows it, the two result lists and the red bars. The view controls are left out. */
+const VIEW_ONLY = new Set(["spd", "fade", "expl"]);
+function designData() {
+  const fields = [];
+  for (const id of inputs) {
+    const e = $(id);
+    if (VIEW_ONLY.has(id) || !e) continue;
+    const box = e.closest ? e.closest("label") : null;
+    if (e.closest && e.closest("[hidden]")) continue;
+    let label = e.getAttribute && e.getAttribute("aria-label");
+    if (!label && box) label = Array.from(box.childNodes).filter(n => n !== e && !(n.contains && n.contains(e)) && !/^(SELECT|INPUT|BUTTON)$/.test(n.nodeName)).map(n => n.textContent).join(" ");
+    if (!label && box) label = Array.from(box.querySelectorAll(".tip")).map(n => n.textContent).join(" ");
+    const legend = e.closest && e.closest("fieldset") ? e.closest("fieldset").querySelector("legend") : null;
+    const value = e.type === "checkbox" ? (e.checked ? "yes" : "no") : e.options && e.selectedIndex >= 0 ? e.options[e.selectedIndex].text : e.value;
+    fields.push({group: legend ? legend.textContent.trim() : "", label: String(label || id).replace(/\s+/g, " ").trim(), value: String(value),
+                 auto: (id in LOCK && !LOCK[id]) || (id in SOFT && !SOFT[id])});
+  }
+  const errors = ["pageerr", "driveerr", "sizeerr"].filter(i => !$(i).hidden).map(i => $(i).textContent.trim());
+  if (!$("warn").hidden) errors.push($("warntxt").textContent.trim());
+  return {title: D ? [D.S1, D.P1, D.S2, D.P2].join("-") : "", exported: new Date().toISOString(), ratio: $("bigratio").textContent, fields,
+          checks: $("checks").innerHTML, strength: $("strength").innerHTML, errors, saved: savedState()};
+}
+function exportStl() {
+  const err = $("stlerr"), msg = $("stlmsg");
+  err.hidden = true; msg.textContent = "";
+  try {
+    if (!G.stl) throw new Error("lib/stl.js did not load. Reload the page.");
+    const list = stlParts(), title = [D.S1, D.P1, D.S2, D.P2].join("-");
+    if (!window.fflate) throw new Error("The zip library (fflate) did not load. Reload the page.");
+    const bad = list.filter(p => !p.check.closed || p.check.volume <= 0);
+    const text = fflate.strToU8, files = {};
+    for (const p of list) files[p.folder + "/" + p.file + ".stl"] = p.stl;
+    const vol = p => p.check.volume / 1000;
+    const rows = ["file, made, material, shells, volume cm3, closed"].concat(list.map(p => [p.folder + "/" + p.file + ".stl", p.folder, p.material.replace(/,/g, ";"), p.check.shells, vol(p).toFixed(3), p.check.closed ? "yes" : "no"].join(", ")));
+    files["parts.csv"] = text(rows.join("\n") + "\n");
+    const guide = G.splitAssembly ? G.splitAssembly.guide(assemblyData(list)) : null;
+    if (guide) files["assembly.html"] = text(guide.html);
+    if (G.splitReport) {
+      const design = G.splitReport.report(designData());
+      files["design/design.json"] = text(design.json);
+      files["design/design.html"] = text(design.html);
+    }
+    const blob = new Blob([fflate.zipSync(files)], {type: "application/zip"}), a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "split_ring_" + title + ".zip";
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    msg.textContent = list.length + " parts, " + (bad.length ? bad.length + " open" : "all closed");
+    if (bad.length) {
+      err.hidden = false;
+      err.textContent = "Not closed solids: " + bad.map(p => p.file + " (" + p.check.open + " open edges, " + p.check.flipped + " flipped)").join(", ") + ". A slicer may repair them; check before printing.";
+    }
+    return list;
+  } catch (e) { err.hidden = false; err.textContent = "STL export failed: " + e.message; return null; }
+}
+$("stl").addEventListener("click", exportStl);
+window.splitRing = {stlParts, stlFolder, exportStl, designData, assembly: () => G.splitAssembly.guide(assemblyData(stlParts())), motion: () => motionOf(STR), optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
   parseTarget, loadResult, results: () => LAST, driveErr: () => driveErr(drive()), speed: () => SPEED};
 try {
   if (!(window.THREE && THREE.OrbitControls)) throw new Error("no library");
-  initScene(); build(); resize(); requestAnimationFrame(t => { last = t; loop(t); });
+  initModel(); initScene(); build(); resize(); requestAnimationFrame(t => { last = t; loop(t); });
 } catch (e) {
   renderer = null;
   const l = $("loading");

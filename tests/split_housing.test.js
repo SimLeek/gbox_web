@@ -93,3 +93,98 @@ test("page: housing problems show in the red bar over Size and strength", () => 
   els.swall.value = "3"; els.swall.fire("change");
   assert.ok(ctx.splitRing.strength().params.t >= 3 - 1e-9, "wall at least the smallest wall");
 });
+
+const loadWith = saved => load(PAGE, saved ? JSON.stringify(Object.assign({mv: 2}, saved)) : null);
+
+test("holes: inserts change the hole and the bearing; depth counts from the screw's entry; through takes the part", () => {
+  const M3 = SH.SCREWS.find(x => x.name === "M3"), lim = SH.DEFAULTS;
+  const tap = SH.holeOf(M3, SH.HOLE_DEFAULTS.out, lim, 4.5, 0, SH.topPart);
+  assert.deepEqual([tap.kind, tap.d, tap.depth, tap.bearD, tap.through], ["tap", M3.tap, 4.5, M3.d, false]);
+  assert.equal(tap.part, Math.max(5, 4.5 + SH.FLOOR), "blind hole keeps a floor");
+  const ins = SH.holeOf(M3, {insert: true, xy: 0.2, depth: 3 + SH.INSERTS.M3.L + 1}, lim, 4.5, 3, SH.earPart);
+  assert.equal(ins.kind, "insert");
+  assert.ok(Math.abs(ins.d - (SH.INSERTS.M3.hole + 0.2)) < 1e-12, "d " + ins.d);
+  assert.ok(Math.abs(ins.depth - (SH.INSERTS.M3.L + 1)) < 1e-12, "depth in the ear " + ins.depth);
+  assert.ok(Math.abs(ins.fromEntry - (3 + SH.INSERTS.M3.L + 1)) < 1e-12, "depth from the foot top " + ins.fromEntry);
+  assert.ok(ins.part >= ins.depth + SH.FLOOR - 1e-12, "ear grows to hold the blind hole");
+  assert.equal(ins.bearD, SH.INSERTS.M3.hole);
+  assert.ok(ins.wall >= SH.INSERTS.M3.wall);
+  const proud = SH.holeOf(M3, {insert: true, xy: 0, depth: 3 + SH.INSERTS.M3.L - 1}, lim, 4.5, 3, SH.earPart);
+  assert.ok(proud.depth < proud.engage, "stands proud");
+  const thru = SH.holeOf(M3, {insert: false, xy: 0, through: true, depth: 1}, lim, 4.5, 3, SH.earPart);
+  assert.ok(thru.through && thru.depth === thru.part && thru.thread === 4.5, "through ignores depth");
+  const M10 = SH.SCREWS.find(x => x.name === "M10");
+  if (M10) assert.equal(SH.holeOf(M10, {insert: true, xy: 0}, lim, 15), null, "no M10 insert");
+});
+
+test("screw length: shortest stock length that covers the part and the thread", () => {
+  assert.equal(SH.screwLength(3, 3), 6);
+  assert.equal(SH.screwLength(4, 4.5), 10);
+  for (const L of SH.LENGTHS) assert.ok(SH.screwLength(L - 3, 3) === L || SH.screwLength(L - 3, 3) < L);
+});
+
+test("page: shallow holes get a red-bar problem; defaults have none", () => {
+  let {ctx} = load(PAGE);
+  let H = ctx.splitRing.design().HZ;
+  assert.ok(!H.problems.some(p => /proud|deepen|bottoms|Through all/.test(p)), "defaults clean: " + H.problems.join(" "));
+  assert.ok(H.layout.earHole.through && !H.layout.outHole.through, "ears through, output blind by default");
+  ({ctx} = loadWith({oins: true, odep: "2", soft: {odep: true}}));
+  H = ctx.splitRing.design().HZ;
+  assert.ok(H.problems.some(p => /Output.*proud.*Through all/.test(p)), H.problems.join(" "));
+  /* ear hole stopping inside the sleeve foot misses ring 1's ear */
+  ({ctx} = loadWith({ethru: false, edep: "1", soft: {edep: true}}));
+  H = ctx.splitRing.design().HZ;
+  assert.ok(H.problems.some(p => /ear screws.*sleeve feet/.test(p)), H.problems.join(" "));
+  /* into the ear, but not the whole thread */
+  const foot = H.layout.footThickness;
+  ({ctx} = loadWith({ethru: false, edep: String(foot + 1), soft: {edep: true}}));
+  H = ctx.splitRing.design().HZ;
+  assert.ok(H.problems.some(p => /ear screws: 1 of .* mm thread holds; deepen to/.test(p)), H.problems.join(" "));
+  /* through all takes the depth out of play */
+  ({ctx} = loadWith({ethru: true, edep: "1", soft: {edep: true}}));
+  H = ctx.splitRing.design().HZ;
+  assert.ok(!H.problems.some(p => /ear screws/.test(p)), H.problems.join(" "));
+});
+
+test("page: output through all goes through ring 2's top", () => {
+  const {ctx} = loadWith({othru: true});
+  const P = ctx.splitRing.design().HZ.layout;
+  assert.ok(P.outHole.through && Math.abs(P.outputHoleDepth - P.topThickness) < 1e-12, "through the top");
+});
+
+test("page: hole box hides insert boxes for CNC, the lining row unless lined, the screws unless housed", () => {
+  let {els} = load(PAGE);
+  assert.equal(els.eins.hidden, false); assert.equal(els.screwgrid.hidden, false); assert.equal(els.lholebox.hidden, false, "lined by default");
+  ({els} = loadWith({lint: "0"}));
+  assert.equal(els.lholebox.hidden, true, "no lining");
+  ({els} = loadWith({make: "cnc"}));
+  assert.equal(els.eins.hidden, true); assert.equal(els.oins.hidden, true);
+  ({els} = loadWith({lin: "Brass C360", lint: "0.5"}));
+  assert.equal(els.lholebox.hidden, false);
+  els.mout.value = "s2"; els.mout.fire("change");
+  assert.equal(els.screwgrid.hidden, true);
+});
+
+test("page: pins, holes and the sun pin line up across parts", () => {
+  for (const saved of [undefined, {s1: "12", p1: "8", s2: "22", p2: "14", n: "4", mv: 2}, {phole: "-0.1", soft: {phole: true}}, {make: "cnc"}, {lin: "Brass C360", lint: "0.5", lhole: "0.2", soft: {lhole: true}}]) {
+    const {ctx} = loadWith(saved), D = ctx.splitRing.design(), F = D.fit, tag = JSON.stringify(saved || {});
+    const C = F.carrier;
+    assert.ok(C, "carrier plan " + tag);
+    C.pins.forEach((p, i) => {
+      const h = C.holes[i];
+      assert.ok(Math.abs(p.x - h.x) < 1e-9 && Math.abs(p.y - h.y) < 1e-9, "pin over hole " + tag);
+      assert.ok(Math.abs(p.z0 - C.plates[0].z0) < 1e-9 && Math.abs(p.z1 - C.plates[1].z1) < 1e-9, "pin spans both plates " + tag);
+      assert.ok(Math.abs(h.r - Math.max(0.05, p.r + D.holes.pin / 2)) < 1e-9, "press hole " + tag);
+    });
+    if (C.land) {
+      assert.ok(C.land.up < 0.5, "land under the end play " + tag);
+      if (F.planet.lining) assert.ok(C.land.rl <= F.planet.lining + 1e-9, "land inside the lining " + tag);
+    }
+    const S = F.sun;
+    assert.ok(S, "sun plan " + tag);
+    assert.ok(Math.abs(S.pin.z0 - S.sun1Hole.z0) < 1e-9 && Math.abs(S.pin.z1 - S.cap.z1) < 1e-9, "sun pin from sun 1 hole to cap top " + tag);
+    assert.ok(S.sun2Bore.r > S.pin.r, "sun 2 turns on the pin " + tag);
+    assert.ok(S.cap.z0 > S.sun2Bore.z1, "cap above sun 2 " + tag);
+    if (S.land) assert.ok(S.cap.z0 + S.land.up > S.sun2Bore.z1, "cap land clears sun 2 " + tag);
+  }
+});
