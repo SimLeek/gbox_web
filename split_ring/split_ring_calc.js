@@ -426,38 +426,71 @@
       meshes, core, hysW, hys0W, dragW};
   }
 
-  /* shock: the output torque at which the first planet mesh reaches a limit (tooth
-   * bending without the speed factor, or the sleeve's squeeze limit), and the energy
-   * all planet meshes then hold (J), which is what a hit can put in before that.
-   * Rigid teeth: ISO 6336's rough mean mesh stiffness, 20 N/(mm um) for steel, scaled
-   * by E / 206 GPa (estimate); a sleeve adds its squeeze work. */
+  /* shock: for each way a hit can break a planet mesh, the output torque at which the
+   * first mesh gets there, and the energy all planet meshes then hold (J), which is what
+   * a hit can put in before that. Two ways, kept apart because a sleeve moves them
+   * opposite ways:
+   *   bend: tooth root bending (Lewis, without the speed factor). A sleeved planet bends
+   *     on its thinner core, so this falls.
+   *   surface: flank pressure on the mate (Hertz for rigid teeth, the thin-layer law on
+   *     the sleeve, which spreads the load) or the sleeve's own squeeze limit. This rises.
+   * Energy: the planet tooth and the sleeve are springs in series (same force), so each
+   * holds its own share. Rigid teeth: ISO 6336's rough mean mesh stiffness, 20 N/(mm um)
+   * for steel, scaled by E / 206 GPa (estimate), half of the compliance in the planet
+   * tooth (a cantilever, compliance ~ 1 / thickness^3, so a thinner core is softer).
+   * The sleeve adds its squeeze work. sleeveShare: the sleeves' part of that energy. */
   const MESH_STIFF_STEEL = 2e10, E_STEEL = 206e9;
   function shockOf(o) {
     const pre = {s1: "Sun 1 / P1 mesh:", r1: "P1 / ring 1 mesh:", r2: "P2 / ring 2 mesh:", s2: "Sun 2 / P2 mesh:"};
-    const L = o.b * 1e-3, c = MESH_STIFF_STEEL * (o.gear.E / E_STEEL) * L, W = {}, lim = {};
-    let worst = Infinity, by = null;
-    for (const m of ["s1", "r1", "r2"].concat(o.sun2 ? ["s2"] : [])) {
-      if (!(o.Ft[m] > 0)) continue;
-      W[m] = o.Ft[m] / Math.cos(o.aw);
-      const bendSf = o.checks.filter(x => x.kind === "bend" && x.name.indexOf(pre[m]) === 0).reduce((a, x) => Math.min(a, x.sf * (x.Kv || 1)), Infinity);
-      lim[m] = bendSf; let what = "bending";
-      const q = o.sl && o.sl.meshes[m];
-      if (q && q.q.limit / W[m] < lim[m]) { lim[m] = q.q.limit / W[m]; what = "sleeve squeeze"; }
-      if (lim[m] < worst) { worst = lim[m]; by = pre[m].replace(" mesh:", "") + " " + what; }
-    }
-    if (!isFinite(worst)) return null;
-    /* a sleeved planet's thinner core bends more: half the mesh compliance is the
-     * planet tooth, a cantilever (compliance ~ 1 / thickness^3) */
     const stage = {s1: 1, r1: 1, r2: 2, s2: 2};
-    let J = 0;
-    for (const m in W) {
-      const Wm = W[m] * worst, q = o.sl && o.sl.meshes[m];
-      const f = o.sl ? Math.pow(o.sl.core[stage[m]].factor, 1.5) : 1, cm = 2 * c / (1 + f);
-      J += o.N * (Wm * Wm / (2 * cm) + (q ? q.q.work(Wm) : 0));
-    }
+    const L = o.b * 1e-3, c = MESH_STIFF_STEEL * (o.gear.E / E_STEEL) * L, W = {}, used = [];
+    for (const m of ["s1", "r1", "r2"].concat(o.sun2 ? ["s2"] : [])) if (o.Ft[m] > 0) { W[m] = o.Ft[m] / Math.cos(o.aw); used.push(m); }
+    if (!used.length) return null;
+    const ofMesh = (m, kind) => o.checks.filter(x => x.kind === kind && x.name.indexOf(pre[m]) === 0);
+    /* load factor (limit load / working load, speed factor taken out) per mesh */
+    const bendLim = m => ({f: ofMesh(m, "bend").reduce((a, x) => Math.min(a, x.sf * (x.Kv || 1)), Infinity), what: "bending"});
+    const surfLim = m => {
+      const q = o.sl && o.sl.meshes[m];
+      if (!q) return {f: ofMesh(m, "contact").reduce((a, x) => Math.min(a, Math.pow(x.sf, x.exp) * (x.Kv || 1)), Infinity), what: "flank pressure"};
+      /* mate flank pressure under the sleeve grows with the squeeze: bisect the load at
+       * which it reaches the mate's allowable, capped by the sleeve's squeeze limit */
+      const allow = ofMesh(m, "contact").reduce((a, x) => Math.min(a, x.allow), Infinity);
+      const pressure = w => q.q.peak(q.q.at(w).drive);
+      let lo = 0, hi = q.limit, what = "sleeve squeeze";
+      if (pressure(hi) > allow) { what = "flank pressure"; for (let i = 0; i < 50; i++) { const x = (lo + hi) / 2; if (pressure(x) < allow) lo = x; else hi = x; } }
+      return {f: (what === "sleeve squeeze" ? q.limit : lo) / W[m], what};
+    };
+    const energy = f => {
+      let tooth = 0, sleeve = 0;
+      for (const m of used) {
+        const Wm = W[m] * f, q = o.sl && o.sl.meshes[m];
+        const k = o.sl ? Math.pow(o.sl.core[stage[m]].factor, 1.5) : 1, cm = 2 * c / (1 + k);
+        tooth += o.N * Wm * Wm / (2 * cm);
+        if (q) sleeve += o.N * q.q.work(Math.min(Wm, q.limit));
+      }
+      return {J: tooth + sleeve, share: tooth + sleeve > 0 ? sleeve / (tooth + sleeve) : 0};
+    };
+    const mode = lim => {
+      let f = Infinity, by = null;
+      for (const m of used) { const x = lim(m); if (x.f < f) { f = x.f; by = pre[m].replace(" mesh:", "") + " " + x.what; } }
+      if (!isFinite(f)) return null;
+      const e = energy(f);
+      return {T: o.Tout * f, J: e.J, sleeveShare: e.share, by};
+    };
+    const bend = mode(bendLim), surface = mode(surfLim);
+    if (!bend && !surface) return null;
+    const worst = !surface || (bend && bend.T <= surface.T) ? bend : surface;
     let Tzero = null;
     if (o.sl) { Tzero = Infinity; for (const m in o.sl.meshes) Tzero = Math.min(Tzero, o.Tout * o.sl.meshes[m].lift / W[m]); }
-    return {T: o.Tout * worst, J, by, Tzero, meshStiff: c};
+    /* sleeve stiffness at the working load over the tooth pair's (both in series) */
+    let stiffRatio = null;
+    if (o.sl) for (const m of used) {
+      const q = o.sl.meshes[m]; if (!q || m === "s1" || m === "s2") continue;
+      const dd = 1e-9, s = q.q.at(W[m]), ks = (q.q.F(s.drive + dd) - q.q.F(s.drive)) / dd + (s.back > 0 ? (q.q.F(s.back) - q.q.F(Math.max(0, s.back - dd))) / dd : 0);
+      const k = Math.pow(o.sl.core[stage[m]].factor, 1.5), r = ks / (2 * c / (1 + k));
+      stiffRatio = stiffRatio === null ? r : Math.min(stiffRatio, r);
+    }
+    return {T: worst.T, J: worst.J, by: worst.by, bend, surface, Tzero, meshStiff: c, stiffRatio};
   }
 
   /* full analysis at module m1 (mm), face width b (mm), wall t (mm) */

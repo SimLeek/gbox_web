@@ -283,7 +283,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/made_shape.js?v=d7c000de59"></script>
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
 <script src="lib/sleeve.js?v=028b654bbe"></script>
-<script src="split_ring/split_ring_calc.js?v=2dd122e394"></script>
+<script src="split_ring/split_ring_calc.js?v=2705d36d34"></script>
 <script src="split_ring/split_ring_housing.js?v=aaaf241f52"></script>
 <script>
 {
@@ -1156,8 +1156,14 @@ function renderStrength() {
       "<br><small>no backlash to " + (a.shock ? Nm(a.shock.Tzero) : "?") + " out; hysteresis " + UN.fmt(q.hysW, 3) + " W, preload rubbing " + UN.fmt(q.dragW, 3) + " W" +
       (est.length ? '<br><span class="mid">estimated: ' + est.join(", ") + "</span>" : "") + "</small>"]);
   }
-  if (a.shock) rows.push(['<span class="tip" title="Sudden output torque at which the first planet mesh reaches its limit (bending without the speed factor, or the sleeve squeeze limit), and the energy the meshes store up to it. Mesh stiffness: ISO 6336 20 N/(mm&middot;&micro;m) for steel, scaled by modulus (estimate)">Shock limit</span>',
-    Nm(a.shock.T) + ", " + UN.fmt(a.shock.J * 1e3, 3) + " mJ<br><small>first to go: " + a.shock.by + "</small>"]);
+  if (a.shock) {
+    /* two ways a hit breaks a mesh; a sleeve moves them opposite ways, so both show */
+    const tip = "Sudden output torque at which the first planet mesh reaches this limit (without the speed factor), and the energy the meshes store up to it. Tooth and sleeve take the same force in series; each stores its share. Mesh stiffness: ISO 6336 20 N/(mm&middot;&micro;m) for steel, scaled by modulus (estimate)";
+    const one = (label, x) => x && rows.push(['<span class="tip" title="' + tip + '">' + label + "</span>",
+      Nm(x.T) + ", " + UN.fmt(x.J * 1e3, 3) + " mJ<br><small>first to go: " + x.by + (x.sleeveShare > 0 ? "; sleeve holds " + UN.fmt(x.sleeveShare * 100, 2) + "% of the energy" : "") + "</small>"]);
+    one("Shock: bending", a.shock.bend);
+    one("Shock: surface", a.shock.surface);
+  }
   for (const c of a.checks) {
     if (c.kind === "time") {
       const lim = (c.min > 0 ? UN.fmt(c.min, 3) + " s" : "0") + " to " + (isFinite(c.allow) ? UN.fmt(c.allow, 3) + " s" : "any");

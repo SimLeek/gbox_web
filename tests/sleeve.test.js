@@ -63,7 +63,20 @@ test("sleeve vs rigid: mate pressure down, planet bending up by the core factor,
   assert.ok(s.eff.forward < rigid.eff.forward, "hysteresis and preload rubbing cost efficiency");
   assert.ok(s.sleeve.hysW > 0 && s.sleeve.dragW > 0);
   assert.ok(s.checks.some(x => x.kind === "heat" && /Planet sleeve heat/.test(x.name)));
-  assert.ok(rigid.shock && s.shock && s.shock.T < rigid.shock.T, "a thinner core lowers the shock limit");
+});
+
+test("shock: a sleeve lowers the bending limit and raises the surface limit, both reported", () => {
+  const rigid = SR.analyse(base), s = withSleeve({});
+  for (const r of [rigid, s]) assert.ok(r.shock.bend && r.shock.surface && r.shock.T === Math.min(r.shock.bend.T, r.shock.surface.T));
+  assert.ok(s.shock.bend.T < rigid.shock.bend.T, "thinner core: bending limit down");
+  assert.ok(s.shock.surface.T > rigid.shock.surface.T, "sleeve spreads the load: surface limit up");
+  assert.ok(s.shock.surface.J > rigid.shock.surface.J, "and it holds more energy before the flanks go");
+  assert.strictEqual(rigid.shock.bend.sleeveShare, 0);
+  assert.ok(s.shock.bend.sleeveShare > 0 && s.shock.bend.sleeveShare < 0.5, "a stiff thin sleeve holds the smaller share of a hit");
+  assert.ok(s.shock.stiffRatio > 1, "the sleeve is stiffer than the tooth pair it sits in series with");
+  /* bending at the limit matches the check: load factor = SF x speed factor */
+  const c = s.checks.filter(x => x.kind === "bend" && /^(Sun 1 \/ P1|P1 \/ ring 1|P2 \/ ring 2) mesh/.test(x.name)).reduce((a, x) => Math.min(a, x.sf * x.Kv), Infinity);
+  assert.ok(Math.abs(s.shock.bend.T / Math.abs(s.T.r2) - c) < 1e-9);
 });
 
 test("thickness sweep: thicker sleeve, softer contact on the mate, weaker planet core", () => {
@@ -90,7 +103,8 @@ test("page: sleeves on show a sleeve row, a shock row and the squeeze checks", (
   const {ctx, els} = load(PAGE);
   const rigid = ctx.splitRing.strength();
   assert.ok(rigid && !rigid.result.sleeve);
-  assert.match(els.strength.innerHTML, /Shock limit/);
+  assert.match(els.strength.innerHTML, /Shock: bending/);
+  assert.match(els.strength.innerHTML, /Shock: surface/);
   assert.doesNotMatch(els.strength.innerHTML, /Planet sleeves/);
   els.slv.checked = true; els.slv.fire("change");
   const S = ctx.splitRing.strength();
