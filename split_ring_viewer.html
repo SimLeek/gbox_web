@@ -181,6 +181,13 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label><span class="tip" title="Speed-up 0 to full speed at most this long: fast response. Empty = no limit">Speed-up max, s</span><input id="tmax" type="text" value="" inputmode="decimal"></label>
         <label><span class="tip" title="Smallest module your printer makes well, both stages. Sizing and Max efficiency stay at or above it. Empty = no limit">Smallest module, mm</span><input id="mmin" type="text" value="0.8" inputmode="decimal"></label>
       </div>
+      <label class="chk"><input id="slv" type="checkbox"> <span class="tip" title="Elastomer shell on every planet's teeth, squeezed on both flanks: no backlash. The planet core prints thinner by the shell. Lips on the planet's outer end faces keep it on; the tube between the stages holds the inner ends">Planet sleeves</span></label>
+      <div class="row" id="slvrow" hidden>
+        <label>Sleeve material<select id="slvmat"></select></label>
+        <label><span class="tip" title="Shell thickness on each flank. At least one nozzle line">Sleeve, mm</span><input id="slvt" type="text" value="0.4" inputmode="decimal"></label>
+        <label><span class="tip" title="Squeeze on each flank when assembled. Empty = auto: the least that keeps both flanks touching at the working torque">Preload, mm</span><input id="slvp" type="text" value="" placeholder="auto" inputmode="decimal"></label>
+        <label><span class="tip" title="Pitch and profile error of your printed parts. The squeeze swings by this much">Print error, mm</span><input id="slvtol" type="text" value="0.05" inputmode="decimal"></label>
+      </div>
       <label>Gear material<select id="gmat"></select></label>
       <details><summary>Gear Material Overrides</summary>
         <p class="note">Empty = data sheet value.</p>
@@ -273,12 +280,13 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/profile_shift.js?v=81f560a79a"></script>
 <script src="lib/made_shape.js?v=d7c000de59"></script>
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
-<script src="split_ring/split_ring_calc.js?v=079e79090b"></script>
+<script src="lib/sleeve.js?v=028b654bbe"></script>
+<script src="split_ring/split_ring_calc.js?v=55e0650456"></script>
 <script src="split_ring/split_ring_housing.js?v=aaaf241f52"></script>
 <script>
 {
 const TAU = Math.PI * 2, BL = 0.1;
-const G = window.gbox, UN = G.units, MA = G.materials, SR = G.splitRing, SH = G.splitHousing, MS = G.madeShape;
+const G = window.gbox, UN = G.units, MA = G.materials, SL = G.sleeve, SR = G.splitRing, SH = G.splitHousing, MS = G.madeShape;
 const $ = id => document.getElementById(id);
 /* any error the page hits shows at the top with its details, not only in the console */
 const showPageError = (function () {
@@ -301,7 +309,7 @@ const showPageError = (function () {
 /* a browser that kept an old copy of a script file mixes versions: say so plainly */
 {
   const need = {"split_ring/split_ring_calc.js": [SR, ["motion", "optimize", "analyse", "size", "isSun1InRing1HeldRing2OutPinCarrier"]],
-                "split_ring/split_ring_housing.js": [SH, ["design", "stallTorques"]]};
+                "split_ring/split_ring_housing.js": [SH, ["design", "stallTorques"]], "lib/sleeve.js": [SL, ["resolveSleeve", "mesh"]]};
   const old = Object.keys(need).filter(f => { const [o, fs] = need[f]; return !o || fs.some(n => typeof o[n] !== "function"); });
   if (old.length) showPageError("this browser loaded an old copy of " + old.join(", ") + ". Reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac)", "");
 }
@@ -363,7 +371,7 @@ const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "hs1", "hs2", "hr1", "hr2", "hcar", "wt",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvt", "slvp", "slvtol",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2, sh) {
@@ -432,7 +440,8 @@ function design() {
   const H = STR && STR.result.sunHold, sunPin = sun2 && H ? H.d : 0, sunCapR = H ? H.capR : 0, sunCapT = H ? H.capT : 0;
   const C = STR && STR.result.carrier, rb = pin > 0 && C ? C.rb : 0, rbo = pin > 0 && C ? C.rbo : 0, needle = pin > 0 && C && C.needle ? C.needle : null;
   const HZ = STR && STR.housing && SR.isSun1InRing1HeldRing2OutPinCarrier({carrier, drive: drive()}) ? STR.housing : null;
-  return {S1, P1, S2, P2, N, R1, R2, m1, m2, centerDistance, h, t, sun2, carrier, pin, rb, rbo, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r, HZ, needle};
+  const SLV = STR && STR.result.sleeve, sleeve = SLV ? {t: SLV.t, core: Math.max(0, SLV.t - SLV.preloadMin)} : null;
+  return {S1, P1, S2, P2, N, R1, R2, m1, m2, centerDistance, h, t, sun2, carrier, pin, rb, rbo, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r, HZ, needle, sleeve};
 }
 
 /* pose every member for input angle th, fixed member held at 0 */
@@ -460,7 +469,7 @@ function initScene() {
   const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(1, -1.4, 2.2); scene.add(sun);
   const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
   mats = {sun: mk(0xe2a400), ring1: mk(0x8c97a3, {transparent: true}), ring2: mk(0x5b6b7c, {transparent: true}), axle: mk(0x9aa3ab), carrier: mk(0xc9d1d9), bad: mk(0xd9393f), mark: mk(0x101418),
-          sleeve: mk(0xb4b2e6, {transparent: true}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), bearing: mk(0x3a6ea5, {metalness: 0.6, roughness: 0.35})};
+          sleeve: mk(0xb4b2e6, {transparent: true}), shell: mk(0xe06aa0, {transparent: true, opacity: 0.55, roughness: 0.8, metalness: 0}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), bearing: mk(0x3a6ea5, {metalness: 0.6, roughness: 0.35})};
   const ro = new ResizeObserver(resize); ro.observe(view);
   $("loading").remove();
 }
@@ -474,6 +483,35 @@ function gearMesh(z, m, z0, z1, mat, x, ha, bore) {
   const g = new THREE.ExtrudeGeometry(shape, {depth: z1 - z0, bevelEnabled: false});
   g.translate(0, 0, z0);
   return new THREE.Mesh(g, mat);
+}
+/* move each point of a closed outline inward along its normal by d (mm): the sleeved
+ * planet's core under a shell of thickness d (fine for a picture; tips may pinch) */
+function inset(pts, d) {
+  let area = 0; const n = pts.length;
+  for (let i = 0; i < n; i++) { const p = pts[i], q = pts[(i + 1) % n]; area += p.x * q.y - q.x * p.y; }
+  const sgn = area > 0 ? 1 : -1;
+  return pts.map((p, i) => {
+    const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n], tx = b.x - a.x, ty = b.y - a.y, L = Math.hypot(tx, ty) || 1;
+    return new THREE.Vector2(p.x - sgn * d * ty / L, p.y + sgn * d * tx / L);
+  });
+}
+/* sleeved planet: solid core, see-through shell, and a lip of the shell's thickness on the
+ * outer end face (lipZ0 to lipZ0 + t) */
+function sleevedPlanet(z, m, z0, z1, mat, x, ha, bore, S, lipZ0) {
+  const outer = outline(z, m, false, x, ha), core = inset(outer, S.core), grp = new THREE.Group();
+  const holed = (pts, holePts) => {
+    const sh = new THREE.Shape(pts);
+    if (holePts) sh.holes.push(new THREE.Path(holePts));
+    else if (bore > 0) { const h = new THREE.Path(); h.absarc(0, 0, bore, 0, TAU, true); sh.holes.push(h); }
+    return sh;
+  };
+  const ext = (sh, a, b) => { const g = new THREE.ExtrudeGeometry(sh, {depth: b - a, bevelEnabled: false}); g.translate(0, 0, a); return g; };
+  const c = new THREE.Mesh(ext(holed(core), z0, z1), mat);
+  grp.add(c);
+  grp.add(new THREE.Mesh(ext(holed(outer, core.slice().reverse()), z0, z1), mats.shell));
+  grp.add(new THREE.Mesh(ext(holed(outer), lipZ0, lipZ0 + S.t), mats.shell));
+  grp.material = mat; grp.userData.core = c;
+  return grp;
 }
 function ringMesh(z, m, z0, z1, mat, x) {
   const rout = m * z / 2 + (1.25 + (x || 0)) * m + D.t, shape = new THREE.Shape();
@@ -603,7 +641,8 @@ function build() {
     const grp = new THREE.Group();
     const base = new THREE.MeshStandardMaterial({color: hues[i % hues.length], metalness: 0.25, roughness: 0.5});
     const bore = D.carrier === "pin" && D.pin > 0 ? D.rbo : 0;
-    const a = gearMesh(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore), b = gearMesh(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore);
+    const a = D.sleeve ? sleevedPlanet(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore, D.sleeve, -D.sleeve.t) : gearMesh(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore);
+    const b = D.sleeve ? sleevedPlanet(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore, D.sleeve, z3) : gearMesh(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore);
     a.userData.base = a.material.color.getHex(); b.userData.base = b.material.color.getHex();
     grp.add(a, b);
     if (axR > 0) {
@@ -742,7 +781,7 @@ function renderChecks() {
 let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
-const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", nozzle: "plain", mill: "plain", sedge: "plain",
+const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", nozzle: "plain", slvt: "plain", slvp: "plain", slvtol: "plain", mill: "plain", sedge: "plain",
               gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", mp: "plain", mj: "plain", lj: "plain", ol: "plain", ov: "plain", tmin: "plain", tmax: "plain", mmin: "plain", life: "plain"};
 const UNIT = {};
 function setLock(f, on) {
@@ -778,6 +817,11 @@ function fillMaterials() {
     const cur = matsFilled ? $(id).value : MA.DEFAULT_METAL;
     $(id).innerHTML = '<option value="">' + none + '</option>' + Object.keys(MA.PIN_MATERIALS).map(n => '<option value="' + n + '">' + n + '</option>').join("");
     $(id).value = cur in MA.PIN_MATERIALS ? cur : "";
+  }
+  {
+    const names = Object.keys(SL.SLEEVE_MATERIALS), cur = $("slvmat").value || SL.DEFAULT_SLEEVE;
+    $("slvmat").innerHTML = names.map(n => '<option value="' + n + '">' + n + (SL.SLEEVE_MATERIALS[n].est.length ? " (est.)" : "") + '</option>').join("");
+    $("slvmat").value = names.includes(cur) ? cur : SL.DEFAULT_SLEEVE;
   }
   matsFilled = true;
 }
@@ -869,6 +913,13 @@ function sizeDesign() {
              bearing: $("brg").value === "needle" ? "needle" : "plain", lifeH: good(val("life")) ? val("life") : 2000,
              smallestWall: swallIn || SR.DEFAULT_SMALLEST_WALL_MM, screwEdge, make: {method: "print+cnc"}};
   if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
+  /* planet sleeves: printed with the planet's nozzle (0.4 mm when it is milled) */
+  $("slvrow").hidden = !$("slv").checked;
+  if ($("slv").checked) {
+    const st = val("slvt"), sp = $("slvp").value.trim() ? val("slvp") : 0, stol = val("slvtol");
+    if (!good(st) || !(sp >= 0) || !(stol >= 0)) { msg.textContent = "Sleeve, preload and print error must be 0 mm or more (sleeve above 0)."; return; }
+    p.sleeve = {mat: SL.resolveSleeve($("slvmat").value), t: st, preload: sp, tol: stol, nozzle: usesNozzle && nozzleIn > 0 ? nozzleIn : 0};
+  }
   /* tools: a typed size holds; an empty one takes the largest standard size a margin
    * under its limit, at the module sizing gives the drawn teeth */
   const autoNozzle = usesNozzle && nozzleIn === null, autoMill = usesMill && millIn === null;
@@ -895,7 +946,7 @@ function sizeDesign() {
   $("swall").placeholder = UN.fmt(SR.smallestWallOf({make: MAKE}), 3) + " auto";
   let lock = {m1: LOCK.m1 || LOCK.od, b: LOCK.h, t: LOCK.t};
   /* Max efficiency button, or a tap on its chart: fix module 1 and face width there */
-  const fkey = lk => [S1, P1, S2, P2, N, d.inp, d.fix, d.out, sun2, rpm, mu, T, LOCK.tin, target, ks, $("gmat").value, p.bearing, p.carrier, p.oilLevel, p.oilCst, hc, p.minModule, MAKE.method, MAKE.nozzle, MAKE.mill, smallestWall, p.speedUp.min, p.speedUp.max, p.motor.powerW, p.motor.rotorJ, p.motor.loadJ, lk.m1, lk.b].join();
+  const fkey = lk => [S1, P1, S2, P2, N, d.inp, d.fix, d.out, sun2, rpm, mu, T, LOCK.tin, target, ks, $("gmat").value, p.bearing, p.carrier, p.oilLevel, p.oilCst, hc, p.minModule, MAKE.method, MAKE.nozzle, MAKE.mill, smallestWall, p.speedUp.min, p.speedUp.max, p.motor.powerW, p.motor.rotorJ, p.motor.loadJ, lk.m1, lk.b, JSON.stringify(p.sleeve || 0)].join();
   if (OPT) {
     const req = OPT; OPT = null;
     let pick = null;
@@ -1015,7 +1066,7 @@ function motionOf(S) {
 function renderStrength() {
   const ul = $("strength");
   {
-    const errs = STR ? (STR.housingError ? [STR.housingError] : []).concat(STR.housing ? STR.housing.problems : [], STR.toolNotes || []) : [$("sizemsg").textContent].filter(Boolean);
+    const errs = STR ? (STR.housingError ? [STR.housingError] : []).concat(STR.housing ? STR.housing.problems : [], STR.toolNotes || [], STR.result && STR.result.sleeve ? STR.result.sleeve.problems : []) : [$("sizemsg").textContent].filter(Boolean);
     $("sizeerr").hidden = !errs.length;
     $("sizeerr").textContent = errs.join(" ");
   }
@@ -1085,6 +1136,15 @@ function renderStrength() {
     rows.push(['<span class="tip" title="Net sideways push on each planet from its teeth and its spin, and what stops it">Planets held by</span>',
                S.carrier ? ({mid: "mid plate", pin: "end plates + pins"}[a.carrier.type] || "carrier") : "stage 1: " + st(1) + "<br>stage 2: " + st(2)]);
   }
+  if (a.sleeve) {
+    const q = a.sleeve, est = q.mat.est.filter(k => k !== "K" && k !== "strainLim");
+    rows.push(['<span class="tip" title="Elastomer shell on every planet, squeezed on both flanks. Zero backlash up to the torque where one flank lifts off. Hysteresis: (1 - rebound) of each squeeze cycle turns to heat">Planet sleeves</span>',
+      q.mat.name + ", " + UN.fmt(q.t, 3) + " mm, preload " + (q.preloadMin < q.preload - 5e-4 ? UN.fmt(q.preloadMin, 2) + " to " : "") + UN.fmt(q.preload, 2) + " mm" + (q.auto ? " (auto)" : "") +
+      "<br><small>no backlash to " + (a.shock ? Nm(a.shock.Tzero) : "?") + " out; hysteresis " + UN.fmt(q.hysW, 3) + " W, preload rubbing " + UN.fmt(q.dragW, 3) + " W" +
+      (est.length ? '<br><span class="mid">estimated: ' + est.join(", ") + "</span>" : "") + "</small>"]);
+  }
+  if (a.shock) rows.push(['<span class="tip" title="Sudden output torque at which the first planet mesh reaches its limit (bending without the speed factor, or the sleeve squeeze limit), and the energy the meshes store up to it. Mesh stiffness: ISO 6336 20 N/(mm&middot;&micro;m) for steel, scaled by modulus (estimate)">Shock limit</span>',
+    Nm(a.shock.T) + ", " + UN.fmt(a.shock.J * 1e3, 3) + " mJ<br><small>first to go: " + a.shock.by + "</small>"]);
   for (const c of a.checks) {
     if (c.kind === "time") {
       const lim = (c.min > 0 ? UN.fmt(c.min, 3) + " s" : "0") + " to " + (isFinite(c.allow) ? UN.fmt(c.allow, 3) + " s" : "any");
@@ -1097,9 +1157,12 @@ function renderStrength() {
       : c.kind === "needle" ? (c.life ? "life " + UN.fmt(c.stress, 3) + " h of " + UN.fmt(c.allow, 3) + " h target (" + pct(used) + ")"
         : UN.fmt(c.stress, 3) + " " + c.unit + " of " + UN.fmt(c.allow, 3) + " " + c.unit + (c.unit === "rpm" ? " limit (" + (a.carrier.needle.oiled ? "oil" : "grease") + ")" : " limit") + " (" + pct(used) + ")")
       : c.kind === "heat" ? UN.fmt(c.temp, 3) + " \u00b0C of " + UN.fmt(c.limit, 3) + " \u00b0C limit (" + pct(used) + " of the " + UN.fmt(c.allow, 3) + " K margin)"
+      : c.kind === "sleeve" ? "squeeze " + pct(c.stress) + " of " + pct(c.allow) + " limit (" + pct(used) + ")"
       : c.kind === "made" ? (c.what === "contact" ? "contact ratio " + UN.fmt(c.allow, 3) + ", need " + UN.fmt(c.stress, 3) : "tips reach " + pct(c.stress) + " of the way to the filled root")
       : MPa(c.stress) + " of " + MPa(c.allow) + " limit (" + pct(used) + ")";
     if (c.Kv > 1.005) sub += "<br>x" + UN.fmt(c.Kv, 3) + " for tooth speed " + UN.fmt(c.v, 3) + " m/s";
+    if (c.core > 1.0005) sub += "<br>x" + UN.fmt(c.core, 3) + ": thinner core under the sleeve";
+    if (c.sleeve) sub += "<br>peak pressure from the sleeve on this flank";
     if (c.reversed) sub += "<br>limit = 70% of " + MPa(c.fullAllow) + ": teeth flex both ways";
     if (c.kb) sub += "<br>x" + UN.fmt(c.kb, 3) + ": bore leaves " + UN.fmt(c.mB, 3) + " tooth depths of rim (AGMA K<sub>B</sub>)";
     if (c.pinShare !== undefined) sub += "<br>" + pct(c.pinShare) + " of the pin's heat leaves by the pin, the rest through the planet";
@@ -1299,7 +1362,7 @@ function refresh() { sizeDesign(); D = design(); if (renderer) build(); renderCh
 restore(); readSpeed();
 try { sizeDesign(); D = design(); renderChecks(); renderStrength(); }
 catch (e) { showPageError(e.message || String(e), "first sizing"); }  /* the inputs and the 3D view still start */
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvt", "slvp", "slvtol",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });

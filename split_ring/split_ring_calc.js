@@ -23,6 +23,7 @@
   const GL = typeof module !== "undefined" ? require("../lib/gear_losses.js") : U.gearLosses;
   const PS = typeof module !== "undefined" ? require("../lib/profile_shift.js") : U.profileShift;
   const MS = typeof module !== "undefined" ? require("../lib/made_shape.js") : U.madeShape;
+  const SL = typeof module !== "undefined" ? require("../lib/sleeve.js") : U.sleeve;
   const MEMBERS = ["s1", "r1", "s2", "r2", "c"];
   const GAP_MM = 1;            /* axial gap between the stages, as drawn */
   /* the carrier: a free plate in the gap with a bearing hole on each joined planet's
@@ -364,6 +365,101 @@
   /* the largest standard size at least margin under the limit (mm), or 0 */
   const pickTool = (limit, sizes, margin) => sizes.filter(d => d <= limit * (1 - margin) + 1e-9).pop() || 0;
 
+  /* Planet sleeves (lib/sleeve.js has the contact law and its sources). p.sleeve:
+   * {mat: resolved sleeve material, t: shell thickness (mm), preload: squeeze per flank
+   * (mm, 0 or missing = auto), tol: print tolerance (mm), nozzle: line width (mm)}.
+   * c: what analyse already knows. Per planet mesh: the flank squeezes at the working
+   * load, back-flank lift-off, the squeeze limit, mate flank pressure, the core left
+   * under the shell, hysteresis and preload drag. Auto preload, per mesh (each mate's
+   * size sets its own squeeze): the least that keeps both flanks touching at that mesh's
+   * working load (lift-off at W Kv). A fast, lightly loaded sun mesh then gets far less
+   * squeeze than the ring meshes, and far less preload rubbing. */
+  const SLEEVE_TOL_MM = 0.05;      /* printed pitch / profile error, estimate */
+  const SLEEVE_NOZZLE_MM = 0.4;
+  function sleeveOf(p, c) {
+    const s = p.sleeve, mat = s.mat, mm = 1e-3, h = s.t * mm, L = c.b * mm, tol = (s.tol > 0 ? s.tol : SLEEVE_TOL_MM) * mm;
+    const list = [["s1", "P1", 1, false], ["r1", "P1", 1, true], ["r2", "P2", 2, true]];
+    if (p.sun2) list.push(["s2", "P2", 2, false]);
+    const meshes = {}, rPl = {1: c.rp.s1 * p.P1 / p.S1, 2: c.rp.s2 * p.P2 / p.S2};
+    const radius = (m, st, internal) => {
+      const a = rPl[st] * Math.sin(c.aw), b = c.rp[m] * Math.sin(c.aw);
+      return 1 / (1 / a + (internal ? -1 : 1) / b);
+    };
+    /* auto preload: lift-off at the mesh's working load (bisection on the squeeze) */
+    const auto = !(s.preload > 0), used = list.filter(([m]) => c.Ft[m] > 0);
+    const preloadOf = (R, W) => {
+      if (!auto) return s.preload * mm;
+      let lo = 0, hi = h / 2;
+      for (let i = 0; i < 40; i++) { const x = (lo + hi) / 2; if (L * SL.lineLoad(2 * x, h, mat, R) >= W) hi = x; else lo = x; }
+      return hi;
+    };
+    let hysW = 0, hys0W = 0, dragW = 0;
+    const rate = st => Math.abs(c.qw) * (st === 1 ? p.P1 : p.P2) / (2 * Math.PI);  /* tooth passes per second */
+    for (const [m, , st, internal] of used) {
+      const R = radius(m, st, internal), W = c.Ft[m] / Math.cos(c.aw), Wd = W * c.Kv[m], d0 = preloadOf(R, Wd), q = SL.mesh({h, mat, R, L, d0});
+      const at = q.at(Wd), at0 = q.at(W), loss = 1 - mat.rebound;
+      const tight = SL.mesh({h, mat, R, L, d0: d0 + tol});
+      const one = {R, W, Wd, d0: d0 / mm, Fp: q.Fp, lift: q.lift, limit: q.limit, drive: at.drive, back: at.back,
+        strain: at.drive / h, peak: q.peak(at.drive), tightFp: tight.Fp, tightPeak: tight.peak(tight.at(Wd).drive)};
+      Object.defineProperty(one, "q", {value: q, enumerable: false});
+      one.hys = c.N * rate(st) * loss * (q.energy(at0.drive) + q.energy(at0.back));
+      one.hys0 = c.N * rate(st) * loss * 2 * q.energy(d0);
+      /* the back flank's force rubs as well: extra tangential load 2 F_back cos(a_w) */
+      one.drag = c.N * (1 - c.eta[m]) * 2 * q.F(at0.back) * Math.cos(c.aw) * (c.v[m] || 0);
+      hysW += one.hys; hys0W += one.hys0; dragW += one.drag;
+      meshes[m] = one;
+    }
+    /* the core: the shell is an involute offset, so the tooth thins by 2 (t - preload)
+     * along the base circle; Lewis bending goes as 1 / thickness^2 (taken at the base circle) */
+    const core = {}, d0s = Object.values(meshes).map(q => q.d0);
+    const d0min = d0s.length ? Math.min(...d0s) : 0, d0max = d0s.length ? Math.max(...d0s) : 0;
+    for (const [st, z, mod, x] of [[1, p.P1, c.m1, c.sh.x.p1], [2, p.P2, c.m2, c.sh.x.p2]]) {
+      /* the planet's shell is one surface; its least squeezed mesh leaves the thinnest core */
+      const own = Object.keys(meshes).filter(m => (m === "s1" || m === "r1") === (st === 1)).map(m => meshes[m].d0);
+      const d0 = (own.length ? Math.min(...own) : 0) * mm;
+      const a0 = PS.ALPHA, db = mod * z * Math.cos(a0), sb = db * ((Math.PI / 2 + 2 * x * Math.tan(a0)) / z + PS.inv(a0));
+      const sc = sb - 2 * (s.t - d0 / mm);
+      core[st] = {sb, sc, factor: sc > 0 ? Math.pow(sb / sc, 2) : Infinity};
+    }
+    const tolMm = tol / mm;
+    return {mat, t: s.t, preload: d0max, preloadMin: d0min, auto, tol: tolMm, shared: d0min * mm >= tol, nozzle: s.nozzle > 0 ? s.nozzle : SLEEVE_NOZZLE_MM,
+      meshes, core, hysW, hys0W, dragW};
+  }
+
+  /* shock: the output torque at which the first planet mesh reaches a limit (tooth
+   * bending without the speed factor, or the sleeve's squeeze limit), and the energy
+   * all planet meshes then hold (J), which is what a hit can put in before that.
+   * Rigid teeth: ISO 6336's rough mean mesh stiffness, 20 N/(mm um) for steel, scaled
+   * by E / 206 GPa (estimate); a sleeve adds its squeeze work. */
+  const MESH_STIFF_STEEL = 2e10, E_STEEL = 206e9;
+  function shockOf(o) {
+    const pre = {s1: "Sun 1 / P1 mesh:", r1: "P1 / ring 1 mesh:", r2: "P2 / ring 2 mesh:", s2: "Sun 2 / P2 mesh:"};
+    const L = o.b * 1e-3, c = MESH_STIFF_STEEL * (o.gear.E / E_STEEL) * L, W = {}, lim = {};
+    let worst = Infinity, by = null;
+    for (const m of ["s1", "r1", "r2"].concat(o.sun2 ? ["s2"] : [])) {
+      if (!(o.Ft[m] > 0)) continue;
+      W[m] = o.Ft[m] / Math.cos(o.aw);
+      const bendSf = o.checks.filter(x => x.kind === "bend" && x.name.indexOf(pre[m]) === 0).reduce((a, x) => Math.min(a, x.sf * (x.Kv || 1)), Infinity);
+      lim[m] = bendSf; let what = "bending";
+      const q = o.sl && o.sl.meshes[m];
+      if (q && q.q.limit / W[m] < lim[m]) { lim[m] = q.q.limit / W[m]; what = "sleeve squeeze"; }
+      if (lim[m] < worst) { worst = lim[m]; by = pre[m].replace(" mesh:", "") + " " + what; }
+    }
+    if (!isFinite(worst)) return null;
+    /* a sleeved planet's thinner core bends more: half the mesh compliance is the
+     * planet tooth, a cantilever (compliance ~ 1 / thickness^3) */
+    const stage = {s1: 1, r1: 1, r2: 2, s2: 2};
+    let J = 0;
+    for (const m in W) {
+      const Wm = W[m] * worst, q = o.sl && o.sl.meshes[m];
+      const f = o.sl ? Math.pow(o.sl.core[stage[m]].factor, 1.5) : 1, cm = 2 * c / (1 + f);
+      J += o.N * (Wm * Wm / (2 * cm) + (q ? q.q.work(Wm) : 0));
+    }
+    let Tzero = null;
+    if (o.sl) { Tzero = Infinity; for (const m in o.sl.meshes) Tzero = Math.min(Tzero, o.Tout * o.sl.meshes[m].lift / W[m]); }
+    return {T: o.Tout * worst, J, by, Tzero, meshStiff: c};
+  }
+
   /* full analysis at module m1 (mm), face width b (mm), wall t (mm) */
   function analyse(p) {
     const {S1, P1, S2, P2, N} = p, R1 = 2 * P1 + S1, R2 = 2 * P2 + S2;
@@ -422,17 +518,27 @@
         flags.push("Stage 2 planets pushed in " + (-R).toFixed(1) + " N each with nothing to hold them in mesh. Add sun 2.");
       } else Fsup[holder[st]] = Math.abs(R) / (2 * Math.tan(aw));
     }
+    let sl = null, tipLoad = nearTip;
+    const UN_mm = dd => +dd.toFixed(2) + " mm";
     function bend(name, mem, z, mod, internal, mat, reversed) {
       const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem];
       if (!(Ftm > 0)) return;
-      const y = GS.lewisY(z, internal, nearTip);
+      const y = GS.lewisY(z, internal, tipLoad);
       if (y.extrapolated) flags.push(name.replace(/ bending$/, "") + " (" + z + "-tooth gear): below the Lewis table, bending is extrapolated");
-      const s = GS.bendingStress(Ftm, bm, mod * mm, y.Y), allow = mat.bendAllow * (reversed ? REVERSED_BEND : 1);
-      checks.push({name, kind: "bend", stress: s, allow, sf: allow / s, exp: 1, Y: y.Y, reversed: !!reversed, fullAllow: mat.bendAllow, Kv: Kv[mem], v: v[mem]});
+      /* a sleeved planet bends on its thinner core */
+      const core = sl && /: P[12] bending$/.test(name) ? sl.core[name.indexOf("P1 bending") >= 0 ? 1 : 2].factor : 1;
+      const s = GS.bendingStress(Ftm, bm, mod * mm, y.Y) * core, allow = mat.bendAllow * (reversed ? REVERSED_BEND : 1);
+      checks.push({name, kind: "bend", stress: s, allow, sf: allow / s, exp: 1, Y: y.Y, reversed: !!reversed, fullAllow: mat.bendAllow, Kv: Kv[mem], v: v[mem], core});
     }
     function contact(name, mem, z1, z2, mod, internal, mat1, mat2) {
       const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem];
       if (!(Ftm > 0)) return;
+      if (sl && sl.meshes[mem]) {
+        /* the sleeve spreads the load: peak pressure on the mating flank (thin layer) */
+        const q = sl.meshes[mem], allow = mat1.contactAllow;
+        checks.push({name: name + " on the sleeve", kind: "contact", stress: q.peak, allow, sf: allow / q.peak, exp: 1.25, Kv: Kv[mem], v: v[mem], sleeve: true});
+        return;
+      }
       const s = GS.contactStress(Ftm, bm, mod * mm, z1, z2, internal, mat1, mat2), allow = Math.min(mat1.contactAllow, mat2.contactAllow);
       checks.push({name, kind: "contact", stress: s, allow, sf: allow / s, exp: 2, Kv: Kv[mem], v: v[mem]});
     }
@@ -441,6 +547,12 @@
     const Fpb0 = {}; for (const m of MESHED) Fpb0[m] = Tb[m] / (N * rp[m]);
     const rev1 = Fp.s1 !== 0 && Fp.r1 !== 0 && Math.sign(Fp.s1) === Math.sign(Fp.r1);
     const rev2 = Fp.s2 !== 0 && Fp.r2 !== 0 && Math.sign(Fp.s2) === Math.sign(Fp.r2);
+    if (p.sleeve && p.sleeve.mat && p.sleeve.t > 0) {
+      sl = sleeveOf(p, {rp, aw, Ft, Kv, v, qw, eta, N, b, m1, m2, sh});
+      /* a preload above the print error keeps two tooth pairs loaded: load at mid
+       * height (Lewis LEWIS_MID) in place of the tip (estimate) */
+      if (sl.shared) tipLoad = false;
+    }
     bend("Sun 1 / P1 mesh: sun 1 bending", "s1", S1, m1, false, gear);
     bend("Sun 1 / P1 mesh: P1 bending", "s1", P1, m1, false, gear, rev1);
     contact("Sun 1 / P1 mesh: surface", "s1", S1, P1, m1, false, gear, gear);
@@ -454,6 +566,24 @@
       bend("Sun 2 / P2 mesh: sun 2 bending", "s2", S2, m2, false, gear);
       bend("Sun 2 / P2 mesh: P2 bending", "s2", P2, m2, false, gear, rev2);
       contact("Sun 2 / P2 mesh: surface", "s2", S2, P2, m2, false, gear, gear);
+    }
+    if (sl) {
+      const label = {s1: "Sun 1 / P1", r1: "P1 / ring 1", r2: "P2 / ring 2", s2: "Sun 2 / P2"};
+      const mate = {s1: "sun 1", r1: "ring 1", r2: "ring 2", s2: "sun 2"};
+      /* sleeve faults go to sl.problems (the page's red bar); the backlash note stays a flag */
+      const prob = sl.problems = [];
+      for (const m in sl.meshes) {
+        const q = sl.meshes[m];
+        checks.push({name: label[m] + " mesh: sleeve squeeze", kind: "sleeve", stress: q.strain, allow: sl.mat.strainLim, sf: q.limit > 0 ? q.limit / q.Wd : 0, exp: 1, unit: "strain"});
+        if (q.tightPeak > gear.contactAllow) prob.push("A " + UN_mm(sl.tol) + " print error can squeeze the sleeve " + UN_mm(q.d0 + sl.tol) +
+          ": " + mate[m] + " flank pressure " + (q.tightPeak / 1e6).toFixed(0) + " MPa, over its " + (gear.contactAllow / 1e6).toFixed(0) + " MPa. Use a softer or thicker sleeve.");
+      }
+      for (const st of [1, 2]) if (!(sl.core[st].sc > 0)) prob.push("P" + st + " has no core left under a " + UN_mm(sl.t) + " sleeve: thinner sleeve or bigger module.");
+      if (sl.t < sl.nozzle - 1e-9) prob.push("Sleeve " + UN_mm(sl.t) + " is thinner than one " + UN_mm(sl.nozzle) + " nozzle line: print it thicker or use a finer nozzle.");
+      if (sl.preloadMin < sl.tol) flags.push("Preload " + UN_mm(sl.preloadMin) + " is under the " + UN_mm(sl.tol) + " print error: some teeth will have backlash, others squeeze harder.");
+      if (sl.preload / sl.t > sl.mat.strainLim) prob.push("Preload " + UN_mm(sl.preload) + " squeezes the " + UN_mm(sl.t) + " sleeve past its " + (100 * sl.mat.strainLim).toFixed(0) + "% limit.");
+      /* the lips sit on the planets' outer end faces, in the end plate's clearance */
+      if (carrierType(p) === "pin" && sl.t >= CARRIER.clear - 1e-9) prob.push("Sleeve lips (" + UN_mm(sl.t) + ") fill the " + UN_mm(CARRIER.clear) + " gap to the carrier plates: thinner sleeve.");
     }
     /* the made shape: each mesh keeps contact (ratio at least MIN_CONTACT) and no tip runs
      * into a milled root. SF = target x margin, so it passes exactly when the shape works */
@@ -598,7 +728,6 @@
      * suns keep their bending at the target with the bore (AGMA K_B), else the largest
      * size that does. The cap clears sun 2's teeth (radius up to its root - 0.5 mm). */
     let sunHold = null;
-    const UN_mm = d => +d.toFixed(2) + " mm";
     if (p.sun2) {
       const target = p.target || 1.5;
       const rootS1 = m1 * (S1 / 2 - 1.25 + sh.x.s1), rootS2 = m2 * (S2 / 2 - 1.25 + sh.x.s2);
@@ -642,6 +771,7 @@
     const supF = R => { const f = {s1: 0, r1: 0, s2: 0, r2: 0}; for (const st of carrierHolds ? [] : [1, 2]) { const h = R[st] < 0 ? "s" + st : "r" + st; if (st === 2 && R[st] < 0 && !p.sun2) continue; f[h] = Math.abs(R[st]) / (2 * Math.tan(aw)); } return f; };
     const supFw = {}; for (const m of MESHED) { supFw[m] = N * (1 - eta[m]) * 2 * Fsup[m] * (v[m] || 0); loss[m] += supFw[m]; }
     const lossSupFw = MESHED.reduce((acc, m) => acc + supFw[m], 0);
+    if (sl) for (const m in sl.meshes) loss[m] += sl.meshes[m].drag;     /* preload rubbing, as mesh heat */
     const Fpb = Fpb0;
     const lossSupBk = supLoss(supF(radial(Fpb)));
     const lossSupFwT = supLoss(supF(radial(Fp, 0))), lossSupBkT = supLoss(supF(radial(Fpb, 0)));
@@ -698,10 +828,14 @@
       add("planets", N * (Jcyl(rho, rP1, bm) + Jcyl(rho, rP2, bm)), wP); add("planets", N * mP * centerDistance * centerDistance, wc);
     }
     const Jin = Object.values(Jp).reduce((a, x) => a + x, 0), Jout = Jin / (ratio * ratio);
-    const lossTot = lossSupFw + car.lossFw + windW + churnW, ltFw = Math.min(lossTot - windW - churnW, lossSupFwT + car.lossFwT), dragFw = lossTot - ltFw;
+    /* sleeves: preload rubbing and the preload's own hysteresis are there at any torque;
+     * the rest of the hysteresis grows with the load */
+    const slFix = sl ? sl.dragW + sl.hys0W : 0, slLoad = sl ? sl.hysW - sl.hys0W : 0;
+    const lossTot = lossSupFw + car.lossFw + windW + churnW + slFix + slLoad;
+    const ltFw = Math.min(lossSupFw + car.lossFw, lossSupFwT + car.lossFwT) + slLoad, dragFw = lossTot - ltFw;
     const etaT = fw.eff - (pInFw > 0 ? ltFw / pInFw : 0), pOut = fw.eff * pInFw;
     const effFw = !(etaT > 0) ? etaT : pInFw > 0 ? pOut / (pInFw + lossTot) : fw.eff;
-    const effBk = bk.eff - (pInBk > 0 ? Math.min(lossSupBk + car.lossBk, lossSupBkT + car.lossBkT) / pInBk : 0);
+    const effBk = bk.eff - (pInBk > 0 ? (Math.min(lossSupBk + car.lossBk, lossSupBkT + car.lossBkT) + (sl ? sl.dragW + sl.hysW : 0)) / pInBk : 0);
     const rootR1 = m1 * (R1 / 2 + 1.25 + sh.x.r1), rootR2 = m2 * (R2 / 2 + 1.25 + sh.x.r2);
     const rOutM = (Math.max(rootR1, rootR2) + t) * mm;
     const lenM = (2 * b + gapOf(p) + endsOf(p) + 2 * t) * mm, areaM2 = 2 * Math.PI * rOutM * lenM + 2 * Math.PI * rOutM * rOutM;
@@ -713,7 +847,7 @@
     }
     if (mu > 0 && win > 0 && etaT > 0) {
       const amb = p.ambient === undefined ? 25 : p.ambient, lim = p.heatLimit === undefined ? Infinity : p.heatLimit;
-      const totalLoss = MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW + churnW, h = p.housingH || 0;
+      const totalLoss = MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW + churnW + (sl ? sl.hysW : 0), h = p.housingH || 0;
       if (h > 0 && totalLoss > 0) {
         housingRise = totalLoss / (h * areaM2);
         checks.push({name: "Housing heat", kind: "heat", stress: housingRise, allow: lim - amb, sf: (lim - amb) / housingRise, temp: amb + housingRise, limit: lim, ambient: amb});
@@ -728,13 +862,16 @@
       for (const [nm, parts, cools] of gearsHot) {
         let P = 0; for (const [m, div] of parts) if (v[m] > 0) P += loss[m] / div;
         let cool = 0; for (const [z, mod, vm] of cools) if (v[vm] > 0) cool += 1 / GL.rootTempRise(1, b, z, v[vm], mod);
-        if (nm.indexOf("Planet") === 0) { planetMesh = P; planetCool = cool; P += car.lossFw / N; }
+        if (nm.indexOf("Planet") === 0) { if (sl) P += sl.hysW / N; planetMesh = P; planetCool = cool; P += car.lossFw / N; }
         const rise = cool > 0 ? P / cool : 0;
         if (!(rise > 0)) continue;
         const tot = rise + housingRise;
         heat.push({gear: nm, rise: tot, temp: amb + tot});
         const allow = lim - amb;
         checks.push({name: nm + " tooth root heat", kind: "heat", stress: tot, allow, sf: allow / tot, temp: amb + tot, limit: lim, ambient: amb});
+        /* the sleeve sits on the planet's teeth: their temperature against its softening */
+        if (sl && nm.indexOf("Planet") === 0)
+          checks.push({name: "Planet sleeve heat (" + sl.mat.name + ")", kind: "heat", stress: tot, allow: sl.mat.heat - amb, sf: (sl.mat.heat - amb) / tot, temp: amb + tot, limit: sl.mat.heat, ambient: amb});
       }
       /* pin hot spot: the pin's rubbing heat starts where the pin touches the bore (a
        * line along the bore, Hertz contact width). Two ways out:
@@ -800,13 +937,15 @@
       flags.push("Each planet is twisted " + tilt.couple.toFixed(2) + " Nm by its two stages, and spur teeth alone cannot hold it straight. Add a carrier or support rings at both stages.");
     const rOut = Math.max(rootR1, rootR2) + t;
     for (const pr of sh.problems) flags.push(pr.text + ".");
+    const shock = shockOf({sl, checks, Ft, Kv, aw, N, gear, b, Tout: Math.abs(T[d.out]), sun2: p.sun2});
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
     const lockC = checks.find(c => c.kind === "lock"); if (lockC) worst = lockC;  /* nothing else matters if it cannot turn */
     const res = {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
             housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(aw)}, outerDiameter: 2 * rOut, shift: sh, made,
             eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), lockFw: mu > 0 && win > 0 && !(etaT > 0), torquePart: etaT, dragW: dragFw, windW, wind, churnW, churn: churnP, oil: {level: lvl, cSt: nu * 1e6, V0: oilV0}, meshForward: fw.eff, meshBack: bk.eff},
             support: {carrier: carrierHolds, R: Rp, holder, Fsup, lossW: lossSupFw, spinRpm: wc * 30 / Math.PI}, carrier: car, sunHold, v, Kv, loss, heat,
-            inertia: {out: Jout, in: Jin, parts: Jp}, lossW: MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW + churnW - (etaT > 0 ? 0 : dragFw), powerIn: etaT > 0 ? pInFw + lossTot : pInFw, housingRise, housingArea: areaM2};
+            inertia: {out: Jout, in: Jin, parts: Jp}, lossW: MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW + churnW + (sl ? sl.hysW : 0) - (etaT > 0 ? 0 : dragFw),
+            sleeve: sl, shock, powerIn: etaT > 0 ? pInFw + lossTot : pInFw, housingRise, housingArea: areaM2};
     speedLimits(res, p);
     return res;
   }
