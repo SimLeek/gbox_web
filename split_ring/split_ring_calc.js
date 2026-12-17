@@ -410,10 +410,10 @@
    * (mm, 0 or missing = auto), tol: print tolerance (mm), nozzle: line width (mm)}.
    * c: what analyse already knows. Per planet mesh: the flank squeezes at the working
    * load, back-flank lift-off, the squeeze limit, mate flank pressure, the core left
-   * under the shell, hysteresis and preload drag. Auto preload, per mesh (each mate's
-   * size sets its own squeeze): the least that keeps both flanks touching at that mesh's
-   * working load (lift-off at W Kv). A fast, lightly loaded sun mesh then gets far less
-   * squeeze than the ring meshes, and far less preload rubbing. */
+   * under the shell, hysteresis and preload drag. Auto preload: per mesh, the least that
+   * keeps both flanks touching at its working load (lift-off at W Kv); but one shell
+   * meets both of a planet gear's mates and has one shape, so each planet gear takes the
+   * larger of its meshes' squeezes, and every mesh of it is worked out at that squeeze. */
   const SLEEVE_TOL_MM = 0.05;      /* printed pitch / profile error, estimate */
   const SLEEVE_NOZZLE_MM = 0.4;
   function sleeveOf(p, c) {
@@ -440,11 +440,17 @@
     };
     let hysW = 0, hys0W = 0, dragW = 0;
     const rate = st => Math.abs(c.qw) * (st === 1 ? p.P1 : p.P2) / (2 * Math.PI);  /* tooth passes per second */
+    /* each mesh's own need, then one squeeze per planet gear: the larger */
+    const need = {}, stageD0 = {};
     for (const [m, , st, internal] of used) {
-      const R = radius(m, st, internal), W = c.Ft[m] / Math.cos(c.aw), Wd = W * c.Kv[m], d0 = preloadOf(R, Wd), q = SL.mesh({h, mat, R, L, d0});
+      need[m] = preloadOf(radius(m, st, internal), c.Ft[m] / Math.cos(c.aw) * c.Kv[m]);
+      stageD0[st] = Math.max(stageD0[st] || 0, need[m]);
+    }
+    for (const [m, , st, internal] of used) {
+      const R = radius(m, st, internal), W = c.Ft[m] / Math.cos(c.aw), Wd = W * c.Kv[m], d0 = stageD0[st], q = SL.mesh({h, mat, R, L, d0});
       const at = q.at(Wd), at0 = q.at(W), loss = 1 - mat.rebound;
       const tight = SL.mesh({h, mat, R, L, d0: d0 + tol});
-      const one = {R, W, Wd, d0: d0 / mm, Fp: q.Fp, lift: q.lift, limit: q.limit, drive: at.drive, back: at.back,
+      const one = {R, W, Wd, d0: d0 / mm, need: need[m] / mm, Fp: q.Fp, lift: q.lift, limit: q.limit, drive: at.drive, back: at.back,
         strain: at.drive / h, peak: q.peak(at.drive), tightFp: tight.Fp, tightPeak: tight.peak(tight.at(Wd).drive)};
       Object.defineProperty(one, "q", {value: q, enumerable: false});
       one.hys = c.N * rate(st) * loss * (q.energy(at0.drive) + q.energy(at0.back));
@@ -463,7 +469,7 @@
     const d0min = d0s.length ? Math.min(...d0s) : 0, d0max = d0s.length ? Math.max(...d0s) : 0;
     for (const [st, z, mod, x] of [[1, p.P1, c.m1, c.sh.x.p1], [2, p.P2, c.m2, c.sh.x.p2]]) {
       if (!on[st]) { core[st] = {none: true, sc: 1, face: c.b, factor: 1, stiff: 1}; continue; }
-      /* the planet's shell is one surface; its least squeezed mesh leaves the thinnest core */
+      /* the planet gear's one squeeze sets its core */
       const own = Object.keys(meshes).filter(m => (m === "s1" || m === "r1") === (st === 1)).map(m => meshes[m].d0);
       const d0 = (own.length ? Math.min(...own) : 0) * mm;
       const a0 = PS.ALPHA, db = mod * z * Math.cos(a0), sb = db * ((Math.PI / 2 + 2 * x * Math.tan(a0)) / z + PS.inv(a0));
