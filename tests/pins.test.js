@@ -92,20 +92,21 @@ test("page: trimmed text, gear and pin materials, actual torque out", () => {
   /* the default design dry: the pins' friction beats its 6% mesh, at every size */
   els.oil.checked = false; els.oil.fire("change");
   let S = ctx.splitRing.strength();
-  assert.match(els.strength.innerHTML, /Torque in \/ out<\/span><span>[^<]+<\/span><\/li><li><span><span class="tip"[^>]*>Actual torque out<\/span>/);
+  assert.match(els.strength.innerHTML, /<span class="tip"[^>]*>Torque in \/ out<\/span><\/span><span>[^<]+ \/ /);
+  assert.ok(!/Actual torque out/.test(els.strength.innerHTML), "out is already the actual torque");
   assert.ok(S.result.gearUnreachable && S.result.locksSmall);
   assert.match(els.sizemsg.textContent, /^Locks when small, too hot when big: .* reaches ([0-9.]+|over 1000) \u00b0C at best, limit 76.2 \u00b0C/);
   /* with the module locked at 3 mm it cannot turn: torque out is 0 */
   els.m1.value = "3 mm"; els.m1.fire("change");
   S = ctx.splitRing.strength();
   assert.ok(S.result.eff.lockFw);
-  assert.match(els.strength.innerHTML, /Actual torque out<\/span><\/span><span><span class="bad">0, locks/);
+  assert.match(els.strength.innerHTML, /Torque in \/ out<\/span><\/span><span>[^<]+ \/ <span class="bad">0, locks/);
   for (const [id, v] of [["s1", 19], ["p1", 37], ["s2", 23], ["p2", 38], ["n", 4]]) { els[id].value = String(v); els[id].fire("change"); }
   els.oil.checked = true; els.oil.fire("change");
   S = ctx.splitRing.strength();
-  assert.match(els.strength.innerHTML, /Actual torque out<\/span><\/span><span>[0-9.]+ Nm/);
-  const A = S.result, act = A.eff.forward * Math.abs(A.T.r2);
-  assert.ok(act > 0 && act < Math.abs(A.T.r2));
+  assert.match(els.strength.innerHTML, /Torque in \/ out<\/span><\/span><span>[0-9.]+ Nm \/ [0-9.]+ Nm/);
+  const A = S.result, ratio = Math.abs(A.ratio);
+  assert.ok(Math.abs(A.torqueOut - A.torqueIn / ratio * A.eff.forward) < 1e-6 * A.torqueOut, "out = in x ratio x efficiency");
   assert.match(els.strength.innerHTML, /Planet bore on pin heat/);
   assert.match(els.strength.innerHTML, /Sun 2 pin/);
   els.pmat.value = "Copper C110"; els.pmat.fire("change");

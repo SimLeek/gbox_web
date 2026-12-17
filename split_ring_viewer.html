@@ -1332,8 +1332,7 @@ function renderStrength() {
   const bar = (used, c) => '<span class="bar"><i class="' + c + '" style="width:' + Math.min(100, 100 * used).toFixed(1) + '%"></i>' +
     '<b style="left:' + Math.min(99, 100 / tgt).toFixed(1) + '%"></b></span>';
   const rows = [];
-  rows.push(["Torque in / out", Nm(a.torqueIn) + " / " + Nm(a.torqueOut)]);
-  if (a.eff.forward < 1) rows.push(['<span class="tip" title="Torque out x driven efficiency">Actual torque out</span>', a.eff.forward > 0 ? Nm(a.eff.forward * a.T[d.out]) : '<span class="bad">0, locks</span>']);
+  rows.push(['<span class="tip" title="Out = in x ratio x driven efficiency, every loss counted">Torque in / out</span>', Nm(a.torqueIn) + " / " + (a.eff.forward > 0 || !(a.eff.forward < 1) ? Nm(a.torqueOut) : '<span class="bad">0, locks</span>')]);
   rows.push(['<span class="tip" title="Torque on the fixed gear, passed to the frame">Housing holds</span> (' + NAMES[d.fix] + ")", Nm(a.housingTorque)]);
   rows.push(['<span class="tip" title="Tooth force each planet puts on ring 1">Push on ring 1, per planet</span>', UN.fmt(a.ringLoad.Ft, 3) + " N around, " + UN.fmt(a.ringLoad.Fr, 3) + " N out"]);
   rows.push(['<span class="tip" title="The two stages push each joined planet opposite ways around. Only a carrier (or support rings) can hold it straight">Planet twist</span>', UN.fmt(a.tilt.couple, 3) + " Nm" + (a.tilt.held ? ", carrier holds it" : ', <span class="bad">nothing holds it</span>')]);
