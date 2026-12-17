@@ -189,9 +189,10 @@ test("metal gears: bending limit is the smaller of 0.66 yield and fatigue, and a
 });
 
 test("sleeve side: one side keeps its full core, tip-load bending and Hertz contact", () => {
-  const both = withSleeve(), rigid = SR.analyse(base);
+  /* at one output torque, so the teeth carry the same load whatever the losses */
+  const out = {Tout: 14}, both = withSleeve({}, out), rigid = SR.analyse(Object.assign({}, base, out));
   for (const side of ["P1", "P2"]) {
-    const st = side === "P1" ? 1 : 2, other = 3 - st, r = withSleeve({side});
+    const st = side === "P1" ? 1 : 2, other = 3 - st, r = withSleeve({side}, out);
     assert.deepStrictEqual(r.sleeve.stages, [st]);
     assert.strictEqual(r.sleeve.pick, side);
     assert.ok(r.sleeve.core[other].none && r.sleeve.core[other].factor === 1 && r.sleeve.core[other].stiff === 1);

@@ -321,7 +321,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
 <script src="lib/stl.js?v=eab4ed65de"></script>
 <script src="lib/sleeve.js?v=62c928cf76"></script>
-<script src="split_ring/split_ring_calc.js?v=03d909aece"></script>
+<script src="split_ring/split_ring_calc.js?v=32ac3ef187"></script>
 <script src="split_ring/split_ring_housing.js?v=660fdc827f"></script>
 <script src="split_ring/split_ring_assembly.js?v=4e3a5566e5"></script>
 <script src="split_ring/split_ring_report.js?v=8f0794a489"></script>
@@ -1251,8 +1251,8 @@ function sizeDesign() {
   if (!LOCK.od) show("od", a.outerDiameter);
   if (!LOCK.h) show("h", q.b);
   if (!LOCK.t) show("t", q.t);
-  if (!LOCK.tin) show("tin", Math.abs(a.T[d.inp]));
-  if (!LOCK.tout) show("tout", Math.abs(a.T[d.out]));
+  if (!LOCK.tin) show("tin", a.torqueIn);
+  if (!LOCK.tout) show("tout", a.torqueOut);
   soft("pin", a.carrier && a.carrier.d > 0 ? UN.fmt(a.carrier.d, 3) : "");
   soft("slvp", a.sleeve ? UN.fmt(a.sleeve.preload, 2) : "");
   if (a.gearUnreachable) msg.textContent = whyUnreachable(a);
@@ -1286,7 +1286,7 @@ function shaftOf(s, p, gearMat) {
   for (const k of SHAFT_KINDS) $("sha_" + k).disabled = printFlat && !SS.printable(k);
   const allowed = SHAFT_KINDS.filter(k => $("sha_" + k).checked && !$("sha_" + k).disabled);
   const pos = id => { const v = softVal(id); return Number.isFinite(v) && v > 0 ? v : null; };
-  const r = SS.design({Tin: Math.abs(a.T[p.drive.inp]), target: p.target, yield: gearMat.bendAllow / MA.BEND_OF_YIELD, ratio: 1 / Math.abs(SR.ratioOf(SR.kOf(p.S1, p.P1, p.S2, p.P2), p.drive)),
+  const r = SS.design({Tin: a.torqueIn, target: p.target, yield: gearMat.bendAllow / MA.BEND_OF_YIELD, ratio: 1 / Math.abs(SR.ratioOf(SR.kOf(p.S1, p.P1, p.S2, p.P2), p.drive)),
                        rpm: p.rpm || 0, sunRoot, wall: 2 * p.smallestWall, depth, tool: (MAKE.method === "print" ? MAKE.nozzle : MAKE.mill || MAKE.nozzle) || 0, allowed, kind: SOFT.shp ? $("shp").value : null, size: pos("shs"), detail: pos("shd"), printFlat});
   const fitIn = softVal("shf");
   r.fit = Number.isFinite(fitIn) ? fitIn : (MAKE.method === "cnc" ? 0.01 : 0);
@@ -1300,11 +1300,11 @@ function shaftOf(s, p, gearMat) {
 /* housing layout and screws for a sized design (split_ring/split_ring_housing.js),
  * ring 2 stuck under the input torque */
 function housingOf(s, p, gearMat) {
-  const q = s.params, a = s.result, sh = a.shift, d = p.drive;
+  const q = s.params, a = s.result, sh = a.shift;
   const m2 = q.m1 * (p.S1 + p.P1) / (p.S2 + p.P2), pinCircleRadius = q.m1 * (p.S1 + p.P1) / 2 * sh.cdRatio;
   const g = {S1: p.S1, P1: p.P1, S2: p.S2, P2: p.P2, N: p.N, m1: q.m1, m2, pinCircleRadius, x: sh.x, h: q.b, t: q.t, pin: a.carrier.d,
              limits: {smallestWall: p.smallestWall, screwEdge: p.screwEdge}, holes: {ear: HOLES.ear, out: HOLES.out}};
-  const T = SH.stallTorques(SR.kOf(p.S1, p.P1, p.S2, p.P2), a.T[d.inp]);
+  const T = SH.stallTorques(SR.kOf(p.S1, p.P1, p.S2, p.P2), a.torqueIn);
   if (!T) { s.housingError = "Ring 2 turns with ring 1, so it has no output torque: no housing."; return null; }
   return SH.design(g, T, p.target, gearMat.bendAllow / MA.BEND_OF_YIELD);
 }
@@ -1332,7 +1332,7 @@ function renderStrength() {
   const bar = (used, c) => '<span class="bar"><i class="' + c + '" style="width:' + Math.min(100, 100 * used).toFixed(1) + '%"></i>' +
     '<b style="left:' + Math.min(99, 100 / tgt).toFixed(1) + '%"></b></span>';
   const rows = [];
-  rows.push(["Torque in / out", Nm(a.T[d.inp]) + " / " + Nm(a.T[d.out])]);
+  rows.push(["Torque in / out", Nm(a.torqueIn) + " / " + Nm(a.torqueOut)]);
   if (a.eff.forward < 1) rows.push(['<span class="tip" title="Torque out x driven efficiency">Actual torque out</span>', a.eff.forward > 0 ? Nm(a.eff.forward * a.T[d.out]) : '<span class="bad">0, locks</span>']);
   rows.push(['<span class="tip" title="Torque on the fixed gear, passed to the frame">Housing holds</span> (' + NAMES[d.fix] + ")", Nm(a.housingTorque)]);
   rows.push(['<span class="tip" title="Tooth force each planet puts on ring 1">Push on ring 1, per planet</span>', UN.fmt(a.ringLoad.Ft, 3) + " N around, " + UN.fmt(a.ringLoad.Fr, 3) + " N out"]);

@@ -94,6 +94,13 @@ Spur gears at 20 degrees. Loads include mesh friction when the friction value is
   checks. Otherwise driven efficiency = P_out / (P_in,mesh + all bearing and holding
   losses), spin drag included, and every heat check runs. Back-driven uses the torque
   part only (spin drag is gone at a standstill, where self-locking is decided).
+- Input vs output torque. Both follow the driven efficiency after every loss: output =
+  input x ratio x driven efficiency. Tooth friction is in the tooth torques; bearing,
+  holding, air, oil and sleeve losses are paid by the input. Output given: the teeth
+  carry it and the input torque is P_in / input speed. Input given: the teeth get what
+  is left after those losses (solved by the secant method); if the losses at no load
+  already take it all, a failing "Locks" check says it stalls. The input shaft and the
+  stuck-ring-2 housing load use that input torque.
 - Air drag (windage). Each turning part is a free disk, both faces: power =
   0.5 Cm rho w^3 R^5 (minus Ri^5 for a ring), Cm = 3.87 / sqrt(Re) laminar,
   0.146 / Re^0.2 above Re = 3e5, Re = w R^2 / nu, air at 20 C (rho 1.2 kg/m^3, nu

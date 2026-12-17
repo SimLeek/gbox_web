@@ -126,14 +126,15 @@ test("page: the curve's axes hold the start and the now dots", () => {
 });
 
 test("size finds a passing module even when the window is narrower than one grid step", () => {
-  /* the user's design at 10000 rpm, face 6.662 mm: teeth pass from 0.90 mm of module, pin heat fails past 0.98 mm */
+  /* the user's design at 10000 rpm, face 6.662 mm: the teeth get the input torque less the drag,
+   * pass from 0.83 mm of module, and pin heat fails past 1.0 mm */
   const {ctx} = load(path.join(__dirname, "..", "split_ring_viewer.html"), USER);
   ctx.splitRing.refresh();
   const p = Object.assign({}, ctx.splitRing.strength().params, {m1: 0.8, b: 6.662, t: 2});
   const s = SR.size(p, {m1: false, b: true, t: true}, 1.5);
   const worst = Math.min(...s.result.checks.filter(c => c.kind !== "wall").map(c => c.sf));
   assert.ok(!s.result.gearUnreachable && worst >= 1.5 - 1e-9, "module " + s.params.m1 + ", worst SF " + worst);
-  assert.ok(s.params.m1 > 0.89 && s.params.m1 < 0.99);
+  assert.ok(s.params.m1 > 0.82 && s.params.m1 < 1.01);
 });
 
 test("optimize with the wall locked keeps the wall at the target too", () => {
