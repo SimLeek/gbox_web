@@ -96,7 +96,10 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
     <div class="btns" style="margin-top:10px">
       <button id="play" class="go" type="button">Play</button>
       <button id="reset" type="button">Reset angle</button>
+      <button id="stl" type="button" title="One STL file per part, as made, assembled at angle 0, in mm. Bought screws and needle bearings left out">STL files</button>
+      <span id="stlmsg" class="note"></span>
     </div>
+    <div id="stlerr" class="err" hidden></div>
     <div id="warn" class="warn" hidden><span id="warntxt"></span> <button id="warnbtn" type="button" class="go">Search</button></div>
     <div class="vctl">
       <label>Input angle, degrees <input id="ang" type="range" min="0" max="3600" step="1" value="0"></label>
@@ -283,6 +286,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/profile_shift.js?v=81f560a79a"></script>
 <script src="lib/made_shape.js?v=d7c000de59"></script>
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
+<script src="lib/stl.js?v=776e434df9"></script>
 <script src="lib/sleeve.js?v=62c928cf76"></script>
 <script src="split_ring/split_ring_calc.js?v=badad03f42"></script>
 <script src="split_ring/split_ring_housing.js?v=aaaf241f52"></script>
@@ -312,7 +316,7 @@ const showPageError = (function () {
 /* a browser that kept an old copy of a script file mixes versions: say so plainly */
 {
   const need = {"split_ring/split_ring_calc.js": [SR, ["motion", "optimize", "analyse", "size", "isSun1InRing1HeldRing2OutPinCarrier"]],
-                "split_ring/split_ring_housing.js": [SH, ["design", "stallTorques"]], "lib/sleeve.js": [SL, ["resolveSleeve", "mesh"]]};
+                "split_ring/split_ring_housing.js": [SH, ["design", "stallTorques"]], "lib/sleeve.js": [SL, ["resolveSleeve", "mesh"]], "lib/stl.js": [G.stl, ["binary", "check", "zip"]]};
   const old = Object.keys(need).filter(f => { const [o, fs] = need[f]; return !o || fs.some(n => typeof o[n] !== "function"); });
   if (old.length) showPageError("this browser loaded an old copy of " + old.join(", ") + ". Reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac)", "");
 }
@@ -458,21 +462,25 @@ function pose(th) {
 
 /* ---------- three.js scene ---------- */
 let renderer, scene, camera, controls, parts = {}, mats = {};
+/* the scene and materials need no WebGL, so the model (and its STL files) builds
+ * even where the view can't start */
+function initModel() {
+  scene = new THREE.Scene();
+  const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
+  mats = {sun: mk(0xe2a400), ring1: mk(0x8c97a3, {transparent: true}), ring2: mk(0x5b6b7c, {transparent: true}), axle: mk(0x9aa3ab), carrier: mk(0xc9d1d9), bad: mk(0xd9393f), mark: mk(0x101418),
+          sleeve: mk(0xb4b2e6, {transparent: true}), shell: mk(0xe06aa0, {transparent: true, opacity: 0.55, roughness: 0.8, metalness: 0}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), bearing: mk(0x3a6ea5, {metalness: 0.6, roughness: 0.35})};
+}
 function initScene() {
   const view = $("view");
   renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   view.prepend(renderer.domElement);
-  scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(40, 1, 0.1, 5000);
   camera.up.set(0, 0, 1);
   controls = new THREE.OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.75));
   const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(1, -1.4, 2.2); scene.add(sun);
-  const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
-  mats = {sun: mk(0xe2a400), ring1: mk(0x8c97a3, {transparent: true}), ring2: mk(0x5b6b7c, {transparent: true}), axle: mk(0x9aa3ab), carrier: mk(0xc9d1d9), bad: mk(0xd9393f), mark: mk(0x101418),
-          sleeve: mk(0xb4b2e6, {transparent: true}), shell: mk(0xe06aa0, {transparent: true, opacity: 0.55, roughness: 0.8, metalness: 0}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), bearing: mk(0x3a6ea5, {metalness: 0.6, roughness: 0.35})};
   const ro = new ResizeObserver(resize); ro.observe(view);
   $("loading").remove();
 }
@@ -666,7 +674,7 @@ function build() {
       if (bore > 0) { const h = new THREE.Path(); h.absarc(0, 0, bore, 0, TAU, true); sh.holes.push(h); }
       const tube = new THREE.ExtrudeGeometry(sh, {depth: GAP + 0.02, bevelEnabled: false, curveSegments: 40});
       tube.translate(0, 0, -(GAP + 0.02) / 2);
-      const ax = new THREE.Mesh(tube, mats.axle);
+      const ax = new THREE.Mesh(tube, mats.axle); ax.userData.planetBody = true;
       ax.position.z = z1 + GAP / 2; grp.add(ax);
     }
     if (D.needle) {
@@ -715,6 +723,7 @@ function build() {
   for (const k of ["s1", "r1", "r2", "s2", "c", "sp", "sl", "esc"]) if (parts[k]) scene.add(parts[k]);
   const R = D.m2 * D.R2 / 2 + 1.25 * D.m2 + D.t, R1o = D.m1 * D.R1 / 2 + 1.25 * D.m1 + D.t, big = D.HZ ? D.HZ.layout.earTipRadius : Math.max(R, R1o);
   showBoxes();
+  if (!camera) return;
   controls.target.set(0, 0, z3 / 2);
   camera.position.set(big * 1.6, -big * 2.2, z3 / 2 + big * 1.6);
   camera.near = big / 50; camera.far = big * 40; camera.updateProjectionMatrix();
@@ -1435,11 +1444,97 @@ $("res").addEventListener("change", () => { if ($("res").value !== "") loadResul
 search();
 $("opt").onclick = () => { OPT = {max: true}; refresh(); };
 $("effchart").addEventListener("click", e => { const i = e.target && e.target.getAttribute && e.target.getAttribute("data-i"); if (i !== null && i !== undefined) pickFront(+i); });
-window.splitRing = {motion: () => motionOf(STR), optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
+/* ---------- STL files: one per part, as made (the shapes drawn), at angle 0 ---------- */
+function stlParts() {
+  if (!D) throw new Error("No design to export.");
+  if (!driveOk(drive())) throw new Error("Fix the drive first: " + (driveErr(drive()) || "no valid drive") + ".");
+  if (!scene) throw new Error("The 3D library did not load, so there are no part shapes to export.");
+  if (!renderer || !parts.s1) build();
+  /* rest pose: angle 0, not pulled apart */
+  const keep = {theta, expl: $("expl").value};
+  theta = 0; $("expl").value = "0"; update(); scene.updateMatrixWorld(true);
+  const list = [], name = id => ($(id) && $(id).value) || "";
+  const gear = name("gmat") || "gear material", carrier = name("cmat") || gear, pin = name("pmat") || "pin metal";
+  const isBought = c => c.material === mats.screw || c.material === mats.bearing;
+  const meshes = (objs, keepIt) => { const out = []; for (const o of objs) if (o) o.traverse(c => { if (c.isMesh && !isBought(c) && keepIt(c)) out.push(c); }); return out; };
+  const add = (file, material, objs, keepIt) => { const m = meshes(objs, keepIt || (() => true)); if (m.length) list.push({file, material, meshes: m}); };
+  const notAxle = c => c.material !== mats.axle, axle = c => c.material === mats.axle;
+  add("sun_1", gear, [parts.s1]);
+  add("ring_1", gear, [parts.r1]);
+  add("ring_2", gear, [parts.r2]);
+  if (parts.sl) {
+    /* the housing sleeve is printed in segments, three meshes each */
+    const kids = parts.sl.children;
+    for (let k = 0; 3 * k < kids.length; k++) add("housing_sleeve_" + (k + 1), gear, kids.slice(3 * k, 3 * k + 3));
+  }
+  add("sun_2", gear, [parts.s2]);
+  if (parts.sp) { add("sun_2_cap", carrier, [parts.sp], notAxle); add("sun_2_pin", pin, [parts.sp], axle); }
+  if (parts.c) {
+    const plates = parts.c.children.filter(notAxle), pins = parts.c.children.filter(axle);
+    if (plates.length === 1) add("carrier_plate", carrier, plates);
+    else plates.forEach((pl, i) => add(i ? "carrier_plate_top" : "carrier_plate_bottom", carrier, [pl]));
+    pins.forEach((pm, i) => add("carrier_pin_" + (i + 1), pin, [pm]));
+  }
+  const sleeveMat = name("slvmat") || "sleeve material", lining = name("lin") || "lining metal";
+  D.planets.forEach((p, i) => {
+    const n = "planet_" + (i + 1), kids = p.grp.children;
+    const core = c => c.material !== mats.shell && (c.material !== mats.axle || c.userData.planetBody);
+    add(n, gear, kids, core);
+    if (D.sleeve) { add(n + "_sleeve_1", sleeveMat, [p.a], c => c.material === mats.shell); add(n + "_sleeve_2", sleeveMat, [p.b], c => c.material === mats.shell); }
+    add(n + "_lining", lining, kids, c => c.material === mats.axle && !c.userData.planetBody);
+  });
+  theta = keep.theta; $("expl").value = keep.expl; update();
+  /* triangles in mm, world frame */
+  const v = new THREE.Vector3();
+  /* each mesh is its own solid; a part's solids may touch or overlap, which a slicer
+   * merges, so each is checked on its own */
+  for (const part of list) {
+    let tris = [];
+    const check = {triangles: 0, shells: 0, open: 0, flipped: 0, degenerate: 0, volume: 0, closed: true};
+    for (const m of part.meshes) {
+      const one = [], g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, pos = g.attributes.position, flip = m.matrixWorld.determinant() < 0;
+      for (let i = 0; i < pos.count; i += 3) {
+        for (const j of flip ? [0, 2, 1] : [0, 1, 2]) { v.fromBufferAttribute(pos, i + j).applyMatrix4(m.matrixWorld); one.push(v.x, v.y, v.z); }
+      }
+      if (g !== m.geometry) g.dispose();
+      const c = G.stl.check(one);
+      for (const k of ["triangles", "shells", "open", "flipped", "degenerate", "volume"]) check[k] += c[k];
+      check.closed = check.closed && c.closed && c.volume > 0;
+      tris = tris.concat(one);
+    }
+    part.tris = tris; part.check = check;
+    delete part.meshes;
+  }
+  return list;
+}
+function exportStl() {
+  const err = $("stlerr"), msg = $("stlmsg");
+  err.hidden = true; msg.textContent = "";
+  try {
+    if (!(G.stl && G.stl.zip)) throw new Error("lib/stl.js did not load. Reload the page.");
+    const list = stlParts(), title = [D.S1, D.P1, D.S2, D.P2].join("-");
+    const bad = list.filter(p => !p.check.closed || p.check.volume <= 0);
+    const files = list.map(p => ({name: p.file + ".stl", data: G.stl.binary(p.tris, "gbox_web split ring " + title + " " + p.file + ", mm")}));
+    const vol = p => p.check.volume / 1000;
+    const rows = ["file, material, shells, volume cm3, closed"].concat(list.map(p => [p.file + ".stl", p.material.replace(/,/g, ";"), p.check.shells, vol(p).toFixed(3), p.check.closed ? "yes" : "no"].join(", ")));
+    files.push({name: "parts.csv", data: Uint8Array.from(rows.join("\n") + "\n", ch => ch.charCodeAt(0) & 0x7f)});
+    const blob = new Blob([G.stl.zip(files)], {type: "application/zip"}), a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "split_ring_" + title + ".zip";
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    msg.textContent = list.length + " parts, " + (bad.length ? bad.length + " open" : "all closed");
+    if (bad.length) {
+      err.hidden = false;
+      err.textContent = "Not closed solids: " + bad.map(p => p.file + " (" + p.check.open + " open edges, " + p.check.flipped + " flipped)").join(", ") + ". A slicer may repair them; check before printing.";
+    }
+    return list;
+  } catch (e) { err.hidden = false; err.textContent = "STL export failed: " + e.message; return null; }
+}
+$("stl").addEventListener("click", exportStl);
+window.splitRing = {stlParts, exportStl, motion: () => motionOf(STR), optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
   parseTarget, loadResult, results: () => LAST, driveErr: () => driveErr(drive()), speed: () => SPEED};
 try {
   if (!(window.THREE && THREE.OrbitControls)) throw new Error("no library");
-  initScene(); build(); resize(); requestAnimationFrame(t => { last = t; loop(t); });
+  initModel(); initScene(); build(); resize(); requestAnimationFrame(t => { last = t; loop(t); });
 } catch (e) {
   renderer = null;
   const l = $("loading");
