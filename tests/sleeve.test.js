@@ -128,7 +128,7 @@ test("page: sleeves on show a sleeve row, a shock row and the squeeze checks", (
   assert.doesNotMatch(els.sizeerr.textContent, /carrier plates/);
   /* side choice: auto by default, named in the row; P2 only reaches the analysis and the 3D model */
   assert.strictEqual(ctx.splitRing.strength().result.sleeve.side, "auto");
-  assert.match(els.strength.innerHTML, /on P[12] \(auto\)/);
+  assert.match(els.strength.innerHTML, /on P[12] \(auto; P[12](: \d| fails)/);
   els.slvside.value = "P2"; els.slvside.fire("change");
   const S2 = ctx.splitRing.strength();
   assert.strictEqual(S2.params.sleeve.side, "P2");
@@ -250,4 +250,25 @@ test("output play: ring 2's mesh counts once, ring 1's (p + q) / 2p, sun 1's |q 
   /* the sleeve on the slow side takes out at least as much play as on the other */
   const auto = withSleeve({side: "auto"}), other = withSleeve({side: auto.sleeve.pick === "P1" ? "P2" : "P1"});
   assert.ok(auto.sleeve.play.left <= other.sleeve.play.left + 1e-12);
+});
+
+test("sleeve side auto when sizing: sizes P1 and P2 and keeps the better", () => {
+  const p = Object.assign({}, base, {sleeve: {mat: MAT, side: "auto", t: 0.4, preload: 0, tol: 0.05, nozzle: 0.4}});
+  const lock = {m1: false, b: true, t: false};
+  const one = side => SR.size(Object.assign({}, p, {sleeve: Object.assign({}, p.sleeve, {side})}), lock, 1.5);
+  const a = SR.size(p, lock, 1.5), s1 = one("P1"), s2 = one("P2");
+  assert.strictEqual(a.result.sleeve.side, "auto", "the result still says auto");
+  assert.ok(a.result.sleeve.pick === "P1" || a.result.sleeve.pick === "P2");
+  assert.strictEqual(a.params.sleeve.side, a.result.sleeve.pick, "its params keep the side it chose");
+  assert.strictEqual(a.result.sleeve.tried.length, 2);
+  const kept = a.result.sleeve.pick === "P1" ? s1 : s2, other = a.result.sleeve.pick === "P1" ? s2 : s1;
+  assert.strictEqual(a.result.outerDiameter, kept.result.outerDiameter);
+  /* the other side is no better: it fails, or is over 1% larger, or no smaller and lossier */
+  const pass = r => r.checks.every(c => c.sf >= 1.5 * (1 - 1e-9)) && !r.sleeve.problems.length;
+  if (pass(other.result)) {
+    assert.ok(pass(kept.result));
+    assert.ok(other.result.outerDiameter >= kept.result.outerDiameter * 0.99 - 1e-9);
+  }
+  /* sizing a fixed side is untouched */
+  assert.strictEqual(s1.result.sleeve.side, "P1"); assert.ok(!s1.result.sleeve.tried);
 });

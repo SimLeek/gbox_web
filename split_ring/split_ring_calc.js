@@ -1103,10 +1103,45 @@
     if (!(p.minModule > 0)) return 0;
     return p.minModule * Math.max(1, (p.S2 + p.P2) / (p.S1 + p.P1));
   }
+  /* sleeve side auto: size (or optimize) with the shell on P1 and on P2, and keep the
+   * one that passes (or has fewer faults, then the higher worst SF); then the smaller
+   * outer diameter (within 1%), then the lower loss.
+   * For the Max efficiency search (byEff): the higher efficiency first, then the OD.
+   * Ties go to the slow side. Its params name the side it kept, so later work on them
+   * stays on that side; the result still says auto, with what was tried. */
+  function verdict(s, target) {
+    const r = s.result;
+    let worst = Infinity; for (const c of r.checks) worst = Math.min(worst, c.sf);
+    /* faults: a check under the target, a size it could not reach, a lock, a sleeve fault */
+    const faults = (worst < target * (1 - 1e-9) ? 1 : 0) + (r.gearUnreachable ? 1 : 0) + (r.wallUnreachable ? 1 : 0) + (r.eff.lockFw ? 1 : 0) + (r.sleeve ? r.sleeve.problems.length : 0);
+    return {side: s.params.sleeve.side, pass: !faults, faults, worst, od: r.outerDiameter, eff: r.eff.forward};
+  }
+  function bothSides(p, run, target, byEff) {
+    const s = p.sleeve;
+    if (!s || s.side === "P1" || s.side === "P2" || s.side === "both") return run(p);
+    const sides = ["P1", "P2"], outs = sides.map(side => run(Object.assign({}, p, {sleeve: Object.assign({}, s, {side})})));
+    if (!outs[0] || !outs[1]) return outs[0] || outs[1];
+    const vs = outs.map(o => verdict(o, target)), slow = outs[0].result.sleeve.slow;
+    const order = slow === "P1" ? [0, 1] : [1, 0];
+    const better = (a, b) => {
+      if (byEff && outs[a].found !== outs[b].found) return !!outs[a].found;
+      const A = vs[a], B = vs[b];
+      if (A.pass !== B.pass) return A.pass;
+      if (A.faults !== B.faults) return A.faults < B.faults;
+      if (!A.pass && Math.abs(A.worst - B.worst) > 0.01 * Math.min(A.worst, B.worst)) return A.worst > B.worst;
+      const odNear = Math.abs(A.od - B.od) <= 0.01 * Math.min(A.od, B.od), effNear = Math.abs(A.eff - B.eff) <= 1e-4;
+      if (byEff) return !effNear ? A.eff > B.eff : !odNear && A.od < B.od;
+      return !odNear ? A.od < B.od : !effNear && A.eff > B.eff;
+    };
+    const k = better(order[1], order[0]) ? order[1] : order[0], out = outs[k];
+    out.result.sleeve = Object.assign({}, out.result.sleeve, {side: "auto", tried: vs});
+    return out;
+  }
   /* sizes what is unlocked. lock: {m1, b, t} booleans. Every gear check (bending,
    * surface, heat) gets safer as the module or face width grows, so the smallest value
    * that meets the target is found by bisection (on a log scale). */
-  function size(p, lock, target) {
+  function size(p, lock, target) { return bothSides(p, x => sizeOne(x, lock, target), target, false); }
+  function sizeOne(p, lock, target) {
     let q = Object.assign({}, p, {target});
     /* the passes below revisit the same sizes (each pass rescans the module or face at
      * the new wall), so each size is worked out once; only m1, b and t change here */
@@ -1211,7 +1246,8 @@
    * the best point usually sits on a check's limit, so a log grid finds the hill and a
    * pattern search climbs it. Sizes within 0.1% of the best efficiency are then shrunk
    * to the least material (module^2 x face). Returns null when nothing is free. */
-  function optimize(p, lock, target) {
+  function optimize(p, lock, target) { return bothSides(p, x => optimizeOne(x, lock, target), target, true); }
+  function optimizeOne(p, lock, target) {
     const vm = !lock.m1, vb = !lock.b;
     if (!vm && !vb) return null;
     const base = size(p, lock, target), q0 = base.params;

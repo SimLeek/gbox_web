@@ -184,7 +184,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <label class="chk"><input id="slv" type="checkbox"> <span class="tip" title="Elastomer shell on the planets' teeth, squeezed on both flanks: no play in those meshes. The planet core prints thinner by the shell. Its lip is the planet's outer end face; the tube between the stages holds the inner end">Planet sleeves</span></label>
       <div id="slvrow" hidden>
         <label>Sleeve material<select id="slvmat"></select></label>
-        <label><span class="tip" title="Which planet gear gets the shell. Auto: the slow side (smaller planet gear: slower pitch line, harder pushed teeth). The other side stays rigid, with its full core and its play">Sleeve on</span><select id="slvside"><option value="auto">auto: slow side</option><option value="P1">P1</option><option value="P2">P2</option><option value="both">both</option></select></label>
+        <label><span class="tip" title="Which planet gear gets the shell. Auto: sizes both sides and keeps the one that passes with the smaller OD, then the lower loss. The other side stays rigid, with its full core and its play">Sleeve on</span><select id="slvside"><option value="auto">auto: best side</option><option value="P1">P1</option><option value="P2">P2</option><option value="both">both</option></select></label>
         <div class="row">
         <label><span class="tip" title="Shell thickness on each flank. At least one nozzle line">Sleeve, mm</span><input id="slvt" type="text" value="0.4" inputmode="decimal"></label>
         <label><span class="tip" title="Squeeze on each flank when assembled. Open lock = auto: the least that keeps both flanks touching at the working torque (the largest mesh&#39;s shown)">Preload, mm</span><span class="lk"><input id="slvp" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="slvp" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
@@ -284,7 +284,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/made_shape.js?v=d7c000de59"></script>
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
 <script src="lib/sleeve.js?v=62c928cf76"></script>
-<script src="split_ring/split_ring_calc.js?v=5756c55c79"></script>
+<script src="split_ring/split_ring_calc.js?v=d216f340c8"></script>
 <script src="split_ring/split_ring_housing.js?v=aaaf241f52"></script>
 <script>
 {
@@ -833,6 +833,12 @@ function setSoft(f, on) {
 function soft(id, text) { if (!SOFT[id]) { $(id).value = text; $(id).classList.remove("badin"); $(id).title = ""; } }
 const mine = id => (SOFT[id] ? $(id).value : "");
 const softVal = id => (SOFT[id] ? val(id) : undefined);
+/* auto sleeve side: what the other side came to */
+function autoSide(q) {
+  const o = (q.tried || []).find(x => x.side !== q.pick);
+  if (!o) return " (auto)";
+  return " (auto; " + o.side + (o.pass ? ": " + UN.format(o.od, "length", UNIT.od, 3) + ", " + UN.fmt(100 * o.eff, 3) + "%" : " fails") + ")";
+}
 let matsFilled = false;
 function fillMaterials() {
   for (const [id, def, list] of [["gmat", "PETG (Ultimaker)", MA.MATERIALS], ["pmat", MA.DEFAULT_METAL, MA.PIN_MATERIALS]]) {
@@ -1169,7 +1175,7 @@ function renderStrength() {
   if (a.sleeve) {
     const q = a.sleeve, est = q.mat.est.filter(k => k !== "K" && k !== "strainLim");
     rows.push(['<span class="tip" title="Elastomer shell on the planets, squeezed on both flanks. No play in those meshes up to the torque where one flank lifts off. Output play: what the rigid meshes still let ring 2 move with the input held, against no sleeves. Hysteresis: (1 - rebound) of each squeeze cycle turns to heat">Planet sleeves</span>',
-      q.mat.name + " on " + (q.pick === "both" ? "P1 + P2" : q.pick) + (q.side === "auto" ? " (auto)" : "") + ", " + UN.fmt(q.t, 3) + " mm, preload " + (q.preloadMin < q.preload - 5e-4 ? UN.fmt(q.preloadMin, 2) + " to " : "") + UN.fmt(q.preload, 2) + " mm" + (q.auto ? " (auto)" : "") +
+      q.mat.name + " on " + (q.pick === "both" ? "P1 + P2" : q.pick) + (q.side === "auto" ? autoSide(q) : "") + ", " + UN.fmt(q.t, 3) + " mm, preload " + (q.preloadMin < q.preload - 5e-4 ? UN.fmt(q.preloadMin, 2) + " to " : "") + UN.fmt(q.preload, 2) + " mm" + (q.auto ? " (auto)" : "") +
       "<br><small>" + (q.play.left > 0 ? "output play " + UN.fmt(100 * q.play.left / q.play.rigid, 2) + "% of rigid, sleeved meshes tight" : "no backlash") +
       " to " + (a.shock ? Nm(a.shock.Tzero) : "?") + " out; hysteresis " + UN.fmt(q.hysW, 3) + " W, preload rubbing " + UN.fmt(q.dragW, 3) + " W" +
       (est.length ? '<br><span class="mid">estimated: ' + est.join(", ") + "</span>" : "") + "</small>"]);
