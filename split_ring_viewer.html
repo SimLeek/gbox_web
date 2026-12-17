@@ -151,11 +151,11 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       </div>
       <div class="row">
         <label><span class="tip" title="Print: the nozzle rounds tooth tips. CNC: the end mill fills tooth roots. Print, then CNC: as drawn, if the slicer adds material on outside corners only and the end mill trims it back">Made by</span><select id="make"><option value="print" selected>Print</option><option value="cnc">CNC</option><option value="print+cnc">Print, then CNC</option></select></label>
-        <label id="nozzlebox"><span class="tip" id="nozzlelabel" title="Rounds outside corners to half of it. Empty = auto">Nozzle, mm</span><input id="nozzle" type="text" value="" placeholder="auto" inputmode="decimal"></label>
-        <label id="millbox" hidden><span class="tip" id="milllabel" title="Fills inside corners to half of it. Empty = auto">End mill, mm</span><input id="mill" type="text" value="" placeholder="auto" inputmode="decimal"></label>
+        <label id="nozzlebox"><span class="tip" id="nozzlelabel" title="Rounds outside corners to half of it. Open lock = auto">Nozzle, mm</span><span class="lk"><input id="nozzle" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="nozzle" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+        <label id="millbox" hidden><span class="tip" id="milllabel" title="Fills inside corners to half of it. Open lock = auto">End mill, mm</span><span class="lk"><input id="mill" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="mill" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
       </div>
       <div class="row">
-        <label><span class="tip" title="Thinnest wall your printer or CNC makes reliably. Empty = auto: 2 nozzle lines, or 0.8 mm for CNC">Smallest wall, mm</span><input id="swall" type="text" value="" placeholder="auto" inputmode="decimal"></label>
+        <label><span class="tip" title="Thinnest wall your printer or CNC makes reliably. Open lock = auto: 2 nozzle lines, or 0.8 mm for CNC">Smallest wall, mm</span><span class="lk"><input id="swall" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="swall" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         <label><span class="tip" title="Least material between a screw hole and an edge or the next hole, for your tolerances">Screw edge, mm</span><input id="sedge" type="text" value="2" inputmode="decimal"></label>
       </div>
       <div class="row">
@@ -187,7 +187,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label><span class="tip" title="Which planet gear gets the shell. Auto: the slow side (smaller planet gear: slower pitch line, harder pushed teeth). The other side stays rigid, with its full core and its play">Sleeve on</span><select id="slvside"><option value="auto">auto: slow side</option><option value="P1">P1</option><option value="P2">P2</option><option value="both">both</option></select></label>
         <div class="row">
         <label><span class="tip" title="Shell thickness on each flank. At least one nozzle line">Sleeve, mm</span><input id="slvt" type="text" value="0.4" inputmode="decimal"></label>
-        <label><span class="tip" title="Squeeze on each flank when assembled. Empty = auto: the least that keeps both flanks touching at the working torque">Preload, mm</span><input id="slvp" type="text" value="" placeholder="auto" inputmode="decimal"></label>
+        <label><span class="tip" title="Squeeze on each flank when assembled. Open lock = auto: the least that keeps both flanks touching at the working torque (the largest mesh&#39;s shown)">Preload, mm</span><span class="lk"><input id="slvp" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="slvp" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         <label><span class="tip" title="Pitch and profile error of your printed parts. The squeeze swings by this much">Print error, mm</span><input id="slvtol" type="text" value="0.05" inputmode="decimal"></label>
         </div>
       </div>
@@ -195,11 +195,11 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <details><summary>Gear Material Overrides</summary>
         <p class="note">Empty = data sheet value.</p>
         <div class="row">
-          <label><span class="tip" title="Stiffness (Young's modulus)">E</span><input id="gE" type="text"></label>
-          <label><span class="tip" title="Allowed bending stress, 0.66 x yield">Bend limit</span><input id="gB" type="text"></label>
-          <label><span class="tip" title="Allowed contact stress, 0.5 x tensile (pitting)">Surface limit</span><input id="gC" type="text"></label>
-          <label><span class="tip" title="Hottest a tooth root may get: heat deflection temp, else glass transition">Heat limit, &deg;C</span><input id="gH" type="text"></label>
-          <label><span class="tip" title="Thermal conductivity of the printed plastic">Conductivity, W/mK</span><input id="gK" type="text"></label>
+          <label><span class="tip" title="Stiffness (Young's modulus)">E</span><span class="lk"><input id="gE" type="text"><button type="button" class="lock" data-f="gE" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+          <label><span class="tip" title="Allowed bending stress, 0.66 x yield">Bend limit</span><span class="lk"><input id="gB" type="text"><button type="button" class="lock" data-f="gB" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+          <label><span class="tip" title="Allowed contact stress, 0.5 x tensile (pitting)">Surface limit</span><span class="lk"><input id="gC" type="text"><button type="button" class="lock" data-f="gC" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+          <label><span class="tip" title="Hottest a tooth root may get: heat deflection temp, else glass transition">Heat limit, &deg;C</span><span class="lk"><input id="gH" type="text"><button type="button" class="lock" data-f="gH" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+          <label><span class="tip" title="Thermal conductivity of the printed plastic">Conductivity, W/mK</span><span class="lk"><input id="gK" type="text"><button type="button" class="lock" data-f="gK" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         </div>
       </details>
       <label class="chk"><input id="tip" type="checkbox" checked> <span class="tip" title="On: tooth load at the tip (worst case). Off: mid-tooth, about 40% less bending stress.">Tip load</span></label>
@@ -207,15 +207,15 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <details><summary>Pin Material Overrides</summary>
         <p class="note">Empty = data sheet value.</p>
         <div class="row">
-          <label><span class="tip" title="Pin yield stress. Hardened dowels: far higher">Yield</span><input id="pY" type="text"></label>
-          <label><span class="tip" title="Thermal conductivity of the pin">Conductivity, W/mK</span><input id="pK" type="text"></label>
+          <label><span class="tip" title="Pin yield stress. Hardened dowels: far higher">Yield</span><span class="lk"><input id="pY" type="text"><button type="button" class="lock" data-f="pY" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+          <label><span class="tip" title="Thermal conductivity of the pin">Conductivity, W/mK</span><span class="lk"><input id="pK" type="text"><button type="button" class="lock" data-f="pK" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         </div>
       </details>
       <label><span class="tip" title="Carrier end plates. Metal pulls pin heat out">Carrier material</span><select id="cmat"></select></label>
       <details><summary>Carrier Material Overrides</summary>
         <p class="note">Empty = data sheet value.</p>
         <div class="row">
-          <label><span class="tip" title="Thermal conductivity of the carrier plates">Conductivity, W/mK</span><input id="cK" type="text"></label>
+          <label><span class="tip" title="Thermal conductivity of the carrier plates">Conductivity, W/mK</span><span class="lk"><input id="cK" type="text"><button type="button" class="lock" data-f="cK" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         </div>
       </details>
       <p class="note" id="sizemsg" hidden></p>
@@ -239,7 +239,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <label class="chk"><input id="sun2" type="checkbox" checked> <span class="tip" title="Ensure stage 2 has a sun gear">Sun 2</span></label>
       <div class="row">
         <label><span class="tip" title="Holds planets straight. Ends + pins: plates at both ends, a pin through each planet. Mid plate: one plate between stages. None: teeth hold them">Carrier</span><select id="carrier"><option value="pin" selected>Ends + pins</option><option value="mid">Mid plate</option><option value="none">None</option></select></label>
-        <label><span class="tip" title="Pin diameter. Bore: +0.2 mm. Blank: smallest size meeting target SF">Pin, mm</span><input id="pin" type="text" value="" placeholder="auto" inputmode="decimal"></label>
+        <label><span class="tip" title="Pin diameter. Bore: +0.2 mm. Open lock = auto: smallest size meeting target SF">Pin, mm</span><span class="lk"><input id="pin" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="pin" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
       </div>
       <div class="row">
         <label><span class="tip" title="How each planet turns on its pin. Plain: plastic (or lining) on the pin. Needle: a drawn cup needle bearing in each stage, bought; the pin must be hardened steel">Planet bearing</span><select id="brg"><option value="plain" selected>Plain</option><option value="needle">Needle</option></select></label>
@@ -426,7 +426,7 @@ function showDriveErr() {
 
 /* carrier type from the select; the test stand-in has no default option */
 function ctype() { return $("carrier").value || "pin"; }
-function pinMm() { const v = parseFloat(String($("pin").value).replace(/[^0-9.]/g, "")); return v > 0 ? v : 0; }
+function pinMm() { const v = parseFloat(String(mine("pin")).replace(/[^0-9.]/g, "")); return v > 0 ? v : 0; }
 function design() {
   const g = id => Math.round(+$(id).value);
   const S1 = g("s1"), P1 = g("p1"), S2 = g("s2"), P2 = g("p2"), N = g("n");
@@ -821,6 +821,18 @@ function val(id, need) {
   } catch (e) { el.classList.add("badin"); el.title = String(e.message || e); return null; }
 }
 function show(id, v) { $(id).value = UN.format(v, KIND[id], UNIT[id], 4); $(id).classList.remove("badin"); }
+/* fields with an auto or default value: open lock = the field shows that value and follows
+ * it; typing a value, or closing the lock, keeps yours. Opening it goes back to auto. */
+const SOFT = {nozzle: false, mill: false, swall: false, slvp: false, pin: false, gE: false, gB: false, gC: false, gH: false, gK: false, pY: false, pK: false, cK: false};
+function setSoft(f, on) {
+  SOFT[f] = on;
+  const b = document.querySelector('button.lock[data-f="' + f + '"]');
+  b.setAttribute("aria-pressed", on ? "true" : "false"); b.setAttribute("aria-label", on ? "Locked" : "Auto");
+  b.title = on ? "Locked: yours" : "Auto"; b.textContent = on ? "\u{1F512}" : "\u{1F513}";
+}
+function soft(id, text) { if (!SOFT[id]) { $(id).value = text; $(id).classList.remove("badin"); $(id).title = ""; } }
+const mine = id => (SOFT[id] ? $(id).value : "");
+const softVal = id => (SOFT[id] ? val(id) : undefined);
 let matsFilled = false;
 function fillMaterials() {
   for (const [id, def, list] of [["gmat", "PETG (Ultimaker)", MA.MATERIALS], ["pmat", MA.DEFAULT_METAL, MA.PIN_MATERIALS]]) {
@@ -843,8 +855,8 @@ function fillMaterials() {
 }
 function plateMaterial(gearMat) {
   const n = $("cmat").value, base = n ? MA.resolvePin(n) : {name: "printed", k: gearMat.k};
-  $("cK").placeholder = String(base.k);
-  const k = val("cK");
+  soft("cK", String(base.k));
+  const k = softVal("cK");
   return {name: base.name, k: k > 0 ? k : base.k};
 }
 function liningIn() {
@@ -854,18 +866,18 @@ function liningIn() {
 }
 function pinMaterial() {
   const base = MA.resolvePin($("pmat").value);
-  $("pY").placeholder = UN.format(base.yield, "pressure", "MPa", 3);
-  $("pK").placeholder = String(base.k);
-  return MA.resolvePin($("pmat").value, {yield: val("pY"), k: val("pK")});
+  soft("pY", UN.format(base.yield, "pressure", UNIT.pY || "MPa", 3));
+  soft("pK", String(base.k));
+  return MA.resolvePin($("pmat").value, {yield: softVal("pY"), k: softVal("pK")});
 }
 function material(sel, e, b, c, h, k) {
   const base = MA.resolve($(sel).value);
-  $(e).placeholder = UN.format(base.E, "pressure", "GPa", 4);
-  $(b).placeholder = UN.format(base.bendAllow, "pressure", "MPa", 3);
-  $(c).placeholder = UN.format(base.contactAllow, "pressure", "MPa", 3);
-  $(h).placeholder = String(base.heat);
-  $(k).placeholder = String(base.k);
-  return MA.resolve($(sel).value, {E: val(e), bendAllow: val(b), contactAllow: val(c), heat: val(h), k: val(k)});
+  soft(e, UN.format(base.E, "pressure", UNIT[e] || "GPa", 4));
+  soft(b, UN.format(base.bendAllow, "pressure", UNIT[b] || "MPa", 3));
+  soft(c, UN.format(base.contactAllow, "pressure", UNIT[c] || "MPa", 3));
+  soft(h, String(base.heat));
+  soft(k, String(base.k));
+  return MA.resolve($(sel).value, {E: softVal(e), bendAllow: softVal(b), contactAllow: softVal(c), heat: softVal(h), k: softVal(k)});
 }
 /* efficiency against outer diameter, from the last Max efficiency run */
 let OPT = null, FRONT = null;
@@ -908,7 +920,7 @@ function sizeDesign() {
   const method = $("make").value, screwEdge = val("sedge");
   const usesNozzle = method !== "cnc", usesMill = method !== "print";
   $("nozzlebox").hidden = !usesNozzle; $("millbox").hidden = !usesMill;
-  const typed = id => ($(id).value.trim() ? val(id) : null);  /* null = auto */
+  const typed = id => (SOFT[id] && $(id).value.trim() ? val(id) : null);  /* null = auto */
   const nozzleIn = usesNozzle ? typed("nozzle") : null, millIn = usesMill ? typed("mill") : null;
   const toolBad = (usesNozzle && nozzleIn !== null && !(nozzleIn > 0)) || (usesMill && millIn !== null && !(millIn > 0));
   const Tin = val("tin", LOCK.tin), Tout = val("tout", LOCK.tout);
@@ -918,7 +930,7 @@ function sizeDesign() {
   if (!good(target) || !good(ks)) { msg.textContent = "Target SF and load sharing must be above 0."; return; }
   const swallIn = typed("swall");
   if ((swallIn !== null && !good(swallIn)) || !good(screwEdge)) { msg.textContent = "Smallest wall and screw edge must be above 0 mm."; return; }
-  if (toolBad) { msg.textContent = "Nozzle and end mill must be above 0 mm, or empty for auto."; return; }
+  if (toolBad) { msg.textContent = "Nozzle and end mill must be above 0 mm, or unlocked for auto."; return; }
   const shift = pickShift(S1, P1, S2, P2, N, d, good(mu) ? mu : 0, sun2), sh0 = SR.shiftSet(S1, P1, S2, P2, shift, sun2, N);
   const p = {S1, P1, S2, P2, N, sun2, shift, carrier: ctype(), pin: pinMm(), target, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat, pinMat, plateMat, lining,
              m1: good(m1) ? m1 : 1, b: good(b) ? b : 8, t: good(t) ? t : 3,
@@ -932,7 +944,7 @@ function sizeDesign() {
   /* planet sleeves: printed with the planet's nozzle (0.4 mm when it is milled) */
   $("slvrow").hidden = !$("slv").checked;
   if ($("slv").checked) {
-    const st = val("slvt"), sp = $("slvp").value.trim() ? val("slvp") : 0, stol = val("slvtol");
+    const st = val("slvt"), sp = SOFT.slvp && $("slvp").value.trim() ? val("slvp") : 0, stol = val("slvtol");
     if (!good(st) || !(sp >= 0) || !(stol >= 0)) { msg.textContent = "Sleeve, preload and print error must be 0 mm or more (sleeve above 0)."; return; }
     p.sleeve = {mat: SL.resolveSleeve($("slvmat").value), side: $("slvside").value, t: st, preload: sp, tol: stol, nozzle: usesNozzle && nozzleIn > 0 ? nozzleIn : 0};
   }
@@ -959,7 +971,7 @@ function sizeDesign() {
   p.make = MAKE;
   const smallestWall = swallIn || SR.smallestWallOf({make: MAKE});
   p.smallestWall = smallestWall;
-  $("swall").placeholder = UN.fmt(SR.smallestWallOf({make: MAKE}), 3) + " auto";
+  soft("swall", UN.fmt(SR.smallestWallOf({make: MAKE}), 3));
   let lock = {m1: LOCK.m1 || LOCK.od, b: LOCK.h, t: LOCK.t};
   /* Max efficiency button, or a tap on its chart: fix module 1 and face width there */
   const fkey = lk => [S1, P1, S2, P2, N, d.inp, d.fix, d.out, sun2, rpm, mu, T, LOCK.tin, target, ks, $("gmat").value, p.bearing, p.carrier, p.oilLevel, p.oilCst, hc, p.minModule, MAKE.method, MAKE.nozzle, MAKE.mill, smallestWall, p.speedUp.min, p.speedUp.max, p.motor.powerW, p.motor.rotorJ, p.motor.loadJ, lk.m1, lk.b, JSON.stringify(p.sleeve || 0)].join();
@@ -1015,9 +1027,9 @@ function sizeDesign() {
     const rows = [["nozzle", "Nozzle", usesNozzle, nozzle, autoNozzle, lim.nozzle, SR.TOOL_MARGIN.nozzle],
                   ["mill", "End mill", usesMill, mill, autoMill, lim.mill, SR.TOOL_MARGIN.mill]];
     for (const [id, name, used, size, auto, max, margin] of rows) {
-      $(id).placeholder = used && auto ? UN.fmt(size, 3) + " auto" : "auto";
+      soft(id, used && auto ? UN.fmt(size, 3) : "");
       $(id + "label").title = (id === "nozzle" ? "Rounds outside corners to half of it." : "Fills inside corners to half of it.") +
-        " Empty = auto: standard size " + Math.round(100 * margin) + "% under the max. Max here: " + UN.fmt(max, 3) + " mm";
+        " Open lock = auto: standard size " + Math.round(100 * margin) + "% under the max. Max here: " + UN.fmt(max, 3) + " mm";
       if (!used) continue;
       const fit = SR.pickTool(max, id === "nozzle" ? SR.NOZZLES_MM : SR.END_MILLS_MM, margin), say = name + " " + UN.fmt(size, 3) + " mm";
       const or = fit ? "use " + UN.fmt(fit, 3) + " mm or a bigger module." : "use a bigger module.";
@@ -1047,6 +1059,8 @@ function sizeDesign() {
   if (!LOCK.t) show("t", q.t);
   if (!LOCK.tin) show("tin", Math.abs(a.T[d.inp]));
   if (!LOCK.tout) show("tout", Math.abs(a.T[d.out]));
+  soft("pin", a.carrier && a.carrier.d > 0 ? UN.fmt(a.carrier.d, 3) : "");
+  soft("slvp", a.sleeve ? UN.fmt(a.sleeve.preload, 2) : "");
   if (a.gearUnreachable) msg.textContent = whyUnreachable(a);
   else if (a.wallUnreachable) msg.textContent = "No wall reaches the target. Lower the torque or raise the module.";
   else if (lock.m1 && lock.b && a.worst && a.worst.kind !== "wall" && a.worst.sf < target) msg.textContent = "Teeth below target, and module and face are both locked. Unlock one.";
@@ -1364,7 +1378,7 @@ function UNITS_PCT(x) {
 }
 
 /* ---------- wiring ---------- */
-function save() { try { const o = Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])); o.locks = LOCK; o.units = UNIT; o.mv = 2; localStorage.setItem("splitring", JSON.stringify(o)); } catch (e) {} }
+function save() { try { const o = Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])); o.locks = LOCK; o.soft = SOFT; o.units = UNIT; o.mv = 2; localStorage.setItem("splitring", JSON.stringify(o)); } catch (e) {} }
 function restore() {
   try {
     const s = JSON.parse(localStorage.getItem("splitring") || "{}");
@@ -1376,6 +1390,8 @@ function restore() {
     for (const i of inputs) if (s[i] !== undefined) { if ($(i).type === "checkbox") $(i).checked = s[i]; else $(i).value = s[i]; }
     if (s.locks) for (const f in LOCK) if (s.locks[f] !== undefined) LOCK[f] = !!s.locks[f];
     for (const f in LOCK) setLock(f, LOCK[f]);
+    /* saved before the locks: a typed value was yours */
+    for (const f in SOFT) setSoft(f, s.soft ? !!s.soft[f] : !!String(s[f] || "").trim());
     if (s.units) Object.assign(UNIT, s.units);
     $("wtv").textContent = $("wt").value + "%";
   } catch (e) { fillSelects(); fillMaterials(); }
@@ -1385,6 +1401,11 @@ function refresh() { sizeDesign(); D = design(); if (renderer) build(); renderCh
 restore(); readSpeed();
 try { sizeDesign(); D = design(); renderChecks(); renderStrength(); }
 catch (e) { showPageError(e.message || String(e), "first sizing"); }  /* the inputs and the 3D view still start */
+for (const f in SOFT) {
+  /* runs before the refresh on the same change: a typed value locks, an emptied one unlocks */
+  $(f).addEventListener("change", () => setSoft(f, !!$(f).value.trim()));
+  document.querySelector('button.lock[data-f="' + f + '"]').onclick = () => { setSoft(f, !SOFT[f]); refresh(); };
+}
 ["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {

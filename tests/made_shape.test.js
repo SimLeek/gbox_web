@@ -141,20 +141,29 @@ test("tool limits: largest nozzle and end mill whose teeth still mesh, and the a
 
 test("page: Made by shows the nozzle, the end mill or both, auto sizes them, and warns in the red bar", () => {
   const {ctx, els} = load(path.join(__dirname, "..", "split_ring_viewer.html"));
-  const set = (make, nozzle, mill) => { els.make.value = make; els.nozzle.value = nozzle; els.mill.value = mill; ctx.refresh(); };
+  /* typed = locked; empty = back to auto, which the field then shows */
+  const type = (id, v) => { els[id].value = v; els[id].fire("change"); };
+  const set = (make, nozzle, mill) => { els.make.value = make; type("nozzle", nozzle); type("mill", mill); ctx.refresh(); };
   set("cnc", "", "");
   assert.strictEqual(els.nozzlebox.hidden, true); assert.strictEqual(els.millbox.hidden, false);
-  assert.match(els.mill.placeholder, /^[0-9.]+ auto$/);
+  assert.match(els.mill.value, /^[0-9.]+$/);
+  assert.strictEqual(els["lock-mill"].textContent, "\u{1F513}");
   set("print+cnc", "", "");
   assert.strictEqual(els.nozzlebox.hidden, false); assert.strictEqual(els.millbox.hidden, false);
-  assert.match(els.nozzle.placeholder, /^[0-9.]+ auto$/);
+  assert.match(els.nozzle.value, /^[0-9.]+$/);
   set("print", "", "");
   assert.strictEqual(els.millbox.hidden, true);
   assert.strictEqual(els.sizeerr.hidden, true, els.sizeerr.textContent);
   set("print", "0.6", "");
-  assert.match(els.swall.placeholder, /1\.2/);
+  assert.strictEqual(els["lock-nozzle"].textContent, "\u{1F512}", "typed: locked");
+  assert.match(els.swall.value, /^1\.2$/, "auto wall follows the typed nozzle");
   assert.match(els.sizeerr.textContent, /Nozzle 0\.6 mm is within 20% of its [0-9.]+ mm max/);
   assert.strictEqual(els.sizeerr.hidden, false);
   set("print", "-1", "");
-  assert.match(els.sizeerr.textContent, /above 0 mm, or empty for auto/);
+  assert.match(els.sizeerr.textContent, /above 0 mm, or unlocked for auto/);
+  /* opening the lock goes back to the auto size, shown in the field */
+  els["lock-nozzle"].onclick();
+  assert.strictEqual(els["lock-nozzle"].textContent, "\u{1F513}");
+  assert.match(els.nozzle.value, /^[0-9.]+$/);
+  assert.strictEqual(els.sizeerr.hidden, true, els.sizeerr.textContent);
 });
