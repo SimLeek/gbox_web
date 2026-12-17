@@ -102,3 +102,25 @@ test("page: sleeves on show a sleeve row, a shock row and the squeeze checks", (
   els.slvt.value = "0.6"; els.slvt.fire("change");
   assert.match(els.sizeerr.textContent, /carrier plates/);
 });
+
+test("3D sleeve: the core outline under the shell never crosses itself, even past rounded tips", () => {
+  const fs = require("fs"), MS = require("../lib/made_shape.js");
+  const body = fs.readFileSync(PAGE, "utf8").match(/function inset\(pts, d\) \{[\s\S]*?\n\}\n/)[0];
+  const V = function (x, y) { this.x = x; this.y = y; };
+  const inset = new Function("THREE", body + "return inset;")({Vector2: V});
+  const area = P => P.reduce((a, p, i) => { const q = P[(i + 1) % P.length]; return a + (p.x * q.y - q.x * p.y) / 2; }, 0);
+  const perim = P => P.reduce((a, p, i) => { const q = P[(i + 1) % P.length]; return a + Math.hypot(q.x - p.x, q.y - p.y); }, 0);
+  const side = (p, q, r) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+  const crosses = (a, b, c, e) => side(a, b, c) * side(a, b, e) < 0 && side(c, e, a) * side(c, e, b) < 0;
+  for (const [z, m, x, d, method] of [[39, 0.9, 0.7, 0.4, "print"], [13, 3.5, 0, 0.4, "print"], [24, 2, 0.7, 0.6, "cnc"]]) {
+    const g = MS.gear(z, m, false, x, 1, method, 0.4, 0.1 * m), P = MS.outline(g, g.trim ? 12 : 7).map(([a, b]) => new V(a, b));
+    const C = inset(P, d);
+    let n = 0;
+    for (let i = 0; i < C.length; i++) for (let j = i + 2; j < C.length; j++) {
+      if (i === 0 && j === C.length - 1) continue;
+      if (crosses(C[i], C[(i + 1) % C.length], C[j], C[(j + 1) % C.length])) n++;
+    }
+    assert.strictEqual(n, 0, z + " teeth, " + method);
+    assert.ok(Math.abs(Math.abs(area(C)) / (Math.abs(area(P)) - perim(P) * d) - 1) < 0.01, "core area = outline less the shell");
+  }
+});

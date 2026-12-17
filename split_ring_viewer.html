@@ -62,7 +62,7 @@ button.lock{font-size:18px;min-width:48px;background:color-mix(in srgb,#1f8a4c 2
 button.lock[aria-pressed=true]{background:color-mix(in srgb,#c62f35 22%,var(--bg));border-color:color-mix(in srgb,#c62f35 60%,var(--bg))}
 .tip{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
 .err{padding:8px 10px;border-radius:4px;background:color-mix(in srgb,var(--bad) 16%,var(--bg));color:var(--ink);font-size:14px}
-.err[hidden],label[hidden]{display:none}
+.err[hidden],label[hidden],.row[hidden],div[hidden]{display:none}
 label.wide{display:block}label.wt{grid-column:1/-1}.hold{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.wtrow{display:flex;align-items:center;gap:6px}.wtrow input{flex:1}.wtrow output{min-width:3em;text-align:right;font-variant-numeric:tabular-nums}
 label.wide select{width:100%;font-variant-numeric:tabular-nums}
 .bar{display:block;position:relative;height:8px;border-radius:4px;background:var(--line);margin:4px 0 2px;overflow:hidden}
@@ -182,11 +182,13 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label><span class="tip" title="Smallest module your printer makes well, both stages. Sizing and Max efficiency stay at or above it. Empty = no limit">Smallest module, mm</span><input id="mmin" type="text" value="0.8" inputmode="decimal"></label>
       </div>
       <label class="chk"><input id="slv" type="checkbox"> <span class="tip" title="Elastomer shell on every planet's teeth, squeezed on both flanks: no backlash. The planet core prints thinner by the shell. Lips on the planet's outer end faces keep it on; the tube between the stages holds the inner ends">Planet sleeves</span></label>
-      <div class="row" id="slvrow" hidden>
+      <div id="slvrow" hidden>
         <label>Sleeve material<select id="slvmat"></select></label>
+        <div class="row">
         <label><span class="tip" title="Shell thickness on each flank. At least one nozzle line">Sleeve, mm</span><input id="slvt" type="text" value="0.4" inputmode="decimal"></label>
         <label><span class="tip" title="Squeeze on each flank when assembled. Empty = auto: the least that keeps both flanks touching at the working torque">Preload, mm</span><input id="slvp" type="text" value="" placeholder="auto" inputmode="decimal"></label>
         <label><span class="tip" title="Pitch and profile error of your printed parts. The squeeze swings by this much">Print error, mm</span><input id="slvtol" type="text" value="0.05" inputmode="decimal"></label>
+        </div>
       </div>
       <label>Gear material<select id="gmat"></select></label>
       <details><summary>Gear Material Overrides</summary>
@@ -281,7 +283,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/made_shape.js?v=d7c000de59"></script>
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
 <script src="lib/sleeve.js?v=028b654bbe"></script>
-<script src="split_ring/split_ring_calc.js?v=55e0650456"></script>
+<script src="split_ring/split_ring_calc.js?v=2dd122e394"></script>
 <script src="split_ring/split_ring_housing.js?v=aaaf241f52"></script>
 <script>
 {
@@ -490,10 +492,21 @@ function inset(pts, d) {
   let area = 0; const n = pts.length;
   for (let i = 0; i < n; i++) { const p = pts[i], q = pts[(i + 1) % n]; area += p.x * q.y - q.x * p.y; }
   const sgn = area > 0 ? 1 : -1;
-  return pts.map((p, i) => {
+  let out = pts.map((p, i) => {
     const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n], tx = b.x - a.x, ty = b.y - a.y, L = Math.hypot(tx, ty) || 1;
-    return new THREE.Vector2(p.x - sgn * d * ty / L, p.y + sgn * d * tx / L);
+    const v = new THREE.Vector2(p.x - sgn * d * ty / L, p.y + sgn * d * tx / L); v.src = p; return v;
   });
+  /* corners rounder than d turn inside out: drop points whose step runs against the
+   * outline's step there, until none does */
+  for (let pass = 0; pass < 8; pass++) {
+    const keep = out.filter((v, i) => {
+      const w = out[(i + 1) % out.length], p = v.src, q = w.src;
+      return (w.x - v.x) * (q.x - p.x) + (w.y - v.y) * (q.y - p.y) > 0;
+    });
+    if (keep.length === out.length || keep.length < 3) break;
+    out = keep;
+  }
+  return out;
 }
 /* sleeved planet: solid core, see-through shell, and a lip of the shell's thickness on the
  * outer end face (lipZ0 to lipZ0 + t) */

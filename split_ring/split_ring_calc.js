@@ -519,7 +519,7 @@
       } else Fsup[holder[st]] = Math.abs(R) / (2 * Math.tan(aw));
     }
     let sl = null, tipLoad = nearTip;
-    const UN_mm = dd => +dd.toFixed(2) + " mm";
+    const UN_mm = dd => +(dd >= 0.1 ? dd.toFixed(2) : dd.toPrecision(2)) + " mm";
     function bend(name, mem, z, mod, internal, mat, reversed) {
       const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem];
       if (!(Ftm > 0)) return;
