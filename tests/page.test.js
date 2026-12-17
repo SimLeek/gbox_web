@@ -167,3 +167,24 @@ test("page: an old cached script is named in the red bar, and a failing first si
   const fresh = load(path.join(__dirname, "..", "split_ring_viewer.html"));
   assert.ok(!fresh.els.pageerr || fresh.els.pageerr.hidden);
 });
+
+test("auto fields: open lock shows the auto or default value; typing locks; opening goes back", () => {
+  const {ctx, els} = load(PAGE);
+  const S = ctx.splitRing.strength();
+  assert.strictEqual(els["lock-pin"].textContent, "\u{1F513}");
+  assert.strictEqual(+els.pin.value, S.result.carrier.d, "pin shows its auto size");
+  assert.match(els.gB.value, /MPa$/, "bending limit shows the material's");
+  assert.match(els.swall.value, /^[0-9.]+$/);
+  const auto = S.result.carrier.d;
+  els.pin.value = String(auto + 1); els.pin.fire("change");
+  assert.strictEqual(els["lock-pin"].textContent, "\u{1F512}");
+  assert.strictEqual(ctx.splitRing.strength().result.carrier.d, auto + 1);
+  els["lock-pin"].onclick();
+  assert.strictEqual(ctx.splitRing.strength().result.carrier.d, auto);
+  assert.strictEqual(+els.pin.value, auto);
+  /* a save from before the locks: a typed value is kept as locked, an empty one is auto */
+  const old = load(PAGE, JSON.stringify({pin: "3", gB: "", mv: 2}));
+  assert.strictEqual(old.els["lock-pin"].textContent, "\u{1F512}");
+  assert.strictEqual(old.ctx.splitRing.strength().result.carrier.d, 3);
+  assert.strictEqual(old.els["lock-gB"].textContent, "\u{1F513}");
+});
