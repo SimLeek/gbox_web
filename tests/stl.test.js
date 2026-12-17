@@ -72,3 +72,16 @@ test("page: the STL button says why in the red bar when there are no part shapes
   assert.ok(!els.stlerr.hidden);
   assert.match(els.stlerr.textContent, /STL export failed: The 3D library did not load/);
 });
+
+test("page: STL folders split metal, printed, milled plastic and cast parts", () => {
+  const {load} = require("./page_shim.js");
+  const page = require("path").join(__dirname, "..", "split_ring_viewer.html");
+  const at = saved => load(page, JSON.stringify(Object.assign({mv: 2}, saved))).ctx.splitRing.stlFolder;
+  let f = at({gmat: "PETG (Ultimaker)", make: "print", cmat: "", slvmat: "Pebax 3533 (82A)"});
+  assert.deepEqual(["sun_1", "planet_2", "carrier_plate_top", "sun_2_cap", "carrier_pin_1", "sun_2_pin", "planet_1_lining", "planet_1_sleeve_2", "housing_sleeve_1"].map(f),
+    ["printed", "printed", "printed", "printed", "metal", "metal", "metal", "printed", "printed"]);
+  f = at({gmat: "PETG (Ultimaker)", make: "cnc", cmat: "Brass C360"});
+  assert.deepEqual(["ring_1", "carrier_plate_bottom"].map(f), ["milled_plastic", "metal"]);
+  f = at({gmat: "Aluminum 7075-T6 (milled)", make: "cnc", slvmat: "Silicone 30A (cast, Elastosil LR 3003/30)"});
+  assert.deepEqual(["ring_2", "planet_1", "planet_1_sleeve_1", "housing_sleeve_2"].map(f), ["metal", "metal", "cast", "metal"]);
+});

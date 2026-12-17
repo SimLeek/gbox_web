@@ -1575,6 +1575,16 @@ search();
 $("opt").onclick = () => { OPT = {max: true}; refresh(); };
 $("effchart").addEventListener("click", e => { const i = e.target && e.target.getAttribute && e.target.getAttribute("data-i"); if (i !== null && i !== undefined) pickFront(+i); });
 /* ---------- STL files: one per part, as made (the shapes drawn), at angle 0 ---------- */
+/* STL zip folder by how each part is made: metal (milled gears, pins, linings, metal
+ * plates), printed plastic, plastic milled when Made by is CNC, or cast (silicone, nitrile) */
+function stlFolder(file) {
+  const gear = MA.MATERIALS[$("gmat").value], sleeve = SL.SLEEVE_MATERIALS[$("slvmat").value];
+  const gearFolder = gear && gear.cnc ? "metal" : $("make").value === "cnc" ? "milled_plastic" : "printed";
+  if (/_pin(_|$)|_lining$/.test(file)) return "metal";
+  if (/^planet_\d+_sleeve_/.test(file)) return sleeve && sleeve.cast ? "cast" : "printed";
+  if (/^carrier_plate|^sun_2_cap/.test(file)) return $("cmat").value ? "metal" : gearFolder;
+  return gearFolder;
+}
 function stlParts() {
   if (!D) throw new Error("No design to export.");
   if (!driveOk(drive())) throw new Error("Fix the drive first: " + (driveErr(drive()) || "no valid drive") + ".");
@@ -1587,7 +1597,7 @@ function stlParts() {
   const gear = name("gmat") || "gear material", carrier = name("cmat") || gear, pin = name("pmat") || "pin metal";
   const isBought = c => c.material === mats.screw || c.material === mats.bearing;
   const meshes = (objs, keepIt) => { const out = []; for (const o of objs) if (o) o.traverse(c => { if (c.isMesh && !isBought(c) && keepIt(c)) out.push(c); }); return out; };
-  const add = (file, material, objs, keepIt) => { const m = meshes(objs, keepIt || (() => true)); if (m.length) list.push({file, material, meshes: m}); };
+  const add = (file, material, objs, keepIt) => { const m = meshes(objs, keepIt || (() => true)); if (m.length) list.push({file, folder: stlFolder(file), material, meshes: m}); };
   const notAxle = c => c.material !== mats.axle, axle = c => c.material === mats.axle;
   add("sun_1", gear, [parts.s1]);
   add("ring_1", gear, [parts.r1]);
@@ -1644,9 +1654,9 @@ function exportStl() {
     if (!(G.stl && G.stl.zip)) throw new Error("lib/stl.js did not load. Reload the page.");
     const list = stlParts(), title = [D.S1, D.P1, D.S2, D.P2].join("-");
     const bad = list.filter(p => !p.check.closed || p.check.volume <= 0);
-    const files = list.map(p => ({name: p.file + ".stl", data: G.stl.binary(p.tris, "gbox_web split ring " + title + " " + p.file + ", mm")}));
+    const files = list.map(p => ({name: p.folder + "/" + p.file + ".stl", data: G.stl.binary(p.tris, "gbox_web split ring " + title + " " + p.file + ", mm")}));
     const vol = p => p.check.volume / 1000;
-    const rows = ["file, material, shells, volume cm3, closed"].concat(list.map(p => [p.file + ".stl", p.material.replace(/,/g, ";"), p.check.shells, vol(p).toFixed(3), p.check.closed ? "yes" : "no"].join(", ")));
+    const rows = ["file, made, material, shells, volume cm3, closed"].concat(list.map(p => [p.folder + "/" + p.file + ".stl", p.folder, p.material.replace(/,/g, ";"), p.check.shells, vol(p).toFixed(3), p.check.closed ? "yes" : "no"].join(", ")));
     files.push({name: "parts.csv", data: Uint8Array.from(rows.join("\n") + "\n", ch => ch.charCodeAt(0) & 0x7f)});
     const blob = new Blob([G.stl.zip(files)], {type: "application/zip"}), a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = "split_ring_" + title + ".zip";
@@ -1660,7 +1670,7 @@ function exportStl() {
   } catch (e) { err.hidden = false; err.textContent = "STL export failed: " + e.message; return null; }
 }
 $("stl").addEventListener("click", exportStl);
-window.splitRing = {stlParts, exportStl, motion: () => motionOf(STR), optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
+window.splitRing = {stlParts, stlFolder, exportStl, motion: () => motionOf(STR), optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
   parseTarget, loadResult, results: () => LAST, driveErr: () => driveErr(drive()), speed: () => SPEED};
 try {
   if (!(window.THREE && THREE.OrbitControls)) throw new Error("no library");
