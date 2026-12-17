@@ -186,7 +186,11 @@
   /* smallest wall when the page gives none (params.smallestWall, mm): two printed lines of
    * the nozzle in p.make, or two 0.4 mm lines */
   const DEFAULT_SMALLEST_WALL_MM = 0.8;
-  const smallestWallOf = p => (p.smallestWall > 0 ? p.smallestWall : p.make && p.make.tool > 0 ? MS.smallestWall(p.make.method, p.make.tool) : DEFAULT_SMALLEST_WALL_MM);
+  const smallestWallOf = p => {
+    if (p.smallestWall > 0) return p.smallestWall;
+    const mk = p.make || {}, nozzle = mk.nozzle > 0 ? mk.nozzle : mk.method === "print" && mk.tool > 0 ? mk.tool : 0;
+    return mk.method === "cnc" || !(nozzle > 0) ? DEFAULT_SMALLEST_WALL_MM : MS.smallestWall("print", nozzle);
+  };
 
   function kOf(S1, P1, S2, P2) {
     return {s1: -P1 / S1, r1: P1 / (2 * P1 + S1), s2: -P2 / S2, r2: P2 / (2 * P2 + S2), c: 0};
@@ -332,6 +336,33 @@
       s2: GL.contactRatios(S2, P2, false, g.s2), r2: GL.contactRatios(P2, R2, true, g.r2)};
     return {method, tool, gears, g, cr};
   }
+
+  /* standard tool sizes (mm), and how far under its limit a tool should stay: printed
+   * lines run 100 to 120% of the nozzle, and an end mill wobbles (runout) and bends */
+  const NOZZLES_MM = [0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.2];
+  const END_MILLS_MM = [0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12];
+  const TOOL_MARGIN = {nozzle: 0.2, mill: 0.1};
+  /* largest nozzle and end mill (mm) the teeth at p.m1 allow. Print: no tooth lost and
+   * every contact ratio at least MIN_CONTACT. CNC: that, and no mating tip reaches a
+   * filled root. Print, then CNC: the printed tooth must still exist (the mill trims the
+   * extra the slicer adds on outside corners), the end mill as for CNC. */
+  function toolLimits(p) {
+    const {S1, P1, S2, P2} = p, m1 = p.m1, m2 = m1 * (S1 + P1) / (S2 + P2), sh = shiftSet(S1, P1, S2, P2, p.shift, p.sun2);
+    const keys = p.sun2 ? ["s1", "r1", "s2", "r2"] : ["s1", "r1", "r2"];
+    const made = (method, tool) => madeMeshes({S1, P1, S2, P2, make: {method, tool}}, sh, m1, m2);
+    const whole = q => !Object.values(q.gears).some(G => G.gone);
+    const meshes = q => whole(q) && keys.every(k => q.cr[k].ea >= MIN_CONTACT);
+    const clear = q => meshes(q) && keys.every(k => !(q.cr[k].reach1 > 1) && !(q.cr[k].reach2 > 1));
+    const largest = (method, ok) => {
+      let lo = 0, hi = 4 * Math.max(m1, m2);
+      if (ok(made(method, hi))) return hi;
+      for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (ok(made(method, mid))) lo = mid; else hi = mid; }
+      return lo;
+    };
+    return {nozzle: largest("print", p.make && p.make.method === "print+cnc" ? whole : meshes), mill: largest("cnc", clear)};
+  }
+  /* the largest standard size at least margin under the limit (mm), or 0 */
+  const pickTool = (limit, sizes, margin) => sizes.filter(d => d <= limit * (1 - margin) + 1e-9).pop() || 0;
 
   /* full analysis at module m1 (mm), face width b (mm), wall t (mm) */
   function analyse(p) {
@@ -961,7 +992,7 @@
     return out;
   }
 
-  const api = {boreSpread, madeMeshes, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
+  const api = {boreSpread, madeMeshes, toolLimits, pickTool, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;

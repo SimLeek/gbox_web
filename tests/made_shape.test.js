@@ -124,14 +124,37 @@ test("a big end mill fills roots far enough that mating tips run into them", () 
   assert.ok(SR.analyse(fast({make: {method: "cnc", tool: 1}})).checks.filter(c => c.kind === "made").every(c => c.sf >= 1.5), "1 mm end mill passes");
 });
 
-test("page: Made by switches the tool label, sets the wall placeholder, and a missing tool shows in the red bar", () => {
+test("tool limits: largest nozzle and end mill whose teeth still mesh, and the auto pick a margin under", () => {
+  const p = {S1: 23, P1: 39, S2: 25, P2: 37, m1: 0.8, shift: {s1: 0.6, p1: 0.7, p2: 0.7}, sun2: true};
+  const L = SR.toolLimits(p), sh = SR.shiftSet(23, 39, 25, 37, p.shift, true), m2 = 0.8 * 62 / 62;
+  assert.ok(Math.abs(L.nozzle - 0.437) < 0.005, "nozzle max " + L.nozzle + " mm");
+  assert.ok(Math.abs(L.mill - 0.705) < 0.005, "end mill max " + L.mill + " mm");
+  /* the nozzle limit sits where the worst mesh's contact ratio reaches its floor */
+  const worst = tool => Math.min(...Object.values(SR.madeMeshes({S1: 23, P1: 39, S2: 25, P2: 37, make: {method: "print", tool}}, sh, 0.8, m2).cr).map(c => c.ea));
+  assert.ok(worst(L.nozzle * 0.99) >= 1.1 && worst(L.nozzle * 1.01) < 1.1);
+  assert.strictEqual(SR.pickTool(L.nozzle, SR.NOZZLES_MM, SR.TOOL_MARGIN.nozzle), 0.3);
+  assert.strictEqual(SR.pickTool(L.mill, SR.END_MILLS_MM, SR.TOOL_MARGIN.mill), 0.6);
+  assert.strictEqual(SR.pickTool(0.1, SR.NOZZLES_MM, 0.2), 0);
+  /* print, then CNC: the nozzle only has to leave each tooth there */
+  assert.ok(SR.toolLimits(Object.assign({make: {method: "print+cnc"}}, p)).nozzle > 3 * L.nozzle);
+});
+
+test("page: Made by shows the nozzle, the end mill or both, auto sizes them, and warns in the red bar", () => {
   const {ctx, els} = load(path.join(__dirname, "..", "split_ring_viewer.html"));
-  els.make.value = "cnc"; els.tool.value = "1"; ctx.refresh();
-  assert.match(els.toollabel.textContent, /End mill/);
-  els.make.value = "print"; els.tool.value = "0.6"; ctx.refresh();
-  assert.match(els.toollabel.textContent, /Nozzle/);
+  const set = (make, nozzle, mill) => { els.make.value = make; els.nozzle.value = nozzle; els.mill.value = mill; ctx.refresh(); };
+  set("cnc", "", "");
+  assert.strictEqual(els.nozzlebox.hidden, true); assert.strictEqual(els.millbox.hidden, false);
+  assert.match(els.mill.placeholder, /^[0-9.]+ auto$/);
+  set("print+cnc", "", "");
+  assert.strictEqual(els.nozzlebox.hidden, false); assert.strictEqual(els.millbox.hidden, false);
+  assert.match(els.nozzle.placeholder, /^[0-9.]+ auto$/);
+  set("print", "", "");
+  assert.strictEqual(els.millbox.hidden, true);
+  assert.strictEqual(els.sizeerr.hidden, true, els.sizeerr.textContent);
+  set("print", "0.6", "");
   assert.match(els.swall.placeholder, /1\.2/);
-  els.tool.value = ""; ctx.refresh();
-  assert.match(els.sizeerr.textContent, /nozzle/i);
+  assert.match(els.sizeerr.textContent, /Nozzle 0\.6 mm is within 20% of its [0-9.]+ mm max/);
   assert.strictEqual(els.sizeerr.hidden, false);
+  set("print", "-1", "");
+  assert.match(els.sizeerr.textContent, /above 0 mm, or empty for auto/);
 });
