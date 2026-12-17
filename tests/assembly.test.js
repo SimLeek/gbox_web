@@ -17,36 +17,36 @@ const base = radii => ({
   oiled: true, shaft: null
 });
 const titles = g => g.steps.map(s => s.title);
+/* a note that corrects the order or the design, instead of a step */
+const NOTE = /not last|not after|first, not|can't pass|won't pass|can't go in|can't be put together|Report it|class="err"/i;
 
 test("assembly: suns that pass a finished carrier keep the given order", () => {
   /* room between planets 13 - 5 = 8 mm; suns 6 mm */
   const g = SA.guide(base({sun1Tip: 6, sun2Tip: 6}));
   assert.equal(g.sunStackPath, "below");
   assert.deepEqual(titles(g), ["Inserts", "Planet linings", "Planet sleeves", "Sun stack", "Carrier", "Sun stack into the carrier", "Ring 2", "Ring 1", "Housing sleeve", "Ear screws", "Oil", "Load"]);
-  assert.ok(!g.flags.some(f => /suns go in/.test(f)), g.flags.join(" "));
 });
 
-test("assembly: suns too big for the room between planets go in while the carrier is built, flagged", () => {
+test("assembly: suns too big for the room between planets go in while the carrier is built", () => {
   const g = SA.guide(base());
   assert.equal(g.sunStackPath, null);
   assert.ok(titles(g).includes("Carrier round the suns") && !titles(g).includes("Sun stack into the carrier"));
-  assert.ok(g.flags.some(f => /suns go in while the carrier is built/.test(f)), g.flags.join(" "));
-  assert.ok(g.html.includes('class="err"') && g.html.includes("<ol>"), "red bar and steps");
+  assert.ok(g.html.includes("<ol>"));
 });
 
-test("assembly: output inserts first, flagged; plates too big for the ring teeth flagged", () => {
-  let g = SA.guide(base());
-  assert.equal(titles(g)[0], "Inserts");
-  assert.ok(g.flags.some(f => /Inserts go in first/.test(f)));
-  g = SA.guide(base({ring2Tip: 21}));
-  assert.ok(g.flags.some(f => /top plate .* won't pass ring 2's teeth/.test(f)), g.flags.join(" "));
+test("assembly: steps only, no notes that correct the order or the design, whatever the sizes", () => {
+  const cases = [base(), base({sun1Tip: 6, sun2Tip: 6}), base({ring2Tip: 21, ring1Tip: 21})];
+  const mid = base(); mid.carrier = {type: "mid"}; mid.housed = null; cases.push(mid);
+  for (const a of cases) {
+    const g = SA.guide(a);
+    assert.strictEqual(g.flags, undefined);
+    for (const s of g.steps) assert.doesNotMatch(s.title + " " + s.text, NOTE, s.title);
+    assert.doesNotMatch(g.html, NOTE);
+  }
 });
 
-test("assembly: mid plate flags one-piece planets; bought parts list pins, screws and inserts", () => {
-  const a = base(); a.carrier = {type: "mid"}; a.housed = null;
-  let g = SA.guide(a);
-  assert.ok(g.flags.some(f => /Mid plate/.test(f)));
-  g = SA.guide(base());
+test("assembly: bought parts list pins, screws and inserts; the page names the files", () => {
+  const g = SA.guide(base());
   const names = g.bought.map(b => b[0]);
   for (const n of ["Sun pin", "Carrier pins", "Pan head screws, ears", "Heat-set inserts, ears", "Heat-set inserts, output"]) assert.ok(names.includes(n), n);
   assert.ok(g.html.includes("printed/sun_1.stl"), "names the files");

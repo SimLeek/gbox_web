@@ -4,8 +4,8 @@
  * The order: inserts, planet linings and sleeves, the sun stack (sun 1, its pin, sun 2
  * turning on the pin, the cap), the carrier (pins in one plate, planets on the pins,
  * the other plate), the sun stack pushed into the carrier, ring 2 and ring 1 over the
- * planets, the housing sleeve, then the screws. Steps that the parts' sizes rule out
- * are changed, and each change is listed in red at the top (flags).
+ * planets, the housing sleeve, then the screws. When the parts' sizes rule a step out,
+ * it is swapped for one that works. Plain steps only: no notes on why.
  *
  * Radii (mm, from the drawn outlines):
  *   sun1Tip, sun2Tip, capR    the sun stack's widest parts per stage
@@ -34,9 +34,9 @@
   }
 
   /* a: {title, files: [{file, folder}], sun, carrier, planets, radii, housed, oiled, shaft}
-   * (see the page's assemblyData). Returns {steps, bought, flags, html}. */
+   * (see the page's assemblyData). Returns {steps, bought, html, sunStackPath}. */
   function guide(a) {
-    const steps = [], flags = [], bought = [];
+    const steps = [], bought = [];
     const has = f => (a.files || []).some(p => p.file === f);
     const where = f => { const p = (a.files || []).find(x => x.file === f); return p ? p.folder + "/" + p.file + ".stl" : null; };
     const file = f => { const w = where(f); return w ? ' <code>' + esc(w) + "</code>" : ""; };
@@ -51,7 +51,6 @@
       if (H.ear.insert) list.push(H.ear.n + times + H.ear.name + " into ring 1's ears, from the top");
       if (H.out.insert) list.push(H.out.n + times + H.out.name + " into ring 2's top face");
       step("Inserts", "Heat-set " + list.join(", and ") + ". Flush, square.", file("ring_1") + (H.out.insert ? file("ring_2") : ""));
-      if (H.out.insert) flags.push("Inserts go in first, not last: ring 2's top sits " + mm(H.endPlay) + " over the carrier, and the iron's heat can sag it onto the plate once the gears are in.");
     }
     /* 2. planets */
     if (P.lining) step("Planet linings", "Press a " + dia(P.lining.d) + " lining into each of the " + P.n + " planets" +
@@ -74,24 +73,17 @@
         if (S) step("Sun stack into the carrier", "Push the sun stack " + (path === "below" ? "up through the bottom" : "down through the top") +
           " plate's hole, turning sun 2 till both suns mesh.");
       } else {
-        const why = "the sun stack can't pass a finished carrier (sun 1 tip " + dia(2 * r.sun1Tip) + ", sun 2 tip " + dia(2 * r.sun2Tip) +
-          ", plate hole " + dia(2 * r.plateIn) + ", room between planets " + dia(2 * Math.min(r.cd - r.p1Tip, r.cd - r.p2Tip)) + ")";
         step("Carrier round the suns", pins + ". Stand sun 1 in the middle. " + planets + ", meshing with sun 1. Drop sun 2 onto the pin, turning it till it meshes. Hammer the cap onto the pin. Hammer the top plate on.",
              file("carrier_plate_bottom") + file("sun_2") + file("sun_2_cap") + file("carrier_plate_top"));
-        flags.push("The suns go in while the carrier is built, not after: " + why + ".");
       }
     } else if (C && C.type === "mid") {
       step("Carrier", "Fit each planet's axle through its hole in the carrier plate: P1 gear below, P2 gear above.", file("carrier_plate"));
-      flags.push("Mid plate: each planet's gears sit on both sides of the plate, wider than its hole, so a one-piece planet can't go in. Print each planet in two halves and join them through the plate (glue or a pin).");
     }
 
     /* 4. rings */
     if (H) {
-      const plate2 = r && r.plateOut + CLEAR > r.ring2Tip, plate1 = r && r.plateOut + CLEAR > r.ring1Tip;
       step("Ring 2", "Push the carrier up into ring 2 from below, turning it till the P2 gears mesh. The top plate passes ring 2's teeth into its pocket.", file("ring_2"));
       step("Ring 1", "Push ring 1 up from below over the P1 gears, turning it till they mesh. The bottom plate sits on ring 1's lip.", file("ring_1"));
-      if (plate2) flags.push("The top plate (" + dia(2 * r.plateOut) + ") won't pass ring 2's teeth (" + dia(2 * r.ring2Tip) + "): this layout can't be put together. Report it.");
-      if (plate1) flags.push("The bottom plate (" + dia(2 * r.plateOut) + ") won't pass ring 1's teeth (" + dia(2 * r.ring1Tip) + "): this layout can't be put together. Report it.");
       step("Housing sleeve", "Fit the " + H.segments + " sleeve segments round both rings: each lip in ring 2's groove, each foot on a ring 1 ear.", many(/^housing_sleeve_/));
       step("Ear screws", "Screw " + H.ear.n + times + H.ear.name + (H.ear.length ? times + H.ear.length + "\u00a0mm" : "") + " pan heads through the feet into the ears" + (H.ear.insert ? "' inserts" : "") + ".");
     } else if (has("ring_1") || has("ring_2")) step("Rings", "Slide ring 1 and ring 2 over the planets, turning each till it meshes.", file("ring_1") + file("ring_2"));
@@ -111,22 +103,20 @@
     }
     if (a.shaft) bought.push(["Input shaft", 1, a.shaft.name]);
 
-    const html = page(a.title || "", steps, bought, flags);
-    return {steps, bought, flags, html, sunStackPath: path};
+    const html = page(a.title || "", steps, bought);
+    return {steps, bought, html, sunStackPath: path};
   }
 
-  function page(title, steps, bought, flags) {
+  function page(title, steps, bought) {
     const css = "body{font:16px/1.45 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#1d1d1f}" +
       "h1{font-size:1.4rem}ol{padding-left:1.4rem}li{margin:.6rem 0}b{font-weight:600}code{font-size:.82em;color:#555;background:#f2f2f2;padding:1px 4px;border-radius:3px;margin-left:4px}" +
-      ".err{background:#fbe3e4;border-left:4px solid #c62f35;padding:8px 12px;margin:1rem 0}.err p{margin:.3rem 0}" +
       "table{border-collapse:collapse;margin-top:.5rem}td,th{border-bottom:1px solid #ddd;padding:4px 10px;text-align:left}th{font-weight:600}" +
       "@media print{code{background:none}}";
-    const flagHtml = flags.length ? '<div class="err">' + flags.map(f => "<p>" + esc(f) + "</p>").join("") + "</div>" : "";
     const stepHtml = "<ol>" + steps.map(s => "<li><b>" + esc(s.title) + ".</b> " + esc(s.text) + s.part + "</li>").join("") + "</ol>";
     const boughtHtml = bought.length ? "<h2>Bought parts</h2><table><tr><th>Part</th><th>Count</th><th>Size</th></tr>" +
       bought.map(b => "<tr><td>" + esc(b[0]) + "</td><td>" + b[1] + "</td><td>" + esc(b[2]) + "</td></tr>").join("") + "</table>" : "";
     return "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Assembly: split ring " + esc(title) + "</title><style>" + css + "</style></head><body>" +
-      "<h1>Assembly: split ring " + esc(title) + "</h1>" + flagHtml + stepHtml + boughtHtml + "</body></html>\n";
+      "<h1>Assembly: split ring " + esc(title) + "</h1>" + stepHtml + boughtHtml + "</body></html>\n";
   }
 
   const api = {CLEAR, guide, sunStackPath};

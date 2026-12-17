@@ -306,7 +306,8 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/sleeve.js?v=62c928cf76"></script>
 <script src="split_ring/split_ring_calc.js?v=badad03f42"></script>
 <script src="split_ring/split_ring_housing.js?v=21683fb651"></script>
-<script src="split_ring/split_ring_assembly.js?v=ddf362ffd3"></script>
+<script src="split_ring/split_ring_assembly.js?v=646aec2f8b"></script>
+<script src="split_ring/split_ring_report.js?v=8f0794a489"></script>
 <script>
 {
 const TAU = Math.PI * 2, BL = 0.1;
@@ -1503,7 +1504,8 @@ function UNITS_PCT(x) {
 }
 
 /* ---------- wiring ---------- */
-function save() { try { const o = Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])); o.locks = LOCK; o.soft = SOFT; o.units = UNIT; o.mv = 2; localStorage.setItem("splitring", JSON.stringify(o)); } catch (e) {} }
+function savedState() { const o = Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])); o.locks = LOCK; o.soft = SOFT; o.units = UNIT; o.mv = 2; return o; }
+function save() { try { localStorage.setItem("splitring", JSON.stringify(savedState())); } catch (e) {} }
 function restore() {
   try {
     const s = JSON.parse(localStorage.getItem("splitring") || "{}");
@@ -1675,6 +1677,29 @@ function assemblyData(list) {
   return {title: [D.S1, D.P1, D.S2, D.P2].join("-"), files: list.map(p => ({file: p.file, folder: p.folder})), sun: S, carrier: C, planets, radii, housed,
           oiled: $("oil").checked, shaft: null};
 }
+/* what the design file (split_ring/split_ring_report.js) needs: every input as the page
+ * shows it, the two result lists and the red bars. The view controls are left out. */
+const VIEW_ONLY = new Set(["spd", "fade", "expl"]);
+function designData() {
+  const fields = [];
+  for (const id of inputs) {
+    const e = $(id);
+    if (VIEW_ONLY.has(id) || !e) continue;
+    const box = e.closest ? e.closest("label") : null;
+    if (e.closest && e.closest("[hidden]")) continue;
+    let label = e.getAttribute && e.getAttribute("aria-label");
+    if (!label && box) label = Array.from(box.childNodes).filter(n => n !== e && !(n.contains && n.contains(e)) && !/^(SELECT|INPUT|BUTTON)$/.test(n.nodeName)).map(n => n.textContent).join(" ");
+    if (!label && box) label = Array.from(box.querySelectorAll(".tip")).map(n => n.textContent).join(" ");
+    const legend = e.closest && e.closest("fieldset") ? e.closest("fieldset").querySelector("legend") : null;
+    const value = e.type === "checkbox" ? (e.checked ? "yes" : "no") : e.options && e.selectedIndex >= 0 ? e.options[e.selectedIndex].text : e.value;
+    fields.push({group: legend ? legend.textContent.trim() : "", label: String(label || id).replace(/\s+/g, " ").trim(), value: String(value),
+                 auto: (id in LOCK && !LOCK[id]) || (id in SOFT && !SOFT[id])});
+  }
+  const errors = ["pageerr", "driveerr", "sizeerr"].filter(i => !$(i).hidden).map(i => $(i).textContent.trim());
+  if (!$("warn").hidden) errors.push($("warntxt").textContent.trim());
+  return {title: D ? [D.S1, D.P1, D.S2, D.P2].join("-") : "", exported: new Date().toISOString(), ratio: $("bigratio").textContent, fields,
+          checks: $("checks").innerHTML, strength: $("strength").innerHTML, errors, saved: savedState()};
+}
 /* text to UTF-8 bytes */
 const utf8 = text => Uint8Array.from(unescape(encodeURIComponent(text)), ch => ch.charCodeAt(0));
 function exportStl() {
@@ -1690,6 +1715,10 @@ function exportStl() {
     files.push({name: "parts.csv", data: Uint8Array.from(rows.join("\n") + "\n", ch => ch.charCodeAt(0) & 0x7f)});
     const guide = G.splitAssembly ? G.splitAssembly.guide(assemblyData(list)) : null;
     if (guide) files.push({name: "assembly.html", data: utf8(guide.html)});
+    if (G.splitReport) {
+      const design = G.splitReport.report(designData());
+      files.push({name: "design/design.json", data: utf8(design.json)}, {name: "design/design.html", data: utf8(design.html)});
+    }
     const blob = new Blob([G.stl.zip(files)], {type: "application/zip"}), a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = "split_ring_" + title + ".zip";
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -1702,7 +1731,7 @@ function exportStl() {
   } catch (e) { err.hidden = false; err.textContent = "STL export failed: " + e.message; return null; }
 }
 $("stl").addEventListener("click", exportStl);
-window.splitRing = {stlParts, stlFolder, exportStl, assembly: () => G.splitAssembly.guide(assemblyData(stlParts())), motion: () => motionOf(STR), optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
+window.splitRing = {stlParts, stlFolder, exportStl, designData, assembly: () => G.splitAssembly.guide(assemblyData(stlParts())), motion: () => motionOf(STR), optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
   parseTarget, loadResult, results: () => LAST, driveErr: () => driveErr(drive()), speed: () => SPEED};
 try {
   if (!(window.THREE && THREE.OrbitControls)) throw new Error("no library");
