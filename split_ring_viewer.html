@@ -62,7 +62,7 @@ button.lock{font-size:18px;min-width:48px;background:color-mix(in srgb,#1f8a4c 2
 button.lock[aria-pressed=true]{background:color-mix(in srgb,#c62f35 22%,var(--bg));border-color:color-mix(in srgb,#c62f35 60%,var(--bg))}
 .tip{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
 .err{padding:8px 10px;border-radius:4px;background:color-mix(in srgb,var(--bad) 16%,var(--bg));color:var(--ink);font-size:14px}
-.err[hidden]{display:none}
+.err[hidden],label[hidden]{display:none}
 label.wide{display:block}label.wt{grid-column:1/-1}.hold{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.wtrow{display:flex;align-items:center;gap:6px}.wtrow input{flex:1}.wtrow output{min-width:3em;text-align:right;font-variant-numeric:tabular-nums}
 label.wide select{width:100%;font-variant-numeric:tabular-nums}
 .bar{display:block;position:relative;height:8px;border-radius:4px;background:var(--line);margin:4px 0 2px;overflow:hidden}
@@ -150,7 +150,12 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label><span class="tip" title="Worst planet's load vs an even share. 1 = even">Load sharing, x</span><input id="ks" type="text" value="1" inputmode="decimal"></label>
       </div>
       <div class="row">
-        <label><span class="tip" title="Thinnest wall your printer or CNC makes reliably. 0.4 mm nozzle: about 2 lines">Smallest wall, mm</span><input id="swall" type="text" value="0.8" inputmode="decimal"></label>
+        <label><span class="tip" title="Print: the nozzle rounds tooth tips. CNC: the end mill fills tooth roots. Print, then CNC: as drawn, if the slicer adds material on outside corners only and the end mill trims it back">Made by</span><select id="make"><option value="print" selected>Print</option><option value="cnc">CNC</option><option value="print+cnc">Print, then CNC</option></select></label>
+        <label id="nozzlebox"><span class="tip" id="nozzlelabel" title="Rounds outside corners to half of it. Empty = auto">Nozzle, mm</span><input id="nozzle" type="text" value="" placeholder="auto" inputmode="decimal"></label>
+        <label id="millbox" hidden><span class="tip" id="milllabel" title="Fills inside corners to half of it. Empty = auto">End mill, mm</span><input id="mill" type="text" value="" placeholder="auto" inputmode="decimal"></label>
+      </div>
+      <div class="row">
+        <label><span class="tip" title="Thinnest wall your printer or CNC makes reliably. Empty = auto: 2 nozzle lines, or 0.8 mm for CNC">Smallest wall, mm</span><input id="swall" type="text" value="" placeholder="auto" inputmode="decimal"></label>
         <label><span class="tip" title="Least material between a screw hole and an edge or the next hole, for your tolerances">Screw edge, mm</span><input id="sedge" type="text" value="2" inputmode="decimal"></label>
       </div>
       <div class="row">
@@ -203,7 +208,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
           <label><span class="tip" title="Thermal conductivity of the carrier plates">Conductivity, W/mK</span><input id="cK" type="text"></label>
         </div>
       </details>
-      <p class="note" id="sizemsg"></p>
+      <p class="note" id="sizemsg" hidden></p>
     </fieldset>
     <fieldset><legend>Design</legend>
       <div class="row">
@@ -266,13 +271,14 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/gear_strength.js?v=c085352e57"></script>
 <script src="lib/housing.js?v=b171bfb5e4"></script>
 <script src="lib/profile_shift.js?v=81f560a79a"></script>
-<script src="lib/gear_losses.js?v=f3fd5fe4c5"></script>
-<script src="split_ring/split_ring_calc.js?v=6bd6dea222"></script>
+<script src="lib/made_shape.js?v=d7c000de59"></script>
+<script src="lib/gear_losses.js?v=b8cdb085a5"></script>
+<script src="split_ring/split_ring_calc.js?v=079e79090b"></script>
 <script src="split_ring/split_ring_housing.js?v=aaaf241f52"></script>
 <script>
 {
-const TAU = Math.PI * 2, ALPHA = 20 * Math.PI / 180, BL = 0.1;
-const G = window.gbox, UN = G.units, MA = G.materials, SR = G.splitRing, SH = G.splitHousing;
+const TAU = Math.PI * 2, BL = 0.1;
+const G = window.gbox, UN = G.units, MA = G.materials, SR = G.splitRing, SH = G.splitHousing, MS = G.madeShape;
 const $ = id => document.getElementById(id);
 /* any error the page hits shows at the top with its details, not only in the console */
 const showPageError = (function () {
@@ -322,33 +328,13 @@ function fmtRatio(r, sig) {
   return a < 1 ? sg + f(1 / a) + " : 1" : sg + "1 : " + f(a);
 }
 
-/* ---------- involute outlines (same as split_ring_model.py) ---------- */
-const inv = a => Math.tan(a) - a;
-function half(r, rb, rp, s) {
-  r = Math.max(r, rb);
-  const ar = Math.acos(Math.min(1, rb / r));
-  return Math.max(s / (2 * rp) + inv(ALPHA) - inv(ar), 0);
-}
-/* x: profile shift, ha: addendum (both in modules). Ring: x moves its teeth outward. */
+/* ---------- involute outlines (as drawn, the same as split_ring_model.py) ---------- */
+/* x: profile shift, ha: addendum (both in modules). Ring: x moves its teeth outward.
+ * Drawn as made (lib/made_shape.js): printed tips rounded, milled roots filled. */
+let MAKE = {method: "print", tool: 0.4, nozzle: 0.4, mill: 0}, AUTO_M0 = null;
 function outline(z, m, internal, x, ha) {
-  x = x || 0; ha = ha === undefined ? 1 : ha;
-  const rp = m * z / 2, rb = rp * Math.cos(ALPHA), bl = BL * m, sh = 2 * x * m * Math.tan(ALPHA);
-  const lo = internal ? rp - (1 - x) * m : rp - (1.25 - x) * m, hi = internal ? rp + (1.25 + x) * m : rp + (ha + x) * m;
-  const s = Math.PI * m / 2 + (internal ? bl / 2 + sh : -bl / 2 + sh);
-  const NI = 7, pts = [], step = TAU / z;
-  const radii = Array.from({length: NI}, (_, i) => lo + (hi - lo) * i / (NI - 1));
-  const push = (t, r) => pts.push(new THREE.Vector2(r * Math.cos(t), r * Math.sin(t)));
-  for (let i = 0; i < z; i++) {
-    const c = i * step;
-    radii.forEach(r => push(c - half(r, rb, rp, s), r));
-    const b = half(hi, rb, rp, s);
-    push(c, hi);
-    radii.slice().reverse().forEach(r => push(c + half(r, rb, rp, s), r));
-    const b0 = half(lo, rb, rp, s);
-    for (const f of [1 / 3, 2 / 3]) push(c + b0 + (step - 2 * b0) * f, lo);
-    void b;
-  }
-  return pts;
+  const g = MS.gear(z, m, internal, x || 0, ha === undefined ? 1 : ha, MAKE.method, MAKE.tool, BL * m);
+  return MS.outline(g, g.trim ? 12 : 7).map(([px, py]) => new THREE.Vector2(px, py));
 }
 
 /* ---------- tooth phases ---------- */
@@ -377,7 +363,7 @@ const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "hs1", "hs2", "hr1", "hr2", "hcar", "wt",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2, sh) {
@@ -737,6 +723,13 @@ function renderChecks() {
     ["P2 offset from P1, by planet", offs.map(o => o.toFixed(1)).join(", ") + " deg"],
     ["Planet counts this design fits", okN.length ? okN.join(", ") : '<span class="bad">none from 2 to 12</span>'],
     ["Undercut", (() => { const u = D.sh.problems.filter(pr => pr.kind === "undercut").length; return u ? '<span class="bad">' + u + " gear" + (u > 1 ? "s" : "") + "</span>" : ok(true, "none"); })()],
+    ['<span class="tip" title="Shape the tool makes: the efficiency and checks use it, and the 3D view draws it">Made shape</span>', (() => {
+      const M = STR && STR.result.made;
+      if (!M) return "as drawn";
+      const gs = Object.values(M.gears), tipMm = Math.max(...gs.map(g => g.tipLoss)), rootMm = Math.max(...gs.map(g => g.rootRise));
+      const gone = gs.some(g => g.gone);
+      return (gone ? '<span class="bad">teeth thinner than the tool</span>' : M.method === "print" ? "tips up to " + UN.fmt(tipMm, 3) + " mm shorter" : "roots filled up to " + UN.fmt(rootMm, 3) + " mm");
+    })()],
     ['<span class="tip" title="Carrier held in slots in ring 1 and ring 2, sleeve holding ring 2 on ring 1, ring 1 ears for a housing, output holes in ring 2. Turned through every direction and upside down in Genesis (split_ring_genesis.py) without any part leaving its place">Housing</span>',
      D.HZ ? ok(true, "complete configuration: carrier slots, sleeve, ring 1 ears, " + D.HZ.screws.out.n + " output holes; held together in the Genesis hold and flip tests (12-8-22-14 and 25-37-20-34)")
           : "not modeled for this drive; only sun 1 in, ring 1 held, ring 2 out with a pin carrier"]
@@ -749,7 +742,7 @@ function renderChecks() {
 let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
-const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", sedge: "plain",
+const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", nozzle: "plain", mill: "plain", sedge: "plain",
               gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", mp: "plain", mj: "plain", lj: "plain", ol: "plain", ov: "plain", tmin: "plain", tmax: "plain", mmin: "plain", life: "plain"};
 const UNIT = {};
 function setLock(f, on) {
@@ -852,13 +845,20 @@ function sizeDesign() {
   const gearMat = material("gmat", "gE", "gB", "gC", "gH", "gK"), pinMat = pinMaterial(), plateMat = plateMaterial(gearMat), lining = liningIn();
   const rpm = val("rpm"), mu = val("mu"), amb = val("amb"), hc = val("hc");
   const target = val("tsf"), ks = val("ks"), m1 = val("m1"), od = val("od"), b = val("h"), t = val("t");
-  const smallestWall = val("swall"), screwEdge = val("sedge");
+  const method = $("make").value, screwEdge = val("sedge");
+  const usesNozzle = method !== "cnc", usesMill = method !== "print";
+  $("nozzlebox").hidden = !usesNozzle; $("millbox").hidden = !usesMill;
+  const typed = id => ($(id).value.trim() ? val(id) : null);  /* null = auto */
+  const nozzleIn = usesNozzle ? typed("nozzle") : null, millIn = usesMill ? typed("mill") : null;
+  const toolBad = (usesNozzle && nozzleIn !== null && !(nozzleIn > 0)) || (usesMill && millIn !== null && !(millIn > 0));
   const Tin = val("tin", LOCK.tin), Tout = val("tout", LOCK.tout);
   const good = x => x > 0;
   const T = LOCK.tin ? Tin : Tout;
   if (!good(T)) { msg.textContent = "Enter the " + (LOCK.tin ? "input" : "output") + " torque, like 5 Nm."; return; }
   if (!good(target) || !good(ks)) { msg.textContent = "Target SF and load sharing must be above 0."; return; }
-  if (!good(smallestWall) || !good(screwEdge)) { msg.textContent = "Smallest wall and screw edge must be above 0 mm."; return; }
+  const swallIn = typed("swall");
+  if ((swallIn !== null && !good(swallIn)) || !good(screwEdge)) { msg.textContent = "Smallest wall and screw edge must be above 0 mm."; return; }
+  if (toolBad) { msg.textContent = "Nozzle and end mill must be above 0 mm, or empty for auto."; return; }
   const shift = pickShift(S1, P1, S2, P2, N, d, good(mu) ? mu : 0, sun2), sh0 = SR.shiftSet(S1, P1, S2, P2, shift, sun2, N);
   const p = {S1, P1, S2, P2, N, sun2, shift, carrier: ctype(), pin: pinMm(), target, drive: d, loadShare: ks, nearTip: $("tip").checked, gearMat, pinMat, plateMat, lining,
              m1: good(m1) ? m1 : 1, b: good(b) ? b : 8, t: good(t) ? t : 3,
@@ -867,11 +867,35 @@ function sizeDesign() {
              minModule: val("mmin") > 0 ? val("mmin") : 0, speedUp: {min: val("tmin") > 0 ? val("tmin") : 0, max: val("tmax") > 0 ? val("tmax") : 0},
              motor: {powerW: val("mp") > 0 ? val("mp") : 0, rotorJ: val("mj") > 0 ? val("mj") * 1e-4 : 0, loadJ: val("lj") > 0 ? val("lj") : 0},
              bearing: $("brg").value === "needle" ? "needle" : "plain", lifeH: good(val("life")) ? val("life") : 2000,
-             smallestWall, screwEdge};
+             smallestWall: swallIn || SR.DEFAULT_SMALLEST_WALL_MM, screwEdge, make: {method: "print+cnc"}};
   if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
+  /* tools: a typed size holds; an empty one takes the largest standard size a margin
+   * under its limit, at the module sizing gives the drawn teeth */
+  const autoNozzle = usesNozzle && nozzleIn === null, autoMill = usesMill && millIn === null;
+  let nozzle = usesNozzle ? nozzleIn : 0, mill = usesMill ? millIn : 0;
+  if (autoNozzle || autoMill) {
+    let m0 = p.m1;
+    if (LOCK.od) {
+      const c = (S1 + P1) / (S2 + P2), K = 2 * Math.max((2 * P1 + S1) / 2 + 1.25 + sh0.x.r1, c * ((2 * P2 + S2) / 2 + 1.25 + sh0.x.r2));
+      m0 = good(od) ? (od - 2 * p.t) / K : p.m1;
+    } else if (!LOCK.m1) {
+      /* one sizing of the drawn teeth; kept while only the tools change */
+      const key = JSON.stringify([Object.assign({}, p, {m1: 0, b: LOCK.h ? p.b : 0, t: LOCK.t ? p.t : 0}), LOCK.h, LOCK.t, target]);
+      if (!AUTO_M0 || AUTO_M0.key !== key) AUTO_M0 = {key, m1: SR.size(p, {m1: false, b: LOCK.h, t: LOCK.t}, target).params.m1};
+      m0 = AUTO_M0.m1;
+    }
+    const lim = SR.toolLimits(Object.assign({}, p, {m1: m0 > 0 ? m0 : p.m1, make: {method}}));
+    if (autoNozzle) nozzle = SR.pickTool(lim.nozzle, SR.NOZZLES_MM, SR.TOOL_MARGIN.nozzle) || SR.NOZZLES_MM[0];
+    if (autoMill) mill = SR.pickTool(lim.mill, SR.END_MILLS_MM, SR.TOOL_MARGIN.mill) || SR.END_MILLS_MM[0];
+  }
+  MAKE = {method, nozzle, mill, tool: method === "print" ? nozzle : method === "cnc" ? mill : 0};
+  p.make = MAKE;
+  const smallestWall = swallIn || SR.smallestWallOf({make: MAKE});
+  p.smallestWall = smallestWall;
+  $("swall").placeholder = UN.fmt(SR.smallestWallOf({make: MAKE}), 3) + " auto";
   let lock = {m1: LOCK.m1 || LOCK.od, b: LOCK.h, t: LOCK.t};
   /* Max efficiency button, or a tap on its chart: fix module 1 and face width there */
-  const fkey = lk => [S1, P1, S2, P2, N, d.inp, d.fix, d.out, sun2, rpm, mu, T, LOCK.tin, target, ks, $("gmat").value, p.bearing, p.carrier, p.oilLevel, p.oilCst, hc, p.minModule, p.speedUp.min, p.speedUp.max, p.motor.powerW, p.motor.rotorJ, p.motor.loadJ, lk.m1, lk.b].join();
+  const fkey = lk => [S1, P1, S2, P2, N, d.inp, d.fix, d.out, sun2, rpm, mu, T, LOCK.tin, target, ks, $("gmat").value, p.bearing, p.carrier, p.oilLevel, p.oilCst, hc, p.minModule, MAKE.method, MAKE.nozzle, MAKE.mill, smallestWall, p.speedUp.min, p.speedUp.max, p.motor.powerW, p.motor.rotorJ, p.motor.loadJ, lk.m1, lk.b].join();
   if (OPT) {
     const req = OPT; OPT = null;
     let pick = null;
@@ -917,6 +941,26 @@ function sizeDesign() {
     if (H && H.minWall > s.params.t + 1e-9 && !LOCK.t && !LOCK.od) { p.housingMinWall = H.minWall; s = SR.size(p, lock, target); H = housingOf(s, p, gearMat); }
     s.housing = H;
   }
+  /* each tool against its limit at the module shown: past it the teeth fail, within the
+   * margin under it a wider line or a wobbling cutter may */
+  {
+    const lim = SR.toolLimits(Object.assign({}, p, {m1: s.params.m1})), notes = [];
+    const rows = [["nozzle", "Nozzle", usesNozzle, nozzle, autoNozzle, lim.nozzle, SR.TOOL_MARGIN.nozzle],
+                  ["mill", "End mill", usesMill, mill, autoMill, lim.mill, SR.TOOL_MARGIN.mill]];
+    for (const [id, name, used, size, auto, max, margin] of rows) {
+      $(id).placeholder = used && auto ? UN.fmt(size, 3) + " auto" : "auto";
+      $(id + "label").title = (id === "nozzle" ? "Rounds outside corners to half of it." : "Fills inside corners to half of it.") +
+        " Empty = auto: standard size " + Math.round(100 * margin) + "% under the max. Max here: " + UN.fmt(max, 3) + " mm";
+      if (!used) continue;
+      const fit = SR.pickTool(max, id === "nozzle" ? SR.NOZZLES_MM : SR.END_MILLS_MM, margin), say = name + " " + UN.fmt(size, 3) + " mm";
+      const or = fit ? "use " + UN.fmt(fit, 3) + " mm or a bigger module." : "use a bigger module.";
+      if (size > max + 1e-9) notes.push(auto ? "No standard " + name.toLowerCase() + " fits these teeth (" + UN.fmt(max, 3) + " mm max): use a bigger module."
+                                             : say + " > " + UN.fmt(max, 3) + " mm max: teeth fail. Use " + or.slice(4));
+      else if (size > max * (1 - margin) + 1e-9) notes.push(say + " is within " + Math.round(100 * margin) + "% of its " + UN.fmt(max, 3) + " mm max: " +
+        (id === "nozzle" ? "a wide line" : "runout") + " could spoil teeth. Use " + or.slice(4));
+    }
+    s.toolNotes = notes;
+  }
   STR = s;
   /* the Max efficiency line reads off the design as shown, housing wall included */
   if (F && F.sayResult) {
@@ -949,6 +993,7 @@ function whyUnreachable(a) {
   if (w.kind === "heat") return (a.locksSmall ? "Locks when small, too hot when big: " : "Too hot at every size: ") + w.name.replace(/ heat$/, "") + " reaches " +
     (w.temp > 1000 ? "over 1000" : f(w.temp)) + " \u00b0C at best, limit " + f(w.limit) + " \u00b0C. " + fix + " or slow it down.";
   if (w.kind === "time") return "No size meets the speed-up limits: " + (isFinite(w.stress) ? f(w.stress) + " s at best" : "never reaches full speed") + ". Change the motor, the limits or the load.";
+  if (w.kind === "made") return "No size makes good teeth with this " + ($("make").value === "cnc" ? "end mill" : "nozzle") + ": " + w.name + ", SF " + f(w.sf) + ". Use a smaller tool or a bigger module.";
   if (w.kind === "needle") return "No needle bearing size works: " + w.name + ", SF " + f(w.sf) + ". Lower the speed or load, or use plain bearings.";
   return "No size reaches the target: " + w.name + ", SF " + f(w.sf) + ". Lower the speed, torque or friction.";
 }
@@ -970,7 +1015,7 @@ function motionOf(S) {
 function renderStrength() {
   const ul = $("strength");
   {
-    const errs = STR ? (STR.housingError ? [STR.housingError] : []).concat(STR.housing ? STR.housing.problems : []) : [];
+    const errs = STR ? (STR.housingError ? [STR.housingError] : []).concat(STR.housing ? STR.housing.problems : [], STR.toolNotes || []) : [$("sizemsg").textContent].filter(Boolean);
     $("sizeerr").hidden = !errs.length;
     $("sizeerr").textContent = errs.join(" ");
   }
@@ -1047,11 +1092,12 @@ function renderStrength() {
                  c.slow ? '<span class="bad">too slow</span>' : c.fast ? '<span class="bad">too fast</span>' : '<span class="good">in range</span>']);
       continue;
     }
-    const used = c.kind === "needle" || c.kind === "lock" ? 1 / c.sf : c.stress / c.allow, k = cls(c.sf);
+    const used = c.kind === "needle" || c.kind === "lock" ? 1 / c.sf : c.kind === "made" ? tgt / c.sf : c.stress / c.allow, k = cls(c.sf);
     let sub = c.kind === "lock" ? "friction takes " + pct(c.stress) + " of the input, the teeth pass " + pct(c.allow) + " (" + pct(used) + ")"
       : c.kind === "needle" ? (c.life ? "life " + UN.fmt(c.stress, 3) + " h of " + UN.fmt(c.allow, 3) + " h target (" + pct(used) + ")"
         : UN.fmt(c.stress, 3) + " " + c.unit + " of " + UN.fmt(c.allow, 3) + " " + c.unit + (c.unit === "rpm" ? " limit (" + (a.carrier.needle.oiled ? "oil" : "grease") + ")" : " limit") + " (" + pct(used) + ")")
       : c.kind === "heat" ? UN.fmt(c.temp, 3) + " \u00b0C of " + UN.fmt(c.limit, 3) + " \u00b0C limit (" + pct(used) + " of the " + UN.fmt(c.allow, 3) + " K margin)"
+      : c.kind === "made" ? (c.what === "contact" ? "contact ratio " + UN.fmt(c.allow, 3) + ", need " + UN.fmt(c.stress, 3) : "tips reach " + pct(c.stress) + " of the way to the filled root")
       : MPa(c.stress) + " of " + MPa(c.allow) + " limit (" + pct(used) + ")";
     if (c.Kv > 1.005) sub += "<br>x" + UN.fmt(c.Kv, 3) + " for tooth speed " + UN.fmt(c.v, 3) + " m/s";
     if (c.reversed) sub += "<br>limit = 70% of " + MPa(c.fullAllow) + ": teeth flex both ways";
@@ -1253,7 +1299,7 @@ function refresh() { sizeDesign(); D = design(); if (renderer) build(); renderCh
 restore(); readSpeed();
 try { sizeDesign(); D = design(); renderChecks(); renderStrength(); }
 catch (e) { showPageError(e.message || String(e), "first sizing"); }  /* the inputs and the 3D view still start */
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });

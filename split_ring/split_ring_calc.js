@@ -22,6 +22,7 @@
   const HS = typeof module !== "undefined" ? require("../lib/housing.js") : U.housing;
   const GL = typeof module !== "undefined" ? require("../lib/gear_losses.js") : U.gearLosses;
   const PS = typeof module !== "undefined" ? require("../lib/profile_shift.js") : U.profileShift;
+  const MS = typeof module !== "undefined" ? require("../lib/made_shape.js") : U.madeShape;
   const MEMBERS = ["s1", "r1", "s2", "r2", "c"];
   const GAP_MM = 1;            /* axial gap between the stages, as drawn */
   /* the carrier: a free plate in the gap with a bearing hole on each joined planet's
@@ -182,9 +183,14 @@
   /* mass moment of inertia of a solid (or ring) cylinder, density rho, face h (m) */
   const Jcyl = (rho, R, h, Ri) => rho * Math.PI * h / 2 * (Math.pow(R, 4) - (Ri > 0 ? Math.pow(Ri, 4) : 0));
   const REVERSED_BEND = 0.7;   /* teeth bent both ways each turn (idler-like planets) */
-  /* smallest wall when the page gives none (params.smallestWall, mm): two 0.4 mm nozzle lines */
+  /* smallest wall when the page gives none (params.smallestWall, mm): two printed lines of
+   * the nozzle in p.make, or two 0.4 mm lines */
   const DEFAULT_SMALLEST_WALL_MM = 0.8;
-  const smallestWallOf = p => (p.smallestWall > 0 ? p.smallestWall : DEFAULT_SMALLEST_WALL_MM);
+  const smallestWallOf = p => {
+    if (p.smallestWall > 0) return p.smallestWall;
+    const mk = p.make || {}, nozzle = mk.nozzle > 0 ? mk.nozzle : mk.method === "print" && mk.tool > 0 ? mk.tool : 0;
+    return mk.method === "cnc" || !(nozzle > 0) ? DEFAULT_SMALLEST_WALL_MM : MS.smallestWall("print", nozzle);
+  };
 
   function kOf(S1, P1, S2, P2) {
     return {s1: -P1 / S1, r1: P1 / (2 * P1 + S1), s2: -P2 / S2, r2: P2 / (2 * P2 + S2), c: 0};
@@ -309,6 +315,55 @@
     return L;
   }
 
+  /* the gears as p.make = {method: "print" | "cnc" | "print+cnc", tool: nozzle or end mill
+   * diameter, mm} makes them (lib/made_shape.js): each gear's tip where its involute ends
+   * (printed tips are rounded) and form radius where it starts (milled roots are filled),
+   * as mesh geometry for the contact ratio and the losses. null: the drawn shape (no
+   * method, no tool, or printed then cut with a finishing tool). */
+  function madeMeshes(p, sh, m1, m2) {
+    const mk = p.make, method = mk && mk.method, tool = mk && mk.tool > 0 ? mk.tool : 0;
+    if (!tool || (method !== "print" && method !== "cnc")) return null;
+    const {S1, P1, S2, P2} = p, R1 = 2 * P1 + S1, R2 = 2 * P2 + S2, x = sh.x, ha = sh.ha;
+    const spec = {s1: [S1, m1, false], p1: [P1, m1, false], r1: [R1, m1, true], p2: [P2, m2, false], r2: [R2, m2, true], s2: [S2, m2, false]};
+    const gears = {};
+    for (const key in spec) { const [z, mod, internal] = spec[key]; gears[key] = MS.gear(z, mod, internal, x[key], ha[key], method, tool); }
+    /* addendum to the made tip, and form radius, in modules */
+    const haOf = key => { const [z, mod, internal] = spec[key]; return internal ? z / 2 + x[key] - gears[key].tip / mod : gears[key].tip / mod - z / 2 - x[key]; };
+    const formOf = key => gears[key].form / spec[key][1];
+    const pair = (meshKey, a, c) => Object.assign({}, sh.g[meshKey], {ha1: haOf(a), ha2: haOf(c), form1: formOf(a), form2: formOf(c)});
+    const g = {s1: pair("s1", "s1", "p1"), r1: pair("r1", "p1", "r1"), s2: pair("s2", "s2", "p2"), r2: pair("r2", "p2", "r2")};
+    const cr = {s1: GL.contactRatios(S1, P1, false, g.s1), r1: GL.contactRatios(P1, R1, true, g.r1),
+      s2: GL.contactRatios(S2, P2, false, g.s2), r2: GL.contactRatios(P2, R2, true, g.r2)};
+    return {method, tool, gears, g, cr};
+  }
+
+  /* standard tool sizes (mm), and how far under its limit a tool should stay: printed
+   * lines run 100 to 120% of the nozzle, and an end mill wobbles (runout) and bends */
+  const NOZZLES_MM = [0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.2];
+  const END_MILLS_MM = [0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12];
+  const TOOL_MARGIN = {nozzle: 0.2, mill: 0.1};
+  /* largest nozzle and end mill (mm) the teeth at p.m1 allow. Print: no tooth lost and
+   * every contact ratio at least MIN_CONTACT. CNC: that, and no mating tip reaches a
+   * filled root. Print, then CNC: the printed tooth must still exist (the mill trims the
+   * extra the slicer adds on outside corners), the end mill as for CNC. */
+  function toolLimits(p) {
+    const {S1, P1, S2, P2} = p, m1 = p.m1, m2 = m1 * (S1 + P1) / (S2 + P2), sh = shiftSet(S1, P1, S2, P2, p.shift, p.sun2);
+    const keys = p.sun2 ? ["s1", "r1", "s2", "r2"] : ["s1", "r1", "r2"];
+    const made = (method, tool) => madeMeshes({S1, P1, S2, P2, make: {method, tool}}, sh, m1, m2);
+    const whole = q => !Object.values(q.gears).some(G => G.gone);
+    const meshes = q => whole(q) && keys.every(k => q.cr[k].ea >= MIN_CONTACT);
+    const clear = q => meshes(q) && keys.every(k => !(q.cr[k].reach1 > 1) && !(q.cr[k].reach2 > 1));
+    const largest = (method, ok) => {
+      let lo = 0, hi = 4 * Math.max(m1, m2);
+      if (ok(made(method, hi))) return hi;
+      for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (ok(made(method, mid))) lo = mid; else hi = mid; }
+      return lo;
+    };
+    return {nozzle: largest("print", p.make && p.make.method === "print+cnc" ? whole : meshes), mill: largest("cnc", clear)};
+  }
+  /* the largest standard size at least margin under the limit (mm), or 0 */
+  const pickTool = (limit, sizes, margin) => sizes.filter(d => d <= limit * (1 - margin) + 1e-9).pop() || 0;
+
   /* full analysis at module m1 (mm), face width b (mm), wall t (mm) */
   function analyse(p) {
     const {S1, P1, S2, P2, N} = p, R1 = 2 * P1 + S1, R2 = 2 * P2 + S2;
@@ -316,7 +371,8 @@
     const Ks = p.loadShare || 1, nearTip = p.nearTip !== false;
     const k = kOf(S1, P1, S2, P2), d = p.drive, ratio = ratioOf(k, d);
     const sh = shiftSet(S1, P1, S2, P2, p.shift, p.sun2), aw = sh.aw;
-    const mu = p.mu || 0, eta = meshEtas(S1, P1, S2, P2, mu, sh);
+    const made = madeMeshes(p, sh, m1, m1 * (S1 + P1) / (S2 + P2));
+    const mu = p.mu || 0, eta = meshEtas(S1, P1, S2, P2, mu, made ? {g: made.g} : sh);
     const fw = flow(k, d, eta), bk = flow(k, {inp: d.out, out: d.inp, fix: d.fix}, eta);
     const sc = p.Tout !== undefined && p.Tout !== null ? (fw.T[d.out] !== 0 ? p.Tout / fw.T[d.out] : 0) : p.Tin;
     const T = {}; for (const m of MEMBERS) T[m] = fw.T[m] * sc;
@@ -398,6 +454,19 @@
       bend("Sun 2 / P2 mesh: sun 2 bending", "s2", S2, m2, false, gear);
       bend("Sun 2 / P2 mesh: P2 bending", "s2", P2, m2, false, gear, rev2);
       contact("Sun 2 / P2 mesh: surface", "s2", S2, P2, m2, false, gear, gear);
+    }
+    /* the made shape: each mesh keeps contact (ratio at least MIN_CONTACT) and no tip runs
+     * into a milled root. SF = target x margin, so it passes exactly when the shape works */
+    if (made) {
+      const tg = p.target > 0 ? p.target : 1, word = made.method === "print" ? "printed" : "milled";
+      const meshes = [["Sun 1 / P1", "s1", "sun 1", "P1"], ["P1 / ring 1", "r1", "P1", "ring 1"], ["P2 / ring 2", "r2", "P2", "ring 2"]];
+      if (p.sun2) meshes.push(["Sun 2 / P2", "s2", "sun 2", "P2"]);
+      for (const [nm, key, a, c] of meshes) {
+        const q = made.cr[key];
+        checks.push({name: nm + " mesh: contact ratio as " + word, kind: "made", what: "contact", stress: MIN_CONTACT, allow: q.ea, sf: tg * q.ea / MIN_CONTACT});
+        if (q.reach2 > 0) checks.push({name: nm + " mesh: " + c + " tips vs " + word + " " + a + " roots", kind: "made", what: "reach", stress: q.reach2, allow: 1, sf: tg / q.reach2});
+        if (q.reach1 > 0) checks.push({name: nm + " mesh: " + a + " tips vs " + word + " " + c + " roots", kind: "made", what: "reach", stress: q.reach1, allow: 1, sf: tg / q.reach1});
+      }
     }
     /* the carrier's plain bearings (see bearingLoads). Mid plate: the planet's axle turns
      * in a 3 mm hole between the stages. Pin: the planet turns on its pin along its whole
@@ -734,7 +803,7 @@
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
     const lockC = checks.find(c => c.kind === "lock"); if (lockC) worst = lockC;  /* nothing else matters if it cannot turn */
     const res = {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
-            housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(aw)}, outerDiameter: 2 * rOut, shift: sh,
+            housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(aw)}, outerDiameter: 2 * rOut, shift: sh, made,
             eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), lockFw: mu > 0 && win > 0 && !(etaT > 0), torquePart: etaT, dragW: dragFw, windW, wind, churnW, churn: churnP, oil: {level: lvl, cSt: nu * 1e6, V0: oilV0}, meshForward: fw.eff, meshBack: bk.eff},
             support: {carrier: carrierHolds, R: Rp, holder, Fsup, lossW: lossSupFw, spinRpm: wc * 30 / Math.PI}, carrier: car, sunHold, v, Kv, loss, heat,
             inertia: {out: Jout, in: Jin, parts: Jp}, lossW: MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW + churnW - (etaT > 0 ? 0 : dragFw), powerIn: etaT > 0 ? pInFw + lossTot : pInFw, housingRise, housingArea: areaM2};
@@ -923,7 +992,7 @@
     return out;
   }
 
-  const api = {boreSpread, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
+  const api = {boreSpread, madeMeshes, toolLimits, pickTool, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;
