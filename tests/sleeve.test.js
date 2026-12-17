@@ -13,7 +13,7 @@ const MPa = 1e6, mm = 1e-3, R = 5 * mm;
 const MAT = SL.resolveSleeve(SL.DEFAULT_SLEEVE);
 const base = {S1: 12, P1: 18, S2: 10, P2: 20, N: 3, sun2: false, drive: {inp: "s1", fix: "r1", out: "r2"}, Tin: 0.3, m1: 2, b: 8, t: 2,
   gearMat: MA.resolve("PETG (Ultimaker)"), rpm: 1000, mu: 0.1, carrier: "pin", target: 1.5, housingH: 0};
-const withSleeve = (s, p) => SR.analyse(Object.assign({}, base, p || {}, {sleeve: Object.assign({mat: MAT, t: 0.4, preload: 0, tol: 0.05, nozzle: 0.4}, s)}));
+const withSleeve = (s, p) => SR.analyse(Object.assign({}, base, p || {}, {sleeve: Object.assign({mat: MAT, side: "both", t: 0.4, preload: 0, tol: 0.05, nozzle: 0.4}, s)}));
 const sfOf = (r, re) => Math.min(...r.checks.filter(c => re.test(c.name)).map(c => c.sf));
 
 test("sleeve contact: Hertz for a thick layer, Johnson's thin-layer law for a thin one", () => {
@@ -126,6 +126,27 @@ test("page: sleeves on show a sleeve row, a shock row and the squeeze checks", (
   assert.match(els.strength.innerHTML, /sleeve squeeze/);
   els.slvt.value = "0.6"; els.slvt.fire("change");
   assert.doesNotMatch(els.sizeerr.textContent, /carrier plates/);
+  /* side choice: auto by default, named in the row; P2 only reaches the analysis and the 3D model */
+  assert.strictEqual(ctx.splitRing.strength().result.sleeve.side, "auto");
+  assert.match(els.strength.innerHTML, /on P[12] \(auto\)/);
+  els.slvside.value = "P2"; els.slvside.fire("change");
+  const S2 = ctx.splitRing.strength();
+  assert.strictEqual(S2.params.sleeve.side, "P2");
+  assert.strictEqual(String(S2.result.sleeve.stages), "2");
+  assert.strictEqual(String(ctx.splitRing.design().sleeve.stages), "2");
+  assert.match(els.strength.innerHTML, /output play \d+(\.\d+)?% of rigid/);
+  els.slvside.value = "both"; els.slvside.fire("change");
+  assert.strictEqual(String(ctx.splitRing.strength().result.sleeve.stages), "1,2");
+  assert.match(els.strength.innerHTML, /no backlash to/);
+});
+
+test("page: the sleeve side is saved and restored", () => {
+  const first = load(PAGE);
+  first.els.slv.checked = true; first.els.slv.fire("change");
+  first.els.slvside.value = "P1"; first.els.slvside.fire("change");
+  const again = load(PAGE, first.ctx.saved);
+  assert.strictEqual(again.els.slvside.value, "P1");
+  assert.strictEqual(String(again.ctx.splitRing.strength().result.sleeve.stages), "1");
 });
 
 test("3D sleeve: the core outline under the shell never crosses itself, even past rounded tips", () => {
@@ -184,4 +205,49 @@ test("metal gears: bending limit is the smaller of 0.66 yield and fatigue, and a
   const petg = SR.analyse(base);
   const sf = (r, re) => Math.min(...r.checks.filter(c => re.test(c.name)).map(c => c.sf));
   assert.ok(sf(milled, /P1 bending$/) > 4 * sf(petg, /P1 bending$/), "7075 bends far less than PETG");
+});
+
+test("sleeve side: one side keeps its full core, tip-load bending and Hertz contact", () => {
+  const both = withSleeve(), rigid = SR.analyse(base);
+  for (const side of ["P1", "P2"]) {
+    const st = side === "P1" ? 1 : 2, other = 3 - st, r = withSleeve({side});
+    assert.deepStrictEqual(r.sleeve.stages, [st]);
+    assert.strictEqual(r.sleeve.pick, side);
+    assert.ok(r.sleeve.core[other].none && r.sleeve.core[other].factor === 1 && r.sleeve.core[other].stiff === 1);
+    assert.strictEqual(r.sleeve.core[st].factor, both.sleeve.core[st].factor, "the sleeved side's core is as with both");
+    const own = side === "P1" ? ["s1", "r1"] : ["r2"], rest = side === "P1" ? ["r2"] : ["s1", "r1"];
+    assert.deepStrictEqual(Object.keys(r.sleeve.meshes).sort(), own.slice().sort());
+    /* the rigid side's checks are the rigid design's */
+    const re = side === "P1" ? /^P2 \/ ring 2 mesh: (P2 bending|surface)$/ : /^(Sun 1 \/ P1|P1 \/ ring 1) mesh: (P1 bending|surface)$/;
+    for (const c of r.checks.filter(x => re.test(x.name))) {
+      const c0 = rigid.checks.find(x => x.name === c.name);
+      assert.ok(Math.abs(c.sf - c0.sf) < 1e-9 * c0.sf, c.name + " " + c.sf + " vs " + c0.sf);
+    }
+    assert.ok(r.flags.some(f => new RegExp("Sleeve on " + side + " only").test(f)));
+    assert.ok(r.sleeve.play.left > 0 && r.sleeve.play.left < r.sleeve.play.rigid);
+  }
+  assert.strictEqual(both.sleeve.play.left, 0);
+});
+
+test("sleeve side auto: the slower pitch line, i.e. the smaller planet gear", () => {
+  assert.strictEqual(withSleeve({side: "auto"}).sleeve.side, "auto");
+  assert.strictEqual(withSleeve({side: undefined}).sleeve.side, "auto", "auto is the default");
+  /* swap which planet gear is smaller: the pick follows */
+  const a = withSleeve({side: "auto"}, {S1: 10, P1: 20, S2: 12, P2: 18}), b = withSleeve({side: "auto"}, {S1: 12, P1: 18, S2: 10, P2: 20});
+  const slowA = a.sleeve.slow, slowB = b.sleeve.slow;
+  assert.strictEqual(a.sleeve.pick, slowA); assert.strictEqual(b.sleeve.pick, slowB);
+  for (const x of [a, b]) {
+    const vs = x.checks.filter(c => c.v > 0), v1 = Math.max(...vs.filter(c => /P1 \/ ring 1/.test(c.name)).map(c => c.v)), v2 = Math.max(...vs.filter(c => /P2 \/ ring 2/.test(c.name)).map(c => c.v));
+    assert.strictEqual(x.sleeve.slow, v1 < v2 ? "P1" : "P2", v1 + " vs " + v2);
+  }
+});
+
+test("output play: ring 2's mesh counts once, ring 1's (p + q) / 2p, sun 1's |q - p| / 2p", () => {
+  const r = withSleeve({side: "P2"}), w = r.sleeve.play.w;
+  assert.strictEqual(w.r2, 1);
+  assert.ok(Math.abs(r.sleeve.play.left - (w.s1 + w.r1)) < 1e-12);
+  assert.ok(Math.abs(withSleeve({side: "P1"}).sleeve.play.left - 1) < 1e-12);
+  /* the sleeve on the slow side takes out at least as much play as on the other */
+  const auto = withSleeve({side: "auto"}), other = withSleeve({side: auto.sleeve.pick === "P1" ? "P2" : "P1"});
+  assert.ok(auto.sleeve.play.left <= other.sleeve.play.left + 1e-12);
 });

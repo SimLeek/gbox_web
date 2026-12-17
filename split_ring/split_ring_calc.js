@@ -418,8 +418,15 @@
   const SLEEVE_NOZZLE_MM = 0.4;
   function sleeveOf(p, c) {
     const s = p.sleeve, mat = s.mat, mm = 1e-3, h = s.t * mm, L = c.b * mm, tol = (s.tol > 0 ? s.tol : SLEEVE_TOL_MM) * mm;
-    const list = [["s1", "P1", 1, false], ["r1", "P1", 1, true], ["r2", "P2", 2, true]];
-    if (p.sun2) list.push(["s2", "P2", 2, false]);
+    /* which planet side gets the shell: "P1", "P2", "both", or auto: the slow side. Both
+     * sides share the planet's spin, so the pitch line runs slower on the smaller planet
+     * gear, and the same torque pushes its teeth harder: that is where a shell's rubbing
+     * and heat cost least and its load spreading helps most. Tie: P2 (it drives the output) */
+    const side = s.side === "P1" || s.side === "P2" || s.side === "both" ? s.side : "auto";
+    const slow = (c.v.r1 || 0) < (c.v.r2 || 0) - 1e-9 ? "P1" : "P2";
+    const pick = side === "auto" ? slow : side, on = {1: pick !== "P2", 2: pick !== "P1"};
+    const list = [["s1", "P1", 1, false], ["r1", "P1", 1, true], ["r2", "P2", 2, true]].filter(([, , st]) => on[st]);
+    if (p.sun2 && on[2]) list.push(["s2", "P2", 2, false]);
     const meshes = {}, rPl = {1: c.rp.s1 * p.P1 / p.S1, 2: c.rp.s2 * p.P2 / p.S2};
     const radius = (m, st, internal) => {
       const a = rPl[st] * Math.sin(c.aw), b = c.rp[m] * Math.sin(c.aw);
@@ -455,6 +462,7 @@
     const core = {}, d0s = Object.values(meshes).map(q => q.d0);
     const d0min = d0s.length ? Math.min(...d0s) : 0, d0max = d0s.length ? Math.max(...d0s) : 0;
     for (const [st, z, mod, x] of [[1, p.P1, c.m1, c.sh.x.p1], [2, p.P2, c.m2, c.sh.x.p2]]) {
+      if (!on[st]) { core[st] = {none: true, sc: 1, face: c.b, factor: 1, stiff: 1}; continue; }
       /* the planet's shell is one surface; its least squeezed mesh leaves the thinnest core */
       const own = Object.keys(meshes).filter(m => (m === "s1" || m === "r1") === (st === 1)).map(m => meshes[m].d0);
       const d0 = (own.length ? Math.min(...own) : 0) * mm;
@@ -465,7 +473,18 @@
     }
     const tolMm = tol / mm;
     return {mat, t: s.t, preload: d0max, preloadMin: d0min, auto, tol: tolMm, shared: d0min * mm >= tol, nozzle: s.nozzle > 0 ? s.nozzle : SLEEVE_NOZZLE_MM,
-      meshes, core, hysW, hys0W, dragW};
+      meshes, core, hysW, hys0W, dragW, side, pick, slow, stages: [1, 2].filter(st => on[st]), play: playOf(c.rp, p, on)};
+  }
+  /* Output play with the input held: each mesh's play (arc at its pitch line, j) moves
+   * ring 2 by w j at ring 2's pitch line. Sun 1 and ring 1 held fix the carrier and the
+   * planet's spin; with planet pitch radii p (P1) and q (P2), the kinematics give
+   * w = |q - p| / 2p for sun 1, (p + q) / 2p for ring 1 and 1 for ring 2 (sun 2 floats).
+   * A sleeved mesh has none. rigid: sum of w with no sleeves; left: what stays. */
+  function playOf(rp, p, on) {
+    const pr = rp.s1 * p.P1 / p.S1, qr = rp.s2 * p.P2 / p.S2;
+    const w = {s1: Math.abs(qr - pr) / (2 * pr), r1: (pr + qr) / (2 * pr), r2: 1};
+    const rigid = w.s1 + w.r1 + w.r2, left = (on[1] ? 0 : w.s1 + w.r1) + (on[2] ? 0 : w.r2);
+    return {w, rigid, left, ring2Radius: rp.r2};
   }
 
   /* shock: for each way a hit can break a planet mesh, the output torque at which the
@@ -602,7 +621,7 @@
     function bend(name, mem, z, mod, internal, mat, reversed) {
       const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem];
       if (!(Ftm > 0)) return;
-      const y = GS.lewisY(z, internal, tipLoad);
+      const y = GS.lewisY(z, internal, tipLoad && !(sl && sl.shared && sl.meshes[mem]));
       if (y.extrapolated) flags.push(name.replace(/ bending$/, "") + " (" + z + "-tooth gear): below the Lewis table, bending is extrapolated");
       /* a sleeved planet bends on its thinner core */
       const core = sl && /: P[12] bending$/.test(name) ? sl.core[name.indexOf("P1 bending") >= 0 ? 1 : 2].factor : 1;
@@ -630,7 +649,7 @@
       sl = sleeveOf(p, {rp, aw, Ft, Kv, v, qw, eta, N, b, m1, m2, sh});
       /* a preload above the print error keeps two tooth pairs loaded: load at mid
        * height (Lewis LEWIS_MID) in place of the tip (estimate) */
-      if (sl.shared) tipLoad = false;
+      /* (per mesh, in bend: only the sleeved meshes share their load) */
     }
     bend("Sun 1 / P1 mesh: sun 1 bending", "s1", S1, m1, false, gear);
     bend("Sun 1 / P1 mesh: P1 bending", "s1", P1, m1, false, gear, rev1);
@@ -657,11 +676,13 @@
         if (q.tightPeak > gear.contactAllow) prob.push("A " + UN_mm(sl.tol) + " print error can squeeze the sleeve " + UN_mm(q.d0 + sl.tol) +
           ": " + mate[m] + " flank pressure " + (q.tightPeak / 1e6).toFixed(0) + " MPa, over its " + (gear.contactAllow / 1e6).toFixed(0) + " MPa. Use a softer or thicker sleeve.");
       }
-      for (const st of [1, 2]) {
+      for (const st of sl.stages) {
         if (!(sl.core[st].sc > 0)) prob.push("P" + st + " has no core left under a " + UN_mm(sl.t) + " sleeve: thinner sleeve or bigger module.");
         else if (!(sl.core[st].face > 0)) prob.push("P" + st + "'s " + UN_mm(sl.t) + " sleeve lip takes its whole " + UN_mm(sl.t + sl.core[st].face) + " face: thinner sleeve or wider face.");
       }
       if (!sl.mat.cast && sl.t < sl.nozzle - 1e-9) prob.push("Sleeve " + UN_mm(sl.t) + " is thinner than one " + UN_mm(sl.nozzle) + " nozzle line: print it thicker or use a finer nozzle.");
+      if (sl.stages.length < 2) flags.push("Sleeve on P" + sl.stages[0] + " only: P" + (3 - sl.stages[0]) + "'s meshes keep their play, " +
+        (100 * sl.play.left / sl.play.rigid).toFixed(0) + "% of the rigid output play.");
       if (sl.preloadMin < sl.tol) flags.push("Preload " + UN_mm(sl.preloadMin) + " is under the " + UN_mm(sl.tol) + " print error: some teeth will have backlash, others squeeze harder.");
       if (sl.preload / sl.t > sl.mat.strainLim) prob.push("Preload " + UN_mm(sl.preload) + " squeezes the " + UN_mm(sl.t) + " sleeve past its " + (100 * sl.mat.strainLim).toFixed(0) + "% limit.");
     }

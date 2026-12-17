@@ -181,9 +181,10 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label><span class="tip" title="Speed-up 0 to full speed at most this long: fast response. Empty = no limit">Speed-up max, s</span><input id="tmax" type="text" value="" inputmode="decimal"></label>
         <label><span class="tip" title="Smallest module your printer makes well, both stages. Sizing and Max efficiency stay at or above it. Empty = no limit">Smallest module, mm</span><input id="mmin" type="text" value="0.8" inputmode="decimal"></label>
       </div>
-      <label class="chk"><input id="slv" type="checkbox"> <span class="tip" title="Elastomer shell on every planet's teeth, squeezed on both flanks: no backlash. The planet core prints thinner by the shell. Its lips are the planet's outer end faces and keep it on; the tube between the stages holds the inner ends">Planet sleeves</span></label>
+      <label class="chk"><input id="slv" type="checkbox"> <span class="tip" title="Elastomer shell on the planets' teeth, squeezed on both flanks: no play in those meshes. The planet core prints thinner by the shell. Its lip is the planet's outer end face; the tube between the stages holds the inner end">Planet sleeves</span></label>
       <div id="slvrow" hidden>
         <label>Sleeve material<select id="slvmat"></select></label>
+        <label><span class="tip" title="Which planet gear gets the shell. Auto: the slow side (smaller planet gear: slower pitch line, harder pushed teeth). The other side stays rigid, with its full core and its play">Sleeve on</span><select id="slvside"><option value="auto">auto: slow side</option><option value="P1">P1</option><option value="P2">P2</option><option value="both">both</option></select></label>
         <div class="row">
         <label><span class="tip" title="Shell thickness on each flank. At least one nozzle line">Sleeve, mm</span><input id="slvt" type="text" value="0.4" inputmode="decimal"></label>
         <label><span class="tip" title="Squeeze on each flank when assembled. Empty = auto: the least that keeps both flanks touching at the working torque">Preload, mm</span><input id="slvp" type="text" value="" placeholder="auto" inputmode="decimal"></label>
@@ -283,7 +284,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/made_shape.js?v=d7c000de59"></script>
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
 <script src="lib/sleeve.js?v=62c928cf76"></script>
-<script src="split_ring/split_ring_calc.js?v=461e094821"></script>
+<script src="split_ring/split_ring_calc.js?v=5756c55c79"></script>
 <script src="split_ring/split_ring_housing.js?v=aaaf241f52"></script>
 <script>
 {
@@ -373,7 +374,7 @@ const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "hs1", "hs2", "hr1", "hr2", "hcar", "wt",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvt", "slvp", "slvtol",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2, sh) {
@@ -442,7 +443,7 @@ function design() {
   const H = STR && STR.result.sunHold, sunPin = sun2 && H ? H.d : 0, sunCapR = H ? H.capR : 0, sunCapT = H ? H.capT : 0;
   const C = STR && STR.result.carrier, rb = pin > 0 && C ? C.rb : 0, rbo = pin > 0 && C ? C.rbo : 0, needle = pin > 0 && C && C.needle ? C.needle : null;
   const HZ = STR && STR.housing && SR.isSun1InRing1HeldRing2OutPinCarrier({carrier, drive: drive()}) ? STR.housing : null;
-  const SLV = STR && STR.result.sleeve, sleeve = SLV ? {t: SLV.t, core: Math.max(0, SLV.t - SLV.preloadMin)} : null;
+  const SLV = STR && STR.result.sleeve, sleeve = SLV ? {t: SLV.t, core: Math.max(0, SLV.t - SLV.preloadMin), stages: SLV.stages} : null;
   return {S1, P1, S2, P2, N, R1, R2, m1, m2, centerDistance, h, t, sun2, carrier, pin, rb, rbo, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r, HZ, needle, sleeve};
 }
 
@@ -656,8 +657,8 @@ function build() {
     const grp = new THREE.Group();
     const base = new THREE.MeshStandardMaterial({color: hues[i % hues.length], metalness: 0.25, roughness: 0.5});
     const bore = D.carrier === "pin" && D.pin > 0 ? D.rbo : 0;
-    const a = D.sleeve ? sleevedPlanet(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore, D.sleeve, true) : gearMesh(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore);
-    const b = D.sleeve ? sleevedPlanet(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore, D.sleeve, false) : gearMesh(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore);
+    const a = D.sleeve && D.sleeve.stages.includes(1) ? sleevedPlanet(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore, D.sleeve, true) : gearMesh(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore);
+    const b = D.sleeve && D.sleeve.stages.includes(2) ? sleevedPlanet(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore, D.sleeve, false) : gearMesh(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore);
     a.userData.base = a.material.color.getHex(); b.userData.base = b.material.color.getHex();
     grp.add(a, b);
     if (axR > 0) {
@@ -933,7 +934,7 @@ function sizeDesign() {
   if ($("slv").checked) {
     const st = val("slvt"), sp = $("slvp").value.trim() ? val("slvp") : 0, stol = val("slvtol");
     if (!good(st) || !(sp >= 0) || !(stol >= 0)) { msg.textContent = "Sleeve, preload and print error must be 0 mm or more (sleeve above 0)."; return; }
-    p.sleeve = {mat: SL.resolveSleeve($("slvmat").value), t: st, preload: sp, tol: stol, nozzle: usesNozzle && nozzleIn > 0 ? nozzleIn : 0};
+    p.sleeve = {mat: SL.resolveSleeve($("slvmat").value), side: $("slvside").value, t: st, preload: sp, tol: stol, nozzle: usesNozzle && nozzleIn > 0 ? nozzleIn : 0};
   }
   /* tools: a typed size holds; an empty one takes the largest standard size a margin
    * under its limit, at the module sizing gives the drawn teeth */
@@ -1153,9 +1154,10 @@ function renderStrength() {
   }
   if (a.sleeve) {
     const q = a.sleeve, est = q.mat.est.filter(k => k !== "K" && k !== "strainLim");
-    rows.push(['<span class="tip" title="Elastomer shell on every planet, squeezed on both flanks. Zero backlash up to the torque where one flank lifts off. Hysteresis: (1 - rebound) of each squeeze cycle turns to heat">Planet sleeves</span>',
-      q.mat.name + ", " + UN.fmt(q.t, 3) + " mm, preload " + (q.preloadMin < q.preload - 5e-4 ? UN.fmt(q.preloadMin, 2) + " to " : "") + UN.fmt(q.preload, 2) + " mm" + (q.auto ? " (auto)" : "") +
-      "<br><small>no backlash to " + (a.shock ? Nm(a.shock.Tzero) : "?") + " out; hysteresis " + UN.fmt(q.hysW, 3) + " W, preload rubbing " + UN.fmt(q.dragW, 3) + " W" +
+    rows.push(['<span class="tip" title="Elastomer shell on the planets, squeezed on both flanks. No play in those meshes up to the torque where one flank lifts off. Output play: what the rigid meshes still let ring 2 move with the input held, against no sleeves. Hysteresis: (1 - rebound) of each squeeze cycle turns to heat">Planet sleeves</span>',
+      q.mat.name + " on " + (q.pick === "both" ? "P1 + P2" : q.pick) + (q.side === "auto" ? " (auto)" : "") + ", " + UN.fmt(q.t, 3) + " mm, preload " + (q.preloadMin < q.preload - 5e-4 ? UN.fmt(q.preloadMin, 2) + " to " : "") + UN.fmt(q.preload, 2) + " mm" + (q.auto ? " (auto)" : "") +
+      "<br><small>" + (q.play.left > 0 ? "output play " + UN.fmt(100 * q.play.left / q.play.rigid, 2) + "% of rigid, sleeved meshes tight" : "no backlash") +
+      " to " + (a.shock ? Nm(a.shock.Tzero) : "?") + " out; hysteresis " + UN.fmt(q.hysW, 3) + " W, preload rubbing " + UN.fmt(q.dragW, 3) + " W" +
       (est.length ? '<br><span class="mid">estimated: ' + est.join(", ") + "</span>" : "") + "</small>"]);
   }
   if (a.shock) {
@@ -1383,7 +1385,7 @@ function refresh() { sizeDesign(); D = design(); if (renderer) build(); renderCh
 restore(); readSpeed();
 try { sizeDesign(); D = design(); renderChecks(); renderStrength(); }
 catch (e) { showPageError(e.message || String(e), "first sizing"); }  /* the inputs and the 3D view still start */
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvt", "slvp", "slvtol",
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });
