@@ -32,8 +32,10 @@ test("shaft: every profile's outline stays within its size, roots inside", () =>
 });
 
 test("shaft: auto pick goes by ratio and speed, the allowed list and the target", () => {
-  const g = {Tin: 0.5, target: 1.5, yield: 50e6, ratio: 30, rpm: 1000, sunRoot: 9, wall: 2, depth: 8};
+  const g = {Tin: 0.2, target: 1.5, yield: 50e6, ratio: 30, rpm: 1000, sunRoot: 9, wall: 2, depth: 8};
   assert.strictEqual(SS.design(g).kind, "d", "high ratio, slow: simplest first");
+  /* at 0.5 N*m a D big enough to hold it bursts the hub, so double D takes over */
+  assert.strictEqual(SS.design(Object.assign({}, g, {Tin: 0.5})).kind, "dd");
   assert.strictEqual(SS.design(Object.assign({}, g, {ratio: 10})).kind, "trilobe", "low ratio: self-centering first");
   assert.strictEqual(SS.design(Object.assign({}, g, {rpm: 5000})).kind, "trilobe", "fast: self-centering first");
   assert.strictEqual(SS.design(Object.assign({}, g, {allowed: ["hex", "knurled"]})).kind, "hex");
@@ -42,7 +44,7 @@ test("shaft: auto pick goes by ratio and speed, the allowed list and the target"
   assert.ok(r.rOut <= g.sunRoot - g.wall);
   /* a smaller size would miss the target */
   const smaller = SS.SIZES.filter(s => s < r.size).pop();
-  assert.ok(SS.capacity("d", smaller, SS.PROFILES.d.auto(smaller), 8, 50e6) / 0.5 < 1.5);
+  assert.ok(SS.design(Object.assign({}, g, {kind: "d", size: smaller})).sf < 1.5);
   /* too much torque: red-bar problem */
   assert.match(SS.design(Object.assign({}, g, {Tin: 500})).problems.join(" "), /SF .* < 1\.5; no allowed profile reaches it/);
   /* a locked size too big for sun 1 */
@@ -90,4 +92,71 @@ test("shaft: details stay coarser than the tool and suit the size", () => {
   assert.ok(sp.detail >= 1.5 && sp.size / sp.detail - 1 >= 6, "a coarse end mill needs a coarse spline, so a bigger shaft");
   assert.match(SS.design(Object.assign({}, g, {kind: "d", size: 6, detail: 0.2})).problems.join(" "), /finer than the 0\.4 mm tool makes; 0\.4 mm min/);
   assert.match(SS.design(Object.assign({}, g, {kind: "d", size: 6, detail: 2})).problems.join(" "), /doesn't suit a 6 mm d shaft/);
+});
+
+test("shaft: hub burst loads by patch count, scales with torque, eases with a thicker hub", () => {
+  const b = (k, s, d, T, root) => SS.burst(k, s, d, 3, T, root || 6, 50e6);
+  assert.strictEqual(b("hex", 4, 0, 0.1).loads, 6);
+  assert.strictEqual(b("square", 4, 0, 0.1).loads, 4);
+  assert.strictEqual(b("trilobe", 4, 0.2, 0.1).loads, 3);
+  assert.strictEqual(b("d", 4, 0.4, 0.1).loads, 2, "one flat's push is met by the round side");
+  assert.strictEqual(b("spline", 6, 0.5, 0.1).loads, 11, "one patch per tooth flank");
+  assert.ok(Math.abs(b("hex", 4, 0, 0.2).stress / b("hex", 4, 0, 0.1).stress - 2) < 1e-9);
+  assert.ok(b("trilobe", 4, 0.2, 0.1, 4).stress > b("trilobe", 4, 0.2, 0.1, 8).stress);
+  /* few loads bend the ring: three lobes burst it harder than six hex faces */
+  assert.ok(b("trilobe", 4, 0.2, 0.1).stress > b("hex", 4, 0, 0.1).stress);
+  /* the design reports it, and a thin hub is a red-bar problem */
+  const g = {Tin: 0.2, target: 1.5, yield: 50e6, ratio: 30, rpm: 0, sunRoot: 3, wall: 0.4, depth: 3, kind: "trilobe", size: 4, detail: 0.3};
+  const r = SS.design(g);
+  assert.ok(r.burstSf < 1.5 && r.sf === Math.min(r.holdSf, r.burstSf));
+  assert.match(r.problems.join(" "), /Sun 1's hub round the trilobe shaft bursts: .* MPa, SF .* < 1\.5/);
+});
+
+test("shaft: printable trilobe cuts a flat on each side, size / 4 wide, at least 2 tool lines", () => {
+  for (const size of [2, 5, 10]) {
+    const pts = SS.outline("ptrilobe", size, size / 30);
+    for (const dir of [Math.PI / 3, Math.PI, 5 * Math.PI / 3]) {
+      const c = Math.cos(dir), sn = Math.sin(dir), far = Math.max(...pts.map(([x, y]) => x * c + y * sn));
+      const across = pts.filter(([x, y]) => x * c + y * sn > far - 1e-9).map(([x, y]) => -x * sn + y * c);
+      const w = Math.max(...across) - Math.min(...across);
+      assert.ok(Math.abs(w / (size / 4) - 1) < 0.02, size + " mm: flat " + w + " mm");
+    }
+    assert.ok(SS.radiusOf(pts) <= size / 2 + 1e-9);
+  }
+  const g = {Tin: 0.01, target: 1.5, yield: 50e6, ratio: 160, rpm: 10000, sunRoot: 6, wall: 1.6, depth: 3, tool: 0.4, allowed: ["ptrilobe"]};
+  const r = SS.design(g);
+  assert.strictEqual(r.kind, "ptrilobe");
+  assert.ok(Math.abs(r.flatWidth - r.size / 4) < 1e-12 && r.flatWidth >= 0.8 - 1e-9, "flats 2 tool lines wide: 3.2 mm shaft or more");
+  assert.match(SS.design(Object.assign({}, g, {kind: "ptrilobe", size: 2})).problems.join(" "), /Printable trilobe 2 mm: its flats are 0\.5 mm wide, under 2 tool lines \(0\.8 mm\)/);
+  /* the plain trilobe keeps its own sizes */
+  assert.strictEqual(SS.design(Object.assign({}, g, {allowed: ["trilobe"]})).size, 2);
+});
+
+test("shaft: printed flat side down allows only flat-sided profiles and checks the twist", () => {
+  const g = {Tin: 0.01, target: 1.5, yield: 50e6, ratio: 160, rpm: 10000, sunRoot: 6, wall: 1.6, depth: 3, tool: 0.4, printFlat: true};
+  assert.deepStrictEqual(Object.keys(SS.PROFILES).filter(k => SS.printable(k)), ["d", "dd", "hex", "square", "ptrilobe"]);
+  const r = SS.design(g);
+  assert.strictEqual(r.kind, "ptrilobe", "fast: self-centering first, and it has flats");
+  assert.ok(r.printed && r.twistSf < Infinity && r.sf <= r.twistSf);
+  /* twist: 16 T / (pi d^3) on the root */
+  assert.ok(Math.abs(SS.twist(1, 5) - 16 / (Math.PI * 1e-6)) < 1);
+  assert.match(SS.design(Object.assign({}, g, {kind: "spline"})).problems.join(" "), /Splined shaft has no flat side to print it on: make it on a lathe/);
+  assert.match(SS.design(Object.assign({}, g, {kind: "trilobe"})).problems.join(" "), /Trilobe shaft has no flat side to print it on: pick Printable trilobe/);
+  assert.match(SS.design(Object.assign({}, g, {Tin: 0.5, kind: "hex", size: 2})).problems.join(" "), /Printed hex shaft twists off: .* MPa shear, SF/);
+});
+
+test("page: 3DP flat side down greys profiles without a flat, keeps their ticks, and is saved", () => {
+  let {ctx, els} = load(PAGE);
+  assert.ok(els.sha_ptrilobe.checked);
+  els.shprint.checked = true; els.shprint.fire("change");
+  let S = ctx.splitRing.strength();
+  for (const k of ["round", "trilobe", "spline", "serrated", "knurled"]) assert.ok(els["sha_" + k].disabled && els["sha_" + k].checked, k);
+  for (const k of ["d", "dd", "hex", "square", "ptrilobe"]) assert.ok(!els["sha_" + k].disabled, k);
+  assert.ok(SS.printable(S.shaft.kind) && S.shaft.printed);
+  assert.match(els.holemsg.innerHTML, /hub burst SF .* printed, twist SF/);
+  const saved = JSON.parse(ctx.saved);
+  assert.ok(saved.shprint && saved.sha_ptrilobe);
+  ({ctx, els} = load(PAGE, ctx.saved));
+  S = ctx.splitRing.strength();
+  assert.ok(els.shprint.checked && els.sha_spline.disabled && S.shaft.printed);
 });

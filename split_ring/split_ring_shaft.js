@@ -8,6 +8,8 @@
  *   hex, square
  *   trilobe   three lobes, r = size/2 - e + e cos(3 theta), e = "lobe" mm (a P3G-like
  *             polygon; DIN 32711 gives the exact curve)
+ *   ptrilobe  printable trilobe: the same, with a flat cut on each side, size / 4 wide,
+ *             to lie on the print bed. Less side bears than on the trilobe
  *   spline    trapezoid teeth, module "module" mm, 30 degree flanks (as DIN 5480)
  *   serrated  triangle teeth, 60 degree included, pitch "pitch" mm
  *   knurled   straight knurl, 90 degree included, pitch "pitch" mm, pressed in: the hole
@@ -23,8 +25,23 @@
  * (fit error), all faces on the rest. These are this file's approximations, not a
  * standard's.
  *
+ * Hub burst: the faces that carry the torque also push sun 1's hub outward. Their
+ * outward push (at the pressure that carries the input torque) is taken as n equal
+ * point loads P on a ring (n = the loaded patches, 2 at least: a single flat's push is
+ * met by the round side opposite), mean radius R from the shaft's outer radius to sun
+ * 1's root, wall t, depth L. Ring under n equal radial loads, at a load (Roark, ring
+ * formulas, case of n equal loads): hoop pull N = (P / 2) cot(a), bending
+ * M = (P R / 2)(1 / a - cot(a)), a = pi / n; stress N / (L t) + 6 M / (L t^2), against
+ * sun 1's yield. Round: the fit pressure as a thick cylinder (Lame).
+ *
+ * Printed shaft ("3DP, flat side down"): only profiles with a flat face to lie on the
+ * bed (D, double D, hex, square, printable trilobe), so the filament runs along the
+ * shaft. The printed shaft's twist is checked in the gear material too: 16 T / (pi d^3)
+ * on the root diameter, against yield / sqrt(3) (von Mises shear).
+ *
  * Auto pick: the first allowed profile, in the order below, with a standard size that
- * reaches the target safety factor and leaves `wall` mm of sun 1 under its root. Input
+ * reaches the target safety factor (holding, hub burst, and a printed shaft's twist)
+ * and leaves `wall` mm of sun 1 under its root. Input
  * slop reaches the output divided by the ratio, so at low ratios (< SLOP_RATIO) or high
  * speeds (>= FAST_RPM) self-centering, balanced profiles come first; otherwise the
  * simplest to make. Polygon and spline hubs are the ones industrial writers recommend
@@ -45,24 +62,29 @@
     hex: {name: "Hex", detail: null, centers: true},
     square: {name: "Square", detail: null, centers: true},
     trilobe: {name: "Trilobe", detail: "lobe", auto: s => +(s / 30).toFixed(2), centers: true},
+    ptrilobe: {name: "Printable trilobe", detail: "lobe", auto: s => +(s / 30).toFixed(2), centers: true},
     spline: {name: "Splined", detail: "module", auto: s => (s >= 12 ? 0.8 : 0.5), centers: true, teeth: true},
     serrated: {name: "Serrated", detail: "pitch", auto: s => (s >= 10 ? 1 : 0.6), centers: true, teeth: true},
     knurled: {name: "Knurled", detail: "pitch", auto: () => 0.8, centers: true, teeth: true, pressed: true}
   };
-  const SIMPLE_FIRST = ["d", "dd", "hex", "square", "trilobe", "serrated", "spline", "knurled", "round"];
-  const CENTERED_FIRST = ["trilobe", "spline", "serrated", "knurled", "hex", "square", "dd", "d", "round"];
+  const SIMPLE_FIRST = ["d", "dd", "hex", "square", "trilobe", "ptrilobe", "serrated", "spline", "knurled", "round"];
+  const CENTERED_FIRST = ["trilobe", "ptrilobe", "spline", "serrated", "knurled", "hex", "square", "dd", "d", "round"];
   const DETAIL_NAMES = {flat: "Flat", lobe: "Lobe", module: "Module", pitch: "Pitch"};
+  /* profiles with a flat face for the print bed */
+  const PRINTABLE = ["d", "dd", "hex", "square", "ptrilobe"];
+  const printable = kind => PRINTABLE.includes(kind);
+  const FLAT_OF_SIZE = 0.25;   /* printable trilobe: each flat is size / 4 wide */
   /* smallest detail the nozzle or end mill can form (tool mm): a flat as deep as the
    * tool, lobes a tool high peak to valley, spline teeth a tool deep, serrations a tool
    * wide; a knurl's hole is round, so any tool will do */
-  const MIN_DETAIL = {d: t => t, dd: t => t, trilobe: t => t / 2, spline: t => t, serrated: t => 2 * t};
+  const MIN_DETAIL = {d: t => t, dd: t => t, trilobe: t => t / 2, ptrilobe: t => t / 2, spline: t => t, serrated: t => 2 * t};
   const minDetail = (kind, tool) => (MIN_DETAIL[kind] ? MIN_DETAIL[kind](tool || 0) : 0);
   const autoDetail = (kind, size, tool) => { const P = PROFILES[kind]; return P.auto ? Math.max(P.auto(size), +minDetail(kind, tool).toFixed(2)) : 0; };
   /* the detail suits the size: flats and lobes under a quarter of it, 6 spline teeth or
    * more, 8 serrations or knurl teeth or more */
   function suits(kind, size, detail) {
     if (kind === "d" || kind === "dd") return detail > 0 && detail <= size / 4;
-    if (kind === "trilobe") return detail > 0 && 2 * detail <= size / 4;
+    if (kind === "trilobe" || kind === "ptrilobe") return detail > 0 && 2 * detail <= size / 4;
     if (kind === "spline") return detail > 0 && size / detail - 1 >= 6;
     if (kind === "serrated" || kind === "knurled") return detail > 0 && Math.PI * size / detail >= 8;
     return true;
@@ -98,6 +120,30 @@
     }
     return out;
   }
+  /* the trilobe curve, then a flat of width w cut square to each side's middle: the
+   * line sits where the curve is w wide across it (bisection), clipped as a half plane */
+  function flatSides(pts, w) {
+    let out = pts;
+    for (const dir of [Math.PI / 3, Math.PI, 5 * Math.PI / 3]) {
+      const c = Math.cos(dir), sn = Math.sin(dir);
+      const across = d => {   /* width of the curve beyond the line at distance d */
+        let lo = Infinity, hi = -Infinity;
+        for (const [x, y] of out) if (x * c + y * sn >= d) { const u = -x * sn + y * c; lo = Math.min(lo, u); hi = Math.max(hi, u); }
+        return hi > lo ? hi - lo : 0;
+      };
+      const far = Math.max(...out.map(([x, y]) => x * c + y * sn));
+      let a = 0, b = far;
+      for (let k = 0; k < 50; k++) { const m = (a + b) / 2; if (across(m) > w) a = m; else b = m; }
+      const d = (a + b) / 2, clipped = [];
+      for (let i = 0; i < out.length; i++) {
+        const P = out[i], Q = out[(i + 1) % out.length], dp = P[0] * c + P[1] * sn - d, dq = Q[0] * c + Q[1] * sn - d;
+        if (dp <= 0) clipped.push(P);
+        if ((dp < 0 && dq > 0) || (dp > 0 && dq < 0)) { const t = dp / (dp - dq); clipped.push([P[0] + (Q[0] - P[0]) * t, P[1] + (Q[1] - P[1]) * t]); }
+      }
+      out = clipped;
+    }
+    return out;
+  }
   /* the shaft's outline for a profile, size (mm) and detail (mm) */
   function outline(kind, size, detail) {
     const r = size / 2;
@@ -106,7 +152,10 @@
       case "dd": return flatted(r, r - detail, true);
       case "hex": return polygon(6, size / Math.sqrt(3), 0);
       case "square": return polygon(4, size / Math.SQRT2, Math.PI / 4);
-      case "trilobe": return Array.from({length: 720}, (_, i) => { const t = TAU * i / 720, q = r - detail + detail * Math.cos(3 * t); return [q * Math.cos(t), q * Math.sin(t)]; });
+      case "trilobe": case "ptrilobe": {
+        const pts = Array.from({length: 720}, (_, i) => { const t = TAU * i / 720, q = r - detail + detail * Math.cos(3 * t); return [q * Math.cos(t), q * Math.sin(t)]; });
+        return kind === "ptrilobe" ? flatSides(pts, FLAT_OF_SIZE * size) : pts;
+      }
       case "spline": { const z = Math.max(6, Math.round(size / detail) - 1); return teeth(z, r, r - detail, Math.PI / 6); }
       case "serrated": { const z = Math.max(8, Math.round(Math.PI * size / detail)); const h = 0.5 * (TAU * r / z) / Math.tan(Math.PI / 6) * 0.6; return teeth(z, r, r - h, Math.PI / 6); }
       case "knurled": { const z = Math.max(8, Math.round(Math.PI * size / detail)); const h = 0.5 * (TAU * r / z) * 0.6; return teeth(z, r, r - h, Math.PI / 4); }
@@ -144,17 +193,99 @@
     return (P.teeth ? SHARE_TEETH : 1) * p * L * lever(pts) * 1e-9;
   }
 
+  /* the faces loaded turning one way: count of separate patches and their total outward
+   * push per unit pressure and depth (sum of ds (n . q / |q|), mm) */
+  function loadedFaces(pts, way) {
+    let area = 0;
+    for (let i = 0; i < pts.length; i++) { const [a, b] = pts[i], [c, d] = pts[(i + 1) % pts.length]; area += a * d - c * b; }
+    const s = area > 0 ? 1 : -1, flags = [];
+    let out = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
+      if (!(len > 0)) continue;
+      const nx = s * dy / len, ny = -s * dx / len, pieces = Math.max(1, Math.ceil(len / 0.02));
+      for (let j = 0; j < pieces; j++) {
+        const t = (j + 0.5) / pieces, mx = x0 + dx * t, my = y0 + dy * t, v = way * (-my * nx + mx * ny), on = v > 1e-9 * len;
+        if (on) out += len / pieces * (nx * mx + ny * my) / (Math.hypot(mx, my) || 1);
+        flags.push(on ? len / pieces * v : 0);   /* per piece, so a face loaded on half counts */
+      }
+    }
+    /* patches: runs of loaded pieces; slivers (the halves of the chords that stand in
+     * for round arcs) under 10% of the biggest patch's lever don't count */
+    const runs = [];
+    const start = flags.findIndex(f => !f);
+    for (let k = 0, run = 0; k < flags.length; k++) {
+      const f = flags[(Math.max(0, start) + k) % flags.length];
+      if (f) run += f; else if (run) { runs.push(run); run = 0; }
+      if (k === flags.length - 1 && run) runs.push(run);
+    }
+    const big = Math.max(0, ...runs), patches = runs.filter(r => r >= 0.1 * big).length;
+    return {patches, out};
+  }
+  /* hub burst stress, Pa: torque T N*m, outer radius rOut mm, sun 1 root sunRoot mm,
+   * depth L mm, yield p Pa (the round shaft's fit pressure is 10% of it) */
+  function burst(kind, size, detail, L, T, sunRoot, p) {
+    const pts = outline(kind, size, detail), rOut = radiusOf(pts), t = sunRoot - rOut;
+    if (!(t > 0) || !(L > 0)) return {stress: Infinity, loads: 0};
+    if (kind === "round") {
+      const q = FIT_FRICTION * p, ro = sunRoot, ri = rOut;
+      return {stress: q * (ro * ro + ri * ri) / (ro * ro - ri * ri), loads: 0};
+    }
+    const P0 = PROFILES[kind] || PROFILES.round, share = P0.teeth ? SHARE_TEETH : 1;
+    let worst = {stress: 0, loads: 0};
+    for (const way of [1, -1]) {
+      const f = loadedFaces(pts, way), lev = way > 0 ? leverWay(pts, 1) : leverWay(pts, -1);
+      if (!(lev > 0) || !(f.out > 0)) continue;
+      const pressure = T * 1e9 / (share * L * lev);            /* Pa on the loaded faces */
+      const push = pressure * L * f.out * 1e-6;                 /* N outward, all faces */
+      const n = Math.max(2, f.patches), a = Math.PI / n, P = push / n, R = (sunRoot + rOut) / 2;
+      const N = P / 2 / Math.tan(a), M = P * R / 2 * (1 / a - 1 / Math.tan(a));   /* N, N*mm */
+      const stress = (N / (L * t) + 6 * M / (L * t * t)) * 1e6;
+      if (stress > worst.stress) worst = {stress, loads: n};
+    }
+    return worst;
+  }
+  /* sum of ds (z x q).n over the faces loaded turning one way (mm^2) */
+  function leverWay(pts, way) {
+    let area = 0, sum = 0;
+    for (let i = 0; i < pts.length; i++) { const [a, b] = pts[i], [c, d] = pts[(i + 1) % pts.length]; area += a * d - c * b; }
+    const s = area > 0 ? 1 : -1;
+    for (let i = 0; i < pts.length; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
+      if (!(len > 0)) continue;
+      const nx = s * dy / len, ny = -s * dx / len, pieces = Math.max(1, Math.ceil(len / 0.02));
+      for (let j = 0; j < pieces; j++) {
+        const t = (j + 0.5) / pieces, v = way * (-(y0 + dy * t) * nx + (x0 + dx * t) * ny);
+        if (v > 0) sum += len / pieces * v;
+      }
+    }
+    return sum;
+  }
+  /* printed shaft twist stress, Pa: 16 T / (pi d^3) on the root diameter */
+  const twist = (T, rRoot) => 16 * T / (Math.PI * Math.pow(2 * rRoot * 1e-3, 3));
+
   /* g: {Tin N*m, target, yield Pa, ratio, rpm, sunRoot mm, wall mm, depth mm, tool mm
-   * (nozzle or end mill), allowed: [kinds], kind, size, detail (null = auto)}. Returns the pick, its checks and
-   * problems. */
+   * (nozzle or end mill), allowed: [kinds], kind, size, detail (null = auto), printFlat (the shaft is
+   * printed flat side down, in the gear material)}. Returns the pick,
+   * its checks and problems. */
   function design(g) {
-    const problems = [], allowed = (g.allowed && g.allowed.length ? g.allowed : Object.keys(PROFILES)).filter(k => PROFILES[k]);
+    const print = !!g.printFlat;
+    const problems = [], allowed = (g.allowed && g.allowed.length ? g.allowed : Object.keys(PROFILES)).filter(k => PROFILES[k] && (!print || printable(k)));
     const slopFirst = Math.abs(g.ratio || 0) < SLOP_RATIO || (g.rpm || 0) >= FAST_RPM;
     const order = (slopFirst ? CENTERED_FIRST : SIMPLE_FIRST).filter(k => allowed.includes(k));
     const rMax = g.sunRoot - g.wall, T = Math.abs(g.Tin || 0), target = g.target || 1.5, L = g.depth;
     const det = (k, s) => (g.detail > 0 && k === g.kind ? g.detail : autoDetail(k, s, g.tool));
-    const fits = (k, s) => suits(k, s, det(k, s)) && radiusOf(outline(k, s, det(k, s))) <= rMax + 1e-9;
-    const sf = (k, s) => { const c = capacity(k, s, det(k, s), L, g.yield); return T > 0 ? c / T : Infinity; };
+    /* a printable trilobe's flats: 2 tool lines wide at least */
+    const flatOk = (k, s) => k !== "ptrilobe" || FLAT_OF_SIZE * s >= 2 * (g.tool || 0) - 1e-9;
+    const fits = (k, s) => suits(k, s, det(k, s)) && flatOk(k, s) && det(k, s) >= minDetail(k, g.tool) - 1e-9 && radiusOf(outline(k, s, det(k, s))) <= rMax + 1e-9;
+    const checks = (k, s, d) => {
+      const c = capacity(k, s, d, L, g.yield), b = burst(k, s, d, L, T, g.sunRoot, g.yield);
+      const out = {capacity: c, hold: T > 0 ? c / T : Infinity, burst: b.stress > 0 ? g.yield / b.stress : Infinity, loads: b.loads, burstStress: b.stress, twist: Infinity, twistStress: 0};
+      if (print) { out.twistStress = twist(T, rootOf(outline(k, s, d))); out.twist = out.twistStress > 0 ? g.yield / Math.sqrt(3) / out.twistStress : Infinity; }
+      out.sf = Math.min(out.hold, out.burst, out.twist);
+      return out;
+    };
+    const sf = (k, s) => checks(k, s, det(k, s)).sf;
     const smallest = k => SIZES.find(s => fits(k, s) && sf(k, s) >= target) || null;
     let kind = g.kind && PROFILES[g.kind] ? g.kind : null, why = "";
     if (!kind) {
@@ -165,14 +296,20 @@
     let size = g.size > 0 ? g.size : (smallest(kind) || [...SIZES].reverse().find(s => fits(kind, s)) || SIZES[0]);
     const detail = g.detail > 0 ? g.detail : autoDetail(kind, size, g.tool);
     const pts = outline(kind, size, detail), rOut = radiusOf(pts), rRoot = rootOf(pts);
-    const cap = capacity(kind, size, detail, L, g.yield), SF = T > 0 ? cap / T : Infinity;
+    const C = checks(kind, size, detail), cap = C.capacity, SF = C.sf;
     if (!(L > 0)) problems.push("Shaft depth " + (+(+L).toFixed(2)) + " mm: sun 1 has no room under its pin hole.");
     if (rOut > rMax + 1e-9) problems.push("Shaft " + P.name + " " + (+size.toFixed(2)) + " mm reaches " + (+(2 * rOut).toFixed(2)) + " mm across; sun 1 takes " + (+(2 * rMax).toFixed(2)) + " mm max with a " + g.wall + " mm wall.");
+    if (print && !printable(kind)) problems.push(P.name + " shaft has no flat side to print it on: " + (kind === "trilobe" ? "pick Printable trilobe" : "make it on a lathe") + ", or untick 3DP, flat side down.");
+    if (!flatOk(kind, size)) problems.push("Printable trilobe " + (+size.toFixed(2)) + " mm: its flats are " + (+(FLAT_OF_SIZE * size).toFixed(2)) + " mm wide, under 2 tool lines (" + (+(2 * g.tool).toFixed(2)) + " mm).");
     if (P.detail && !suits(kind, size, detail)) problems.push("Shaft " + DETAIL_NAMES[P.detail].toLowerCase() + " " + (+detail.toFixed(2)) + " mm doesn't suit a " + (+size.toFixed(2)) + " mm " + P.name.toLowerCase() + " shaft.");
     else if (detail < minDetail(kind, g.tool) - 1e-9) problems.push("Shaft " + DETAIL_NAMES[P.detail].toLowerCase() + " " + (+detail.toFixed(2)) + " mm is finer than the " + g.tool + " mm tool makes; " + (+minDetail(kind, g.tool).toFixed(2)) + " mm min.");
-    if (SF < target - 1e-9) problems.push("Shaft " + P.name + " " + (+size.toFixed(2)) + " mm holds " + (+cap.toFixed(3)) + " N\u00b7m in sun 1: SF " + (+SF.toFixed(2)) + " < " + target + (why ? "; no allowed profile reaches it" : "") + ".");
+    const tail = why ? "; no allowed profile reaches it" : "";
+    if (C.hold < target - 1e-9) problems.push("Shaft " + P.name + " " + (+size.toFixed(2)) + " mm holds " + (+cap.toFixed(3)) + " N\u00b7m in sun 1: SF " + (+C.hold.toFixed(2)) + " < " + target + tail + ".");
+    if (C.burst < target - 1e-9) problems.push("Sun 1's hub round the " + P.name.toLowerCase() + " shaft bursts: " + (+(C.burstStress / 1e6).toFixed(2)) + " MPa, SF " + (+C.burst.toFixed(2)) + " < " + target + tail + ".");
+    if (C.twist < target - 1e-9) problems.push("Printed " + P.name.toLowerCase() + " shaft twists off: " + (+(C.twistStress / 1e6).toFixed(2)) + " MPa shear, SF " + (+C.twist.toFixed(2)) + " < " + target + tail + ".");
     return {kind, name: P.name, size, detail, detailName: P.detail ? DETAIL_NAMES[P.detail] : "", depth: L, outline: pts, rOut, rRoot, capacity: cap, sf: SF,
-            pressed: !!P.pressed, order, slopFirst, rMax, problems};
+            holdSf: C.hold, burstSf: C.burst, burstStress: C.burstStress, burstLoads: C.loads, twistSf: C.twist, twistStress: C.twistStress,
+            flatWidth: kind === "ptrilobe" ? FLAT_OF_SIZE * size : 0, printed: print, pressed: !!P.pressed, order, slopFirst, rMax, problems};
   }
   /* the hole in sun 1 for shaft s and fit (hole minus shaft, mm): the outline grown by
    * fit / 2, or for a pressed knurl a round hole at its root */
@@ -181,7 +318,7 @@
     return s.outline.map(([x, y]) => { const r = Math.hypot(x, y) || 1; return [x * (r + fit / 2) / r, y * (r + fit / 2) / r]; });
   }
 
-  const api = {PROFILES, SIZES, minDetail, suits, SIMPLE_FIRST, CENTERED_FIRST, SLOP_RATIO, FAST_RPM, outline, capacity, lever, design, hole, radiusOf, rootOf};
+  const api = {PROFILES, SIZES, PRINTABLE, FLAT_OF_SIZE, printable, burst, twist, minDetail, suits, SIMPLE_FIRST, CENTERED_FIRST, SLOP_RATIO, FAST_RPM, outline, capacity, lever, design, hole, radiusOf, rootOf};
   root.gbox = root.gbox || {};
   root.gbox.splitShaft = api;
   if (typeof module !== "undefined") module.exports = api;

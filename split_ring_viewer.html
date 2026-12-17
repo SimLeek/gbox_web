@@ -65,7 +65,7 @@ button.lock[aria-pressed=true]{background:color-mix(in srgb,#c62f35 22%,var(--bg
 .tip{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
 .err{padding:8px 10px;border-radius:4px;background:color-mix(in srgb,var(--bad) 16%,var(--bg));color:var(--ink);font-size:14px}
 .err[hidden],label[hidden],.row[hidden],div[hidden]{display:none}
-label.wide{display:block}label.wt{grid-column:1/-1}.hold{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.wtrow{display:flex;align-items:center;gap:6px}.wtrow input{flex:1}.wtrow output{min-width:3em;text-align:right;font-variant-numeric:tabular-nums}
+label.chk:has(input:disabled){opacity:.4}label.wide{display:block}label.wt{grid-column:1/-1}.hold{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.wtrow{display:flex;align-items:center;gap:6px}.wtrow input{flex:1}.wtrow output{min-width:3em;text-align:right;font-variant-numeric:tabular-nums}
 label.wide select{width:100%;font-variant-numeric:tabular-nums}
 .bar{display:block;position:relative;height:8px;border-radius:4px;background:var(--line);margin:4px 0 2px;overflow:hidden}
 .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
@@ -124,7 +124,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       </div>
       <div id="shaftbox">
         <div class="row">
-          <label><span class="tip" title="Shape of the motor shaft and its hole in sun 1's bottom face. Open lock = auto: the first allowed profile, in order, whose smallest standard size reaches the target SF. Under 20:1 or from 3000 rpm: self-centering ones first (trilobe, spline, serration, knurl), since shaft play shows at the output divided by the ratio. Otherwise the easiest to make first (D, double D, hex)">Input shaft</span><span class="lk"><select id="shp"><option value="round">Round</option><option value="d">D</option><option value="dd">Double D</option><option value="hex">Hex</option><option value="square">Square</option><option value="trilobe">Trilobe</option><option value="spline">Splined</option><option value="serrated">Serrated</option><option value="knurled">Knurled</option></select><button type="button" class="lock" data-f="shp" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+          <label><span class="tip" title="Shape of the motor shaft and its hole in sun 1's bottom face. Open lock = auto: the first allowed profile, in order, whose smallest standard size reaches the target SF. Under 20:1 or from 3000 rpm: self-centering ones first (trilobe, spline, serration, knurl), since shaft play shows at the output divided by the ratio. Otherwise the easiest to make first (D, double D, hex). SF: the lowest of holding, sun 1's hub bursting, and a printed shaft's twist">Input shaft</span><span class="lk"><select id="shp"><option value="round">Round</option><option value="d">D</option><option value="dd">Double D</option><option value="hex">Hex</option><option value="square">Square</option><option value="trilobe">Trilobe</option><option value="ptrilobe">Printable trilobe</option><option value="spline">Splined</option><option value="serrated">Serrated</option><option value="knurled">Knurled</option></select><button type="button" class="lock" data-f="shp" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
           <label><span class="tip" title="Shaft diameter; across flats for hex and square. Open lock = auto: smallest standard size reaching the target SF that leaves 2 smallest walls of sun 1 under its root">Size, mm</span><span class="lk"><input id="shs" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="shs" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
           <label id="shdbox"><span id="shdlab" class="tip" title="Flat depth (D, double D), lobe height (trilobe), spline module, or tooth pitch (serrated, knurled). Open lock = auto">Flat, mm</span><span class="lk"><input id="shd" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="shd" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         </div>
@@ -132,7 +132,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
           <label><span class="tip" title="Hole depth into sun 1. Open lock = auto: down to 1 mm under the sun pin's hole">Depth, mm</span><span class="lk"><input id="shz" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="shz" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
           <label><span class="tip" title="Hole minus shaft, mm. Open lock = auto: 0 for print, +0.01 for CNC. Knurled: hole is round at the knurl's root plus this, and the knurl cuts its seat">Shaft fit, mm</span><span class="lk"><input id="shf" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="shf" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         </div>
-        <details><summary>Allowed shaft auto-profiles</summary><div class="hold"><label class="chk"><input id="sha_round" type="checkbox" checked>Round</label><label class="chk"><input id="sha_d" type="checkbox" checked>D</label><label class="chk"><input id="sha_dd" type="checkbox" checked>Double D</label><label class="chk"><input id="sha_hex" type="checkbox" checked>Hex</label><label class="chk"><input id="sha_square" type="checkbox" checked>Square</label><label class="chk"><input id="sha_trilobe" type="checkbox" checked>Trilobe</label><label class="chk"><input id="sha_spline" type="checkbox" checked>Splined</label><label class="chk"><input id="sha_serrated" type="checkbox" checked>Serrated</label><label class="chk"><input id="sha_knurled" type="checkbox" checked>Knurled</label></div></details>
+        <details><summary>Allowed shaft auto-profiles</summary><div class="hold"><label class="chk"><input id="shprint" type="checkbox"><span class="tip" title="The shaft is printed lying on a flat side, so the filament runs along it: no layer lines across it to split. Only D, double D, hex, square and printable trilobe have that side. Others: a lathe. Its twist is checked in the gear material">3DP, flat side down</span></label></div><div class="hold"><label class="chk"><input id="sha_round" type="checkbox" checked>Round</label><label class="chk"><input id="sha_d" type="checkbox" checked>D</label><label class="chk"><input id="sha_dd" type="checkbox" checked>Double D</label><label class="chk"><input id="sha_hex" type="checkbox" checked>Hex</label><label class="chk"><input id="sha_square" type="checkbox" checked>Square</label><label class="chk"><input id="sha_trilobe" type="checkbox" checked>Trilobe</label><label class="chk"><input id="sha_ptrilobe" type="checkbox" checked><span class="tip" title="A trilobe with a flat cut on each side, size / 4 wide, to lie on the print bed">Printable trilobe</span></label><label class="chk"><input id="sha_spline" type="checkbox" checked>Splined</label><label class="chk"><input id="sha_serrated" type="checkbox" checked>Serrated</label><label class="chk"><input id="sha_knurled" type="checkbox" checked>Knurled</label></div></details>
       </div>
       <p id="holemsg" class="note"></p>
     </fieldset>
@@ -323,7 +323,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="split_ring/split_ring_housing.js?v=21683fb651"></script>
 <script src="split_ring/split_ring_assembly.js?v=4e3a5566e5"></script>
 <script src="split_ring/split_ring_report.js?v=8f0794a489"></script>
-<script src="split_ring/split_ring_shaft.js?v=e88c17d88b"></script>
+<script src="split_ring/split_ring_shaft.js?v=7654fb4601"></script>
 <script>
 {
 const TAU = Math.PI * 2, BL = 0.1;
@@ -413,7 +413,7 @@ const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "hs1", "hs2", "hr1", "hr2", "hcar", "wt",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel", "shp", "shs", "shd", "shz", "shf", "sha_round", "sha_d", "sha_dd", "sha_hex", "sha_square", "sha_trilobe", "sha_spline", "sha_serrated", "sha_knurled",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel", "shp", "shs", "shd", "shz", "shf", "sha_round", "sha_d", "sha_dd", "sha_hex", "sha_square", "sha_trilobe", "sha_ptrilobe", "sha_spline", "sha_serrated", "sha_knurled", "shprint",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2, sh) {
@@ -1235,21 +1235,24 @@ function whyUnreachable(a) {
 /* the input shaft in sun 1's bottom face (split_ring/split_ring_shaft.js): profile, size,
  * detail, depth and fit, each auto under an open lock. ratio: input turns per output
  * turn; tool: the nozzle when printed, else the end mill that finishes the hole */
-const SHAFT_KINDS = ["round", "d", "dd", "hex", "square", "trilobe", "spline", "serrated", "knurled"];
+const SHAFT_KINDS = ["round", "d", "dd", "hex", "square", "trilobe", "ptrilobe", "spline", "serrated", "knurled"];
 function shaftOf(s, p, gearMat) {
   const SS = G.splitShaft, q = s.params, a = s.result, sh = a.shift || {x: {}};
   const sunRoot = Math.min(...outlinePts(p.S1, q.m1, false, sh.x.s1, sh.ha && sh.ha.s1).map(([px, py]) => Math.hypot(px, py)));
   const pinned = p.sun2 && a.sunHold && a.sunHold.d > 0, most = (pinned ? q.b / 2 : q.b) - 1;
   const depthIn = softVal("shz"), depth = Number.isFinite(depthIn) ? depthIn : most;
-  const allowed = SHAFT_KINDS.filter(k => $("sha_" + k).checked);
+  const printFlat = $("shprint").checked;
+  /* printed: profiles with no flat side are greyed out, their ticks kept */
+  for (const k of SHAFT_KINDS) $("sha_" + k).disabled = printFlat && !SS.printable(k);
+  const allowed = SHAFT_KINDS.filter(k => $("sha_" + k).checked && !$("sha_" + k).disabled);
   const pos = id => { const v = softVal(id); return Number.isFinite(v) && v > 0 ? v : null; };
   const r = SS.design({Tin: Math.abs(a.T[p.drive.inp]), target: p.target, yield: gearMat.bendAllow / MA.BEND_OF_YIELD, ratio: 1 / Math.abs(SR.ratioOf(SR.kOf(p.S1, p.P1, p.S2, p.P2), p.drive)),
-                       rpm: p.rpm || 0, sunRoot, wall: 2 * p.smallestWall, depth, tool: (MAKE.method === "print" ? MAKE.nozzle : MAKE.mill || MAKE.nozzle) || 0, allowed, kind: SOFT.shp ? $("shp").value : null, size: pos("shs"), detail: pos("shd")});
+                       rpm: p.rpm || 0, sunRoot, wall: 2 * p.smallestWall, depth, tool: (MAKE.method === "print" ? MAKE.nozzle : MAKE.mill || MAKE.nozzle) || 0, allowed, kind: SOFT.shp ? $("shp").value : null, size: pos("shs"), detail: pos("shd"), printFlat});
   const fitIn = softVal("shf");
   r.fit = Number.isFinite(fitIn) ? fitIn : (MAKE.method === "cnc" ? 0.01 : 0);
   r.most = most;
   if (depth > most + 1e-9) r.problems.push("Shaft hole " + fx(depth) + " mm deep reaches " + (pinned ? "the sun pin's hole" : "sun 1's top") + ": " + fx(most) + " mm max.");
-  if (!allowed.length) r.problems.push("No shaft profile allowed: tick one under Allowed shaft auto-profiles.");
+  if (!allowed.length) r.problems.push("No shaft profile allowed: tick one under Allowed shaft auto-profiles" + (printFlat ? " that prints flat side down" : "") + ".");
   soft("shp", r.kind); soft("shs", fx(r.size)); soft("shd", r.detailName ? fx(r.detail) : ""); soft("shz", fx(depth)); soft("shf", fx(r.fit));
   $("shdbox").hidden = !r.detailName; $("shdlab").textContent = (r.detailName || "Detail") + ", mm";
   return r;
@@ -1596,7 +1599,8 @@ function renderHoles() {
   const SF = STR && STR.shaft;
   $("shaftbox").hidden = !SF;
   if (SF) out.push("Input shaft " + SF.name + " " + mm(SF.size) + (SF.detailName ? " (" + SF.detailName.toLowerCase() + " " + mm(SF.detail) + ")" : "") + x + mm(SF.depth) + " deep: holds " +
-    UN.fmt(SF.capacity, 3) + "\u00a0N\u00b7m, SF " + UN.fmt(SF.sf, 3) + (SF.pressed ? mid + "pressed" : ""));
+    UN.fmt(SF.capacity, 3) + "\u00a0N\u00b7m, SF " + UN.fmt(SF.holdSf, 3) + mid + "hub burst SF " + UN.fmt(SF.burstSf, 3) +
+    (SF.flatWidth ? mid + "flats " + mm(SF.flatWidth) : "") + (SF.printed ? mid + "printed, twist SF " + UN.fmt(SF.twistSf, 3) : "") + (SF.pressed ? mid + "pressed" : ""));
   if (D && D.holes.bevel > 0 && ((C && C.d > 0) || H)) out.push("Bevel " + mm(D.holes.bevel) + " at each pin");
   /* all text built here from numbers and fixed words */
   $("holemsg").innerHTML = out.concat(D ? D.holes.notes.map(n => '<span class="mid">' + n + "</span>") : []).join("<br>");
@@ -1611,7 +1615,7 @@ for (const f in SOFT) {
   $(f).addEventListener("change", () => setSoft(f, !!$(f).value.trim()));
   document.querySelector('button.lock[data-f="' + f + '"]').onclick = () => { setSoft(f, !SOFT[f]); refresh(); };
 }
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel", "shp", "shs", "shd", "shz", "shf", "sha_round", "sha_d", "sha_dd", "sha_hex", "sha_square", "sha_trilobe", "sha_spline", "sha_serrated", "sha_knurled",
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel", "shp", "shs", "shd", "shz", "shf", "sha_round", "sha_d", "sha_dd", "sha_hex", "sha_square", "sha_trilobe", "sha_ptrilobe", "sha_spline", "sha_serrated", "sha_knurled", "shprint",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });
