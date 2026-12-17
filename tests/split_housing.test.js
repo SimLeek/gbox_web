@@ -93,3 +93,72 @@ test("page: housing problems show in the red bar over Size and strength", () => 
   els.swall.value = "3"; els.swall.fire("change");
   assert.ok(ctx.splitRing.strength().params.t >= 3 - 1e-9, "wall at least the smallest wall");
 });
+
+const loadWith = saved => load(PAGE, saved ? JSON.stringify(Object.assign({mv: 2}, saved)) : null);
+
+test("holes: inserts change the hole, its depth and the bearing; Z and XY add on", () => {
+  const M3 = SH.SCREWS.find(x => x.name === "M3"), lim = SH.DEFAULTS;
+  const tap = SH.holeOf(M3, SH.HOLE_DEFAULTS, lim, 4.5);
+  assert.deepEqual([tap.kind, tap.d, tap.depth, tap.bearD], ["tap", M3.tap, 4.5, M3.d]);
+  const ins = SH.holeOf(M3, {insert: true, xy: 0.2, z: 1}, lim, 4.5);
+  assert.equal(ins.kind, "insert");
+  assert.ok(Math.abs(ins.d - (SH.INSERTS.M3.hole + 0.2)) < 1e-12, "d " + ins.d);
+  assert.ok(Math.abs(ins.depth - (SH.INSERTS.M3.L + 1)) < 1e-12, "depth " + ins.depth);
+  assert.equal(ins.bearD, SH.INSERTS.M3.hole);
+  assert.ok(ins.wall >= SH.INSERTS.M3.wall);
+  const proud = SH.holeOf(M3, {insert: true, xy: 0, z: -1}, lim, 4.5);
+  assert.ok(proud.depth < proud.engage, "stands proud");
+  const M10 = SH.SCREWS.find(x => x.name === "M10");
+  if (M10) assert.equal(SH.holeOf(M10, {insert: true, xy: 0, z: 0}, lim, 15), null, "no M10 insert");
+});
+
+test("screw length: shortest stock length that covers the part and the thread", () => {
+  assert.equal(SH.screwLength(3, 3), 6);
+  assert.equal(SH.screwLength(4, 4.5), 10);
+  for (const L of SH.LENGTHS) assert.ok(SH.screwLength(L - 3, 3) === L || SH.screwLength(L - 3, 3) < L);
+});
+
+test("page: negative Z on output inserts flags them proud; defaults have no hole problems", () => {
+  let {ctx} = load(PAGE);
+  assert.ok(!ctx.splitRing.design().HZ.problems.some(p => /proud|raise/.test(p)), "defaults clean");
+  ({ctx} = loadWith({oins: true, oz: "-1"}));
+  const H = ctx.splitRing.design().HZ;
+  assert.ok(H.problems.some(p => /Output.*proud/.test(p)), H.problems.join(" "));
+});
+
+test("page: hole box hides insert boxes for CNC, the lining row unless lined, the screws unless housed", () => {
+  let {els} = load(PAGE);
+  assert.equal(els.eins.hidden, false); assert.equal(els.screwgrid.hidden, false); assert.equal(els.lholebox.hidden, false, "lined by default");
+  ({els} = loadWith({lint: "0"}));
+  assert.equal(els.lholebox.hidden, true, "no lining");
+  ({els} = loadWith({make: "cnc"}));
+  assert.equal(els.eins.hidden, true); assert.equal(els.oins.hidden, true);
+  ({els} = loadWith({lin: "Brass C360", lint: "0.5"}));
+  assert.equal(els.lholebox.hidden, false);
+  els.mout.value = "s2"; els.mout.fire("change");
+  assert.equal(els.screwgrid.hidden, true);
+});
+
+test("page: pins, holes and the sun pin line up across parts", () => {
+  for (const saved of [undefined, {s1: "12", p1: "8", s2: "22", p2: "14", n: "4", mv: 2}, {phole: "-0.1", soft: {phole: true}}, {make: "cnc"}, {lin: "Brass C360", lint: "0.5", lhole: "0.2", soft: {lhole: true}}]) {
+    const {ctx} = loadWith(saved), D = ctx.splitRing.design(), F = D.fit, tag = JSON.stringify(saved || {});
+    const C = F.carrier;
+    assert.ok(C, "carrier plan " + tag);
+    C.pins.forEach((p, i) => {
+      const h = C.holes[i];
+      assert.ok(Math.abs(p.x - h.x) < 1e-9 && Math.abs(p.y - h.y) < 1e-9, "pin over hole " + tag);
+      assert.ok(Math.abs(p.z0 - C.plates[0].z0) < 1e-9 && Math.abs(p.z1 - C.plates[1].z1) < 1e-9, "pin spans both plates " + tag);
+      assert.ok(Math.abs(h.r - Math.max(0.05, p.r + D.holes.pin / 2)) < 1e-9, "press hole " + tag);
+    });
+    if (C.land) {
+      assert.ok(C.land.up < 0.5, "land under the end play " + tag);
+      if (F.planet.lining) assert.ok(C.land.rl <= F.planet.lining + 1e-9, "land inside the lining " + tag);
+    }
+    const S = F.sun;
+    assert.ok(S, "sun plan " + tag);
+    assert.ok(Math.abs(S.pin.z0 - S.sun1Hole.z0) < 1e-9 && Math.abs(S.pin.z1 - S.cap.z1) < 1e-9, "sun pin from sun 1 hole to cap top " + tag);
+    assert.ok(S.sun2Bore.r > S.pin.r, "sun 2 turns on the pin " + tag);
+    assert.ok(S.cap.z0 > S.sun2Bore.z1, "cap above sun 2 " + tag);
+    if (S.land) assert.ok(S.cap.z0 + S.land.up > S.sun2Bore.z1, "cap land clears sun 2 " + tag);
+  }
+});
