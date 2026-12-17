@@ -312,7 +312,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/gear_strength.js?v=c085352e57"></script>
 <script src="lib/housing.js?v=b171bfb5e4"></script>
 <script src="lib/profile_shift.js?v=81f560a79a"></script>
-<script src="lib/made_shape.js?v=d7c000de59"></script>
+<script src="lib/made_shape.js?v=532fe64a57"></script>
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
 <script src="lib/stl.js?v=776e434df9"></script>
 <script src="lib/sleeve.js?v=62c928cf76"></script>
@@ -560,33 +560,22 @@ function gearMesh(z, m, z0, z1, mat, x, ha, bore) {
   g.translate(0, 0, z0);
   return new THREE.Mesh(g, mat);
 }
-/* move each point of a closed outline inward along its normal by d (mm): the sleeved
- * planet's core under a shell of thickness d (fine for a picture; tips may pinch) */
-function inset(pts, d) {
-  let area = 0; const n = pts.length;
-  for (let i = 0; i < n; i++) { const p = pts[i], q = pts[(i + 1) % n]; area += p.x * q.y - q.x * p.y; }
-  const sgn = area > 0 ? 1 : -1;
-  let out = pts.map((p, i) => {
-    const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n], tx = b.x - a.x, ty = b.y - a.y, L = Math.hypot(tx, ty) || 1;
-    const v = new THREE.Vector2(p.x - sgn * d * ty / L, p.y + sgn * d * tx / L); v.src = p; return v;
-  });
-  /* corners rounder than d turn inside out: drop points whose step runs against the
-   * outline's step there, until none does */
-  for (let pass = 0; pass < 8; pass++) {
-    const keep = out.filter((v, i) => {
-      const w = out[(i + 1) % out.length], p = v.src, q = w.src;
-      return (w.x - v.x) * (q.x - p.x) + (w.y - v.y) * (q.y - p.y) > 0;
-    });
-    if (keep.length === out.length || keep.length < 3) break;
-    out = keep;
-  }
-  return out;
+/* the sleeved planet's core under a shell of thickness d (mm): every point of the tooth
+ * at least d from its edge, so the core's tips stay on a circle d inside the tip circle
+ * and its flanks run d inside the flanks (made_shape.js erode) */
+function inset(pts, d) { return MS.erode(pts.map(p => [p.x, p.y]), d).map(([x, y]) => new THREE.Vector2(x, y)); }
+/* the last few cores, by the gear and the shell: every planet of a stage shares one */
+const CORES = new Map();
+function coreOf(z, m, x, ha, outer, d) {
+  const key = [z, m, x, ha, MAKE.method, MAKE.tool, BL, d].join();
+  if (!CORES.has(key)) { if (CORES.size > 8) CORES.delete(CORES.keys().next().value); CORES.set(key, inset(outer, d)); }
+  return CORES.get(key);
 }
 /* sleeved planet: solid core, see-through shell, and a lip of the shell's thickness that
  * takes the place of the outer end face (at z0 if lipAtStart, else at z1), so the core
  * is that much shorter */
 function sleevedPlanet(z, m, z0, z1, mat, x, ha, bore, S, lipAtStart) {
-  const outer = outline(z, m, false, x, ha), core = inset(outer, S.core), grp = new THREE.Group();
+  const outer = outline(z, m, false, x, ha), core = coreOf(z, m, x, ha, outer, S.core), grp = new THREE.Group();
   const holed = (pts, holePts) => {
     const sh = new THREE.Shape(pts);
     if (holePts) sh.holes.push(new THREE.Path(holePts));
