@@ -188,3 +188,13 @@ test("page: pins, holes and the sun pin line up across parts", () => {
     if (S.land) assert.ok(S.cap.z0 + S.land.up > S.sun2Bore.z1, "cap land clears sun 2 " + tag);
   }
 });
+
+test("page: hole setting problems show in Holes and STL, not Size and strength", () => {
+  const {ctx, els} = load(PAGE);
+  ctx.splitRing.strength();
+  assert.ok(els.holeerr.hidden, "no problems by default");
+  els.odep.value = "0.5"; els.odep.fire("change");
+  assert.ok(!els.holeerr.hidden);
+  assert.match(els.holeerr.textContent, /Output screws: .* deepen to/);
+  assert.doesNotMatch(els.sizeerr.textContent, /Output screws: .* deepen to/);
+});

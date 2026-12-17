@@ -80,8 +80,9 @@ test("page: sun 1 input gets an auto shaft; locks and the allowed list steer it"
   /* a hole deeper than sun 1 allows: red bar */
   ({ctx, els} = load(PAGE, JSON.stringify({mv: 2, shz: "50", soft: {shz: true}})));
   ctx.splitRing.strength();
-  assert.ok(!els.sizeerr.hidden);
-  assert.match(els.sizeerr.textContent, /Shaft hole 50 mm deep reaches .* mm max/);
+  assert.ok(!els.holeerr.hidden, "shaft errors show in Holes and STL");
+  assert.match(els.holeerr.textContent, /Shaft hole 50 mm deep reaches .* mm max/);
+  assert.doesNotMatch(els.sizeerr.textContent, /Shaft hole/);
 });
 
 test("shaft: details stay coarser than the tool and suit the size", () => {
@@ -159,4 +160,15 @@ test("page: 3DP flat side down greys profiles without a flat, keeps their ticks,
   ({ctx, els} = load(PAGE, ctx.saved));
   S = ctx.splitRing.strength();
   assert.ok(els.shprint.checked && els.sha_spline.disabled && S.shaft.printed);
+});
+
+test("page: design problems show in the Design box", () => {
+  const {ctx, els} = load(PAGE);
+  ctx.splitRing.strength();
+  /* the default 8-13-15-24 at shift 0 is undercut: shown where the shifts are set */
+  assert.ok(!els.designerr.hidden);
+  assert.match(els.designerr.textContent, /Sun 1 \(8 teeth\) is undercut at shift 0\.00/);
+  els.s1.value = "1"; els.s1.fire("change");
+  assert.ok(!els.designerr.hidden);
+  assert.match(els.designerr.textContent, /Enter whole tooth counts/);
 });

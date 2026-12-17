@@ -99,7 +99,6 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <button id="play" class="go" type="button">Play</button>
       <button id="reset" type="button">Reset angle</button>
     </div>
-    <div id="warn" class="warn" hidden><span id="warntxt"></span> <button id="warnbtn" type="button" class="go">Search</button></div>
     <div class="vctl">
       <label>Input angle, degrees <input id="ang" type="range" min="0" max="3600" step="1" value="0"></label>
       <label><span class="tip" title="Input turns : seconds. Fast: 500:1. Slow: 1:500.">Input speed, turns : s</span><input id="spd" type="text" value="0.5" inputmode="decimal"></label>
@@ -108,6 +107,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <div id="showparts" class="chips" aria-label="Show parts"></div>
     </div>
     <fieldset id="holefs" style="margin-top:12px"><legend>Holes and STL</legend>
+      <div id="holeerr" class="err" hidden></div>
       <div class="hrow"><button id="stl" type="button" class="go" title="One STL file per part, as made, assembled at angle 0, in mm. Bought screws, inserts and needle bearings left out">&#x2B07; Download STL</button><span id="stlmsg" class="note"></span></div>
       <div id="stlerr" class="err" hidden></div>
       <div id="screwgrid" class="hgrid">
@@ -252,6 +252,8 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <p class="note" id="sizemsg" hidden></p>
     </fieldset>
     <fieldset><legend>Design</legend>
+      <div id="designerr" class="err" hidden></div>
+      <div id="warn" class="warn" hidden><span id="warntxt"></span> <button id="warnbtn" type="button" class="go">Search</button></div>
       <div class="row">
         <label>Sun 1<input id="s1" type="number" min="3" step="1" value="8"></label>
         <label>P1<input id="p1" type="number" min="3" step="1" value="13"></label>
@@ -320,7 +322,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/stl.js?v=eab4ed65de"></script>
 <script src="lib/sleeve.js?v=62c928cf76"></script>
 <script src="split_ring/split_ring_calc.js?v=badad03f42"></script>
-<script src="split_ring/split_ring_housing.js?v=21683fb651"></script>
+<script src="split_ring/split_ring_housing.js?v=660fdc827f"></script>
 <script src="split_ring/split_ring_assembly.js?v=4e3a5566e5"></script>
 <script src="split_ring/split_ring_report.js?v=8f0794a489"></script>
 <script src="split_ring/split_ring_shaft.js?v=7654fb4601"></script>
@@ -858,6 +860,9 @@ function analyse() {
 }
 function renderChecks() {
   const ch = $("checks"), d = drive();
+  /* tooth count and shift problems show in the Design box, where they are set */
+  const designErrs = D ? D.sh.problems.map(pr => pr.text + ".") : ["Enter whole tooth counts of 3 or more and at least 2 planets."];
+  $("designerr").hidden = !designErrs.length; $("designerr").textContent = designErrs.join(" ");
   if (!D) { ch.innerHTML = "<li><span>Enter whole tooth counts of 3 or more and at least 2 planets.</span><span></span></li>"; return; }
   const de = showDriveErr();
   if (de) { $("bigratio").textContent = "none"; ch.innerHTML = '<li><span class="bad">' + de + "</span><span></span></li>"; return; }
@@ -1275,9 +1280,14 @@ function motionOf(S) {
 function renderStrength() {
   const ul = $("strength");
   {
-    const errs = STR ? (STR.housingError ? [STR.housingError] : []).concat(STR.housing ? STR.housing.problems : [], STR.toolNotes || [], STR.result && STR.result.sleeve ? STR.result.sleeve.problems : [], STR.shaft ? STR.shaft.problems : []) : [$("sizemsg").textContent].filter(Boolean);
+    /* each problem shows in the box of the settings behind it */
+    const holeErrs = STR && STR.housing ? STR.housing.holeProblems || [] : [];
+    const errs = STR ? (STR.housingError ? [STR.housingError] : []).concat(STR.housing ? STR.housing.problems.filter(pr => !holeErrs.includes(pr)) : [], STR.toolNotes || [], STR.result && STR.result.sleeve ? STR.result.sleeve.problems : []) : [$("sizemsg").textContent].filter(Boolean);
     $("sizeerr").hidden = !errs.length;
     $("sizeerr").textContent = errs.join(" ");
+    const holes = STR ? holeErrs.concat(STR.shaft ? STR.shaft.problems : []) : [];
+    $("holeerr").hidden = !holes.length;
+    $("holeerr").textContent = holes.join(" ");
   }
   if (!STR) { ul.innerHTML = "<li><span>" + ($("sizemsg").textContent || "Needs a valid design, drive and torque.") + "</span><span></span></li>"; return; }
   const a = STR.result, d = drive(), tgt = val("tsf") || 1.5;
@@ -1755,7 +1765,7 @@ function designData() {
     fields.push({group: legend ? legend.textContent.trim() : "", label: String(label || id).replace(/\s+/g, " ").trim(), value: String(value),
                  auto: (id in LOCK && !LOCK[id]) || (id in SOFT && !SOFT[id])});
   }
-  const errors = ["pageerr", "driveerr", "sizeerr"].filter(i => !$(i).hidden).map(i => $(i).textContent.trim());
+  const errors = ["pageerr", "driveerr", "designerr", "sizeerr", "holeerr"].filter(i => !$(i).hidden).map(i => $(i).textContent.trim());
   if (!$("warn").hidden) errors.push($("warntxt").textContent.trim());
   return {title: D ? [D.S1, D.P1, D.S2, D.P2].join("-") : "", exported: new Date().toISOString(), ratio: $("bigratio").textContent, fields,
           checks: $("checks").innerHTML, strength: $("strength").innerHTML, errors, saved: savedState()};
