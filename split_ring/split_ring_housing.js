@@ -82,35 +82,53 @@
   /* pan head screw lengths, mm (ISO 7045) */
   const LENGTHS = [3, 4, 5, 6, 8, 10, 12, 14, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80];
   /* hole options for the ear and output joints: insert (heat-set, prints only), xy: added
-   * to each hole's diameter, z: added to each hole's depth past the thread or insert (mm,
-   * either may be below 0) */
-  const HOLE_DEFAULTS = {insert: false, xy: 0, z: 0};
+   * to each hole's diameter (mm, may be below 0), through: the hole goes through the whole
+   * part (the ear, or ring 2's top), depth: else how deep it goes from where the screw
+   * goes in (the foot's top for the ears, ring 2's top face for the output), mm; null =
+   * the default, which takes the whole thread or insert. Ears go through by default
+   * (easy to tap, as before), output holes are blind. */
+  const HOLE_DEFAULTS = {ear: {insert: false, xy: 0, through: true, depth: null},
+                         out: {insert: false, xy: 0, through: false, depth: null}};
   const holeSpecsOf = g => {
     const out = {};
     for (const k of ["ear", "out"]) {
-      const h = Object.assign({}, HOLE_DEFAULTS, g && g.holes && g.holes[k]);
-      out[k] = {insert: !!h.insert, xy: Number.isFinite(+h.xy) ? +h.xy : 0, z: Number.isFinite(+h.z) ? +h.z : 0};
+      const h = Object.assign({}, HOLE_DEFAULTS[k], g && g.holes && g.holes[k]);
+      const depth = h.depth === null || h.depth === undefined || h.depth === "" || !Number.isFinite(+h.depth) ? null : +h.depth;
+      out[k] = {insert: !!h.insert, xy: Number.isFinite(+h.xy) ? +h.xy : 0, through: !!h.through, depth};
     }
     return out;
   };
+  const FLOOR = 1;   /* part left under a blind hole, mm */
 
   /* sizes that depend on the screw (s) and the user limits (lim) */
   const earThread = s => Math.max(4, 1.5 * s.d);             /* tapped ear: thread length */
   const threadDepth = s => 1.5 * s.d;                         /* output hole tapped depth */
   /* One screw hole. Tapped: the tap drill (tap it, or let the screw cut its own thread
    * in a print). Insert: the insert's hole, at least the insert deep. nominal: the
-   * thread length of a tapped hole. depth: engaged length plus z. thread: the length
-   * that holds (no more than the hole is deep). bearD: the diameter the load bears on
-   * in the part. Null when there is no insert of this size. */
-  function holeOf(s, spec, lim, nominal) {
+   * thread length of a tapped hole. entry: what the screw passes before the part (the
+   * foot over an ear), mm. partOf(engage, depth): the part's thickness for a blind
+   * hole `depth` deep (null: through). autoFrom(engage): the default depth from the entry
+   * (else entry + engage). depth: the hole's depth in the part, and
+   * fromEntry: from where the screw goes in. thread: the length that holds (no more than
+   * the hole is deep). bearD: the diameter the load bears on in the part. Null when
+   * there is no insert of this size. */
+  function holeOf(s, spec, lim, nominal, entry, partOf, autoFrom) {
     const ins = spec.insert ? INSERTS[s.name] : null;
     if (spec.insert && !ins) return null;
-    const engage = ins ? ins.L : nominal, depth = engage + spec.z;
-    return {kind: ins ? "insert" : "tap", d: (ins ? ins.hole : s.tap) + spec.xy, engage, depth,
-            thread: Math.max(0, Math.min(engage, depth)), bearD: ins ? ins.hole : s.d,
+    entry = entry || 0;
+    partOf = partOf || ((engage, depth) => Math.max(engage, depth === null ? 0 : depth + FLOOR));
+    const engage = ins ? ins.L : nominal, through = !!spec.through;
+    const auto = autoFrom ? autoFrom(engage) : entry + engage;
+    const blind = through ? null : (spec.depth === null || spec.depth === undefined ? auto : spec.depth) - entry;
+    const part = partOf(engage, blind === null ? null : Math.max(0, blind)), depth = through ? part : blind;
+    return {kind: ins ? "insert" : "tap", d: (ins ? ins.hole : s.tap) + spec.xy, engage, depth, through, part, entry,
+            fromEntry: entry + depth, auto, thread: Math.max(0, Math.min(engage, depth)), bearD: ins ? ins.hole : s.d,
             wall: Math.max(lim.screwEdge, ins ? ins.wall : 0), insert: ins};
   }
-  const earThickness = (s, hole) => hole ? Math.max(1, hole.depth) : earThread(s);   /* the ear hole goes through it */
+  /* ear and ring 2 top thickness for a hole's engaged length and blind depth (null: through) */
+  const earPart = (engage, depth) => Math.max(1, engage, depth === null ? 0 : depth + FLOOR);
+  const topPart = (engage, depth) => Math.max(5, (depth === null ? engage : depth) + FLOOR);
+  const earThickness = (s, hole) => hole ? hole.part : earThread(s);
   const footThickness = s => Math.max(3, s.d);
   /* the foot's clearance hole, with the ear's xy */
   const footHole = (s, spec) => s.clr + (spec ? spec.xy : 0);
@@ -121,8 +139,9 @@
   /* ear tip past the screw center: the head sits on the foot, and each hole keeps its wall */
   const earTipOffset = (s, lim, hole, spec) => Math.max(s.dk / 2, footHole(s, spec) / 2 + lim.screwEdge, hole ? hole.d / 2 + hole.wall : 0);
   const counterboreDiameter = s => s.dk + 0.5, counterboreDepth = s => s.k + 0.2;
-  /* shortest standard screw that engages all of the thread through a part `through` mm thick */
-  const screwLength = (through, thread) => LENGTHS.find(l => l >= through + thread - 1e-9) || null;
+  /* shortest standard screw that engages all of the thread through a part `through` mm
+   * thick, and no longer than `most` mm (a blind hole's bottom) */
+  const screwLength = (through, thread, most) => LENGTHS.find(l => l >= through + thread - 1e-9 && !(l > most + 1e-9)) || null;
 
   /* one joint: n screws at radius r (mm) carry torque T (N*m) in shear; the plastic
    * bears on threadLength mm of thread, over the screw's diameter or bearD (mm: an
@@ -181,22 +200,26 @@
   function place(b, wall, ear, out, specs) {
     const lim = b.limits, sp = specs || holeSpecsOf(null);
     const tapped = k => Object.assign({}, sp[k], {insert: false});
-    const earHole = holeOf(ear, sp.ear, lim, earThread(ear)) || holeOf(ear, tapped("ear"), lim, earThread(ear));
-    const outHole = holeOf(out, sp.out, lim, threadDepth(out)) || holeOf(out, tapped("out"), lim, threadDepth(out));
+    const footT = footThickness(ear);
+    /* a blind ear hole's default takes the shortest stock screw, so one fits */
+    const earAuto = engage => screwLength(footT, engage) || footT + engage;
+    const earHole = holeOf(ear, sp.ear, lim, earThread(ear), footT, earPart, earAuto) || holeOf(ear, tapped("ear"), lim, earThread(ear), footT, earPart, earAuto);
+    const outHole = holeOf(out, sp.out, lim, threadDepth(out), 0, topPart) || holeOf(out, tapped("out"), lim, threadDepth(out), 0, topPart);
     const outerRadius = b.rootRadiusMax + wall, ring2OuterRadius = outerRadius - L.sleeveClearance;
     const sleeveInnerRadius = outerRadius, sleeveOuterRadius = outerRadius + L.sleeveThickness;
     const earScrewRadius = sleeveOuterRadius + earScrewOffset(ear), earTipRadius = earScrewRadius + earTipOffset(ear, lim, earHole, sp.ear);
-    const topThickness = Math.max(5, outHole.depth + 1);
+    const topThickness = outHole.part;
     const grooveRadius = ring2OuterRadius - L.grooveDepth - L.sleeveClearance;
-    const earT = earThickness(ear, earHole), footT = footThickness(ear);
+    const earT = earThickness(ear, earHole);
     return Object.assign({}, b, {wall, outerRadius, ring2OuterRadius, sleeveInnerRadius, sleeveOuterRadius,
       grooveRadius, sleeveLipInnerRadius: grooveRadius + L.sleeveClearance,
       earScrewRadius, earTipRadius, earThickness: earT, footThickness: footT, earWidth: earWidth(ear, lim, earHole, sp.ear),
       zEarTop: b.zRing1Bottom + earT,
       topThickness, zTop: b.zBandTop + topThickness, outputScrewRadius: (b.ringLipInnerRadius + ring2OuterRadius) / 2,
-      outputThreadDepth: outHole.thread, outputHoleDepth: outHole.depth,
+      outputThreadDepth: outHole.thread, outputHoleDepth: Math.max(0, outHole.depth),
       earHole, outHole, footHoleDiameter: footHole(ear, sp.ear),
-      earScrewLength: screwLength(footT, Math.min(earHole.thread, earT)),
+      earScrewLength: screwLength(footT, Math.min(earHole.thread, earT), earHole.through ? Infinity : footT + Math.max(0, earHole.depth)),
+      earScrewShortest: screwLength(footT, Math.min(earHole.thread, earT)),
       earAngles: Array.from({length: L.segments}, (_, k) => 2 * Math.PI * (k + 0.5) / L.segments),
       outputAngles: Array.from({length: L.outputScrews}, (_, k) => 2 * Math.PI * (k + 0.5) / L.outputScrews)});
   }
@@ -245,20 +268,29 @@
       return {s: SCREWS[SCREWS.length - 1], found: false};
     };
     const M3 = SCREWS[2];
+    /* sizes are picked with the default depths, so a shallow hole the user set shows as
+     * its own problem rather than pushing the screw size up */
+    const pickSpecs = {ear: Object.assign({}, sp.ear, {depth: null}), out: Object.assign({}, sp.out, {depth: null})};
     /* the ear and output joints do not depend on each other, so one pass each */
-    const e = pick(s => { const r = trial(b, g.t, {ear: s, out: M3}, T, plasticYield, sp); return !r.noInsert.includes("ear") && !r.fitEar.length && r.ear.sf >= target; });
-    const o = pick(s => { const r = trial(b, g.t, {ear: M3, out: s}, T, plasticYield, sp); return !r.noInsert.includes("out") && !r.fitOut.length && r.out.sf >= target; });
+    const e = pick(s => { const r = trial(b, g.t, {ear: s, out: M3}, T, plasticYield, pickSpecs); return !r.noInsert.includes("ear") && !r.fitEar.length && r.ear.sf >= target; });
+    const o = pick(s => { const r = trial(b, g.t, {ear: M3, out: s}, T, plasticYield, pickSpecs); return !r.noInsert.includes("out") && !r.fitOut.length && r.out.sf >= target; });
     const sizes = {ear: e.s, out: o.s};
     const r = trial(b, g.t, sizes, T, plasticYield, sp), P = r.P;
     const names = {ear: "Ring 1 ear screws", out: "Output screws"};
     if (r.fitOut.length) problems.push("Output holes (" + sizes.out.name + ") come within " + P.outHole.wall + " mm of ring 2's top " + r.fitOut.join(", ") + ".");
     if (r.fitEar.length) problems.push("Ring 1 ears (" + sizes.ear.name + "): " + r.fitEar.join(", ") + ".");
     for (const k of r.noInsert) problems.push(names[k] + ": no " + sizes[k].name + " heat-set insert listed, so tapped holes.");
+    const n2 = v => +v.toFixed(2);
     for (const [k, h] of [["ear", P.earHole], ["out", P.outHole]]) {
-      if (!(h.d > 0)) problems.push(names[k] + ": hole " + (+h.d.toFixed(2)) + " mm across; raise XY clearance.");
-      if (!(h.depth > 0)) problems.push(names[k] + ": hole " + (+h.depth.toFixed(2)) + " mm deep; raise Z clearance.");
-      else if (h.kind === "insert" && h.depth < h.engage - 1e-9) problems.push(names[k] + ": inserts stand " + (+(h.engage - h.depth).toFixed(2)) + " mm proud; raise Z clearance to 0 or more.");
+      const need = n2(h.auto) + " mm or tick Through all";
+      if (!(h.d > 0)) problems.push(names[k] + ": hole " + n2(h.d) + " mm across; raise XY clearance.");
+      if (!(h.depth > 0)) problems.push(names[k] + ": holes " + n2(h.fromEntry) + " mm deep " +
+        (h.entry > 0 ? "stop in the sleeve feet (" + n2(h.entry) + " mm) and miss ring 1's ears" : "hold nothing") + "; deepen to " + need + ".");
+      else if (h.kind === "insert" && h.depth < h.engage - 1e-9) problems.push(names[k] + ": inserts stand " + n2(h.engage - h.depth) + " mm proud; deepen to " + need + ".");
+      else if (h.thread < h.engage - 1e-9) problems.push(names[k] + ": " + n2(h.thread) + " of " + n2(h.engage) + " mm thread holds; deepen to " + need + ".");
     }
+    if (!P.earScrewLength && P.earHole.depth > 0) problems.push(names.ear + ": no standard " + sizes.ear.name + " length fits the " + n2(P.earHole.fromEntry) +
+      " mm blind holes" + (P.earScrewShortest ? " (" + sizes.ear.name + " \u00d7 " + P.earScrewShortest + " mm bottoms out); deepen to " + n2(P.footThickness + P.earScrewShortest) + " mm" : "") + " or tick Through all.");
     for (const [k, f] of [["ear", e], ["out", o]]) if (!f.found) problems.push(names[k] + ": no size up to " + SCREWS[SCREWS.length - 1].name + " fits and reaches SF " + target + ".");
     return {layout: P, screws: {ear: Object.assign({n: L.segments, s: sizes.ear, hole: P.earHole, length: P.earScrewLength}, r.ear),
                                 out: Object.assign({n: L.outputScrews, s: sizes.out, hole: P.outHole}, r.out)},
@@ -275,7 +307,7 @@
   }
 
   const api = {L, DEFAULTS, SCREWS, INSERTS, LENGTHS, HOLE_DEFAULTS, STEEL_YIELD, SHEAR_OF_YIELD, PLASTIC_YIELD, isSun1InRing1HeldRing2Out, base, place, minWall, joint,
-               fitOutput, fitEar, design, stallTorques, holeSpecsOf, holeOf, screwLength,
+               fitOutput, fitEar, design, stallTorques, holeSpecsOf, holeOf, screwLength, earPart, topPart, FLOOR,
                earThread, earThickness, footThickness, footHole, earWidth, earScrewOffset, earTipOffset, threadDepth, counterboreDiameter, counterboreDepth};
   root.gbox = root.gbox || {};
   root.gbox.splitHousing = api;

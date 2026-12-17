@@ -113,7 +113,8 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       <div id="screwgrid" class="hgrid">
         <span></span><b class="tip" title="Ring 1 ears and the sleeve feet on them">Ears</b><b class="tip" title="Ring 2's top face">Output</b>
         <span class="tip" title="Added to each screw hole's diameter. Below 0: tighter">XY, mm</span><input id="exy" type="text" value="0" inputmode="decimal" aria-label="Ear holes XY, mm"><input id="oxy" type="text" value="0" inputmode="decimal" aria-label="Output holes XY, mm">
-        <span class="tip" title="Added to each screw hole's depth past the thread or insert, for longer screws. Ear holes go through, so this makes the ear thicker. Below 0: shallower">Z, mm</span><input id="ez" type="text" value="0" inputmode="decimal" aria-label="Ear holes Z, mm"><input id="oz" type="text" value="0" inputmode="decimal" aria-label="Output holes Z, mm">
+        <span class="tip" title="Hole goes through the whole ear, or ring 2's whole top">Through all</span><input id="ethru" type="checkbox" checked aria-label="Ear holes through all"><input id="othru" type="checkbox" aria-label="Output holes through all">
+        <span class="tip" title="From where the screw goes in: the sleeve foot's top (ears), ring 2's top (output). Open lock = auto: takes the whole thread or insert. Deeper makes the part thicker">Depth, mm</span><span class="lk"><input id="edep" type="text" value="" inputmode="decimal" aria-label="Ear hole depth, mm"><button type="button" class="lock" data-f="edep" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span><span class="lk"><input id="odep" type="text" value="" inputmode="decimal" aria-label="Output hole depth, mm"><button type="button" class="lock" data-f="odep" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span>
         <span id="inslab" class="tip" title="Brass heat-set inserts, CNC Kitchen standard sizes, in place of tapped holes. Prints only">Inserts</span><input id="eins" type="checkbox" aria-label="Heat-set inserts in the ears"><input id="oins" type="checkbox" aria-label="Heat-set inserts in the output face">
       </div>
       <div class="row">
@@ -304,7 +305,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/stl.js?v=776e434df9"></script>
 <script src="lib/sleeve.js?v=62c928cf76"></script>
 <script src="split_ring/split_ring_calc.js?v=badad03f42"></script>
-<script src="split_ring/split_ring_housing.js?v=548fa3b220"></script>
+<script src="split_ring/split_ring_housing.js?v=21683fb651"></script>
 <script>
 {
 const TAU = Math.PI * 2, BL = 0.1;
@@ -393,7 +394,7 @@ const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "hs1", "hs2", "hr1", "hr2", "hcar", "wt",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ez", "oz", "eins", "oins", "phole", "lhole", "bevel",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2, sh) {
@@ -664,16 +665,21 @@ function buildHoused(H, z1, z2, z3) {
   r1.add(ringTeeth(D.R1, D.m1, 0, z1, mats.ring1, X.r1, P.outerRadius, D.r1r),
          tube(P.ring1RootRadius, P.outerRadius, P.zBandBottom, 0, mats.ring1), tube(P.ringLipInnerRadius, P.outerRadius, P.zRing1Bottom, P.zBandBottom, mats.ring1),
          tube(P.pocketRadius, P.ring1RootRadius, P.zBandBottom, P.zPocketWall1Top, mats.ring1));
-  /* ear holes go through the ear: tapped, or for a heat-set insert from the top */
-  for (const t of P.earAngles) r1.add(holedBlock(t, P.outerRadius - 1, P.earTipRadius, P.earWidth, P.zRing1Bottom, P.zEarTop, mats.ring1, P.earScrewRadius, P.earHole.d / 2));
+  /* ear holes from the top: through the ear, or blind; tapped, or for a heat-set insert */
+  const earHoleBottom = P.zEarTop - Math.min(P.earThickness, Math.max(0, P.earHole.depth));
+  for (const t of P.earAngles) {
+    if (earHoleBottom > P.zRing1Bottom + 1e-9) r1.add(block(t, P.outerRadius - 1, P.earTipRadius, P.earWidth, P.zRing1Bottom, earHoleBottom + 0.01, mats.ring1));
+    if (earHoleBottom < P.zEarTop - 1e-9) r1.add(holedBlock(t, P.outerRadius - 1, P.earTipRadius, P.earWidth, earHoleBottom, P.zEarTop, mats.ring1, P.earScrewRadius, P.earHole.d / 2));
+  }
   const r2 = new THREE.Group();
   r2.add(ringTeeth(D.R2, D.m2, z2, z3, mats.ring2, X.r2, P.ring2OuterRadius),
          tube(P.ring2RootRadius, P.ring2OuterRadius, z3, P.zGrooveBottom, mats.ring2), tube(P.ring2RootRadius, P.grooveRadius, P.zGrooveBottom, P.zGrooveTop, mats.ring2),
          tube(P.ring2RootRadius, P.ring2OuterRadius, P.zGrooveTop, P.zBandTop, mats.ring2));
   // top over the carrier, pocket wall round the top plate, and the blind tapped output holes
   const oh = P.outputAngles.map(t => ({x: P.outputScrewRadius * Math.cos(t), y: P.outputScrewRadius * Math.sin(t), r: P.outHole.d / 2}));
-  r2.add(tube(P.ringLipInnerRadius, P.ring2OuterRadius, P.zBandTop, P.zTop - P.outputHoleDepth, mats.ring2),
-         holedTube(P.ringLipInnerRadius, P.ring2OuterRadius, P.zTop - P.outputHoleDepth, P.zTop, mats.ring2, oh),
+  const outHoleBottom = P.zTop - Math.min(P.topThickness, P.outputHoleDepth);
+  if (outHoleBottom > P.zBandTop + 1e-9) r2.add(tube(P.ringLipInnerRadius, P.ring2OuterRadius, P.zBandTop, outHoleBottom + 0.01, mats.ring2));
+  r2.add(holedTube(P.ringLipInnerRadius, P.ring2OuterRadius, outHoleBottom, P.zTop, mats.ring2, P.outputHoleDepth > 0 ? oh : []),
          tube(P.pocketRadius, P.ring2RootRadius + 0.01, P.zPocketWall2Bottom, P.zBandTop, mats.ring2));
   const sl = new THREE.Group(), K = P.earAngles.length, gapAngle = S.segmentGap / 2 / P.outerRadius;
   for (let k = 0; k < K; k++) {
@@ -892,7 +898,7 @@ function renderChecks() {
 let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
-const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", nozzle: "plain", slvt: "plain", slvp: "plain", slvtol: "plain", mill: "plain", sedge: "plain", exy: "plain", oxy: "plain", ez: "plain", oz: "plain", phole: "plain", lhole: "plain", bevel: "plain",
+const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", nozzle: "plain", slvt: "plain", slvp: "plain", slvtol: "plain", mill: "plain", sedge: "plain", exy: "plain", oxy: "plain", edep: "plain", odep: "plain", phole: "plain", lhole: "plain", bevel: "plain",
               gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", mp: "plain", mj: "plain", lj: "plain", ol: "plain", ov: "plain", tmin: "plain", tmax: "plain", mmin: "plain", life: "plain"};
 const UNIT = {};
 function setLock(f, on) {
@@ -919,7 +925,7 @@ function show(id, v) { $(id).value = UN.format(v, KIND[id], UNIT[id], 4); $(id).
 /* fields with an auto or default value: open lock = the field shows that value and follows
  * it; typing a value, or closing the lock, keeps yours. Opening it goes back to auto. */
 const SOFT = {nozzle: false, mill: false, swall: false, slvp: false, pin: false, gE: false, gB: false, gC: false, gH: false, gK: false, pY: false, pK: false, cK: false,
-              phole: false, lhole: false, bevel: false};
+              phole: false, lhole: false, bevel: false, edep: false, odep: false};
 function setSoft(f, on) {
   SOFT[f] = on;
   const b = document.querySelector('button.lock[data-f="' + f + '"]');
@@ -1007,11 +1013,11 @@ function drawFront(F) {
   svg.innerHTML = h;
 }
 function pickFront(i) { if (FRONT && FRONT.pts[i]) { OPT = {pick: FRONT.pts[i]}; refresh(); } }
-/* hole options, mm: the housing's screw holes ({insert, xy, z} for the ears and the
- * output face), the pin and lining hole offsets (hole minus metal diameter) and the
- * face bevel on the carrier plates and the sun 2 cap */
+/* hole options, mm: the housing's screw holes ({insert, xy, through, depth} for the ears
+ * and the output face; depth null = auto), the pin and lining hole offsets (hole minus
+ * metal diameter) and the face bevel on the carrier plates and the sun 2 cap */
 const BEVEL_MM = 0.3, LAND_MM = 1;
-let HOLES = {ear: {insert: false, xy: 0, z: 0}, out: {insert: false, xy: 0, z: 0}, pin: 0, lining: 0, bevel: BEVEL_MM, notes: []};
+let HOLES = {ear: {insert: false, xy: 0, through: true, depth: null}, out: {insert: false, xy: 0, through: false, depth: null}, pin: 0, lining: 0, bevel: BEVEL_MM, notes: []};
 function holeOpts() {
   const method = $("make").value, inserts = method !== "cnc", press = method === "cnc" ? -0.01 : 0, notes = [];
   for (const id of ["eins", "oins", "inslab"]) $(id).hidden = !inserts;
@@ -1024,7 +1030,11 @@ function holeOpts() {
   const most = SR.CARRIER.clear - 0.1;
   if (bevel < 0) { notes.push("Bevel under 0 mm: flat faces"); bevel = 0; }
   if (bevel > most) { notes.push("Bevel held to " + fx(most) + " mm: 0.1 mm under the " + fx(SR.CARRIER.clear) + " mm end play"); bevel = most; }
-  const joint = e => ({insert: inserts && $(e + "ins").checked, xy: num(e + "xy"), z: num(e + "z")});
+  const joint = e => {
+    const through = $(e + "thru").checked, depth = softVal(e + "dep");
+    $(e + "dep").disabled = through; document.querySelector('button.lock[data-f="' + e + 'dep"]').disabled = through;
+    return {insert: inserts && $(e + "ins").checked, xy: num(e + "xy"), through, depth: Number.isFinite(depth) ? depth : null};
+  };
   HOLES = {ear: joint("e"), out: joint("o"), pin: off("phole"), lining: off("lhole"), bevel, notes};
   return HOLES;
 }
@@ -1529,9 +1539,12 @@ function renderHoles() {
   const out = [], dia = "\u2300", x = " \u00d7 ", mid = " \u00b7 ";
   if (HZ) {
     const P = HZ.layout, e = HZ.screws.ear, o = HZ.screws.out, kind = h => (h.kind === "insert" ? "insert " : "tap ") + dia + mm(h.d);
-    const lo = o.hole.thread, hi = P.outputHoleDepth;
-    out.push("Ears " + e.n + x + e.s.name + ": " + kind(P.earHole) + " through" + mid + "feet " + dia + mm(P.footHoleDiameter) + (P.earScrewLength ? mid + e.s.name + x + P.earScrewLength + "\u00a0mm" : ""));
-    out.push("Output " + o.n + x + o.s.name + ": " + kind(P.outHole) + x + mm(hi) + " deep" + mid + "screw = part + " + (Math.abs(hi - lo) < 1e-6 ? mm(hi) : UN.fmt(lo, 3) + " to " + mm(hi)));
+    const lo = o.hole.thread, hi = P.outputHoleDepth, deep = h => (h.through ? " through " + mm(h.part) : x + mm(Math.max(0, h.depth)) + " deep");
+    soft("edep", fx(P.earHole.fromEntry)); soft("odep", fx(P.outHole.fromEntry));
+    out.push("Ears " + e.n + x + e.s.name + ": " + kind(P.earHole) + deep(P.earHole) + mid + "feet " + dia + mm(P.footHoleDiameter) + (P.earScrewLength ? mid + e.s.name + x + P.earScrewLength + "\u00a0mm" : ""));
+    out.push("Output " + o.n + x + o.s.name + ": " + kind(P.outHole) + deep(P.outHole) + mid + "screw = part + " + (Math.abs(hi - lo) < 1e-6 ? mm(hi) : UN.fmt(lo, 3) + " to " + mm(hi)));
+    /* a through output hole over the top carrier plate: the screw tip has only the end play */
+    if (P.outHole.through && P.outputScrewRadius - P.outHole.d / 2 < P.plateOuterRadius) out.push('<span class="mid">Output through: screw tips ' + mm(SH.L.clearance) + " max under ring 2's top, or they rub the carrier</span>");
   }
   const ph = d => dia + mm(Math.max(0.1, d + D.holes.pin));
   if (H && D && D.sun2) out.push("Sun pin " + dia + mm(H.d) + ": " + ph(H.d) + " in sun 1 top, cap");
@@ -1551,7 +1564,7 @@ for (const f in SOFT) {
   $(f).addEventListener("change", () => setSoft(f, !!$(f).value.trim()));
   document.querySelector('button.lock[data-f="' + f + '"]').onclick = () => { setSoft(f, !SOFT[f]); refresh(); };
 }
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ez", "oz", "eins", "oins", "phole", "lhole", "bevel",
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });

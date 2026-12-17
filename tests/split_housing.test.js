@@ -96,20 +96,25 @@ test("page: housing problems show in the red bar over Size and strength", () => 
 
 const loadWith = saved => load(PAGE, saved ? JSON.stringify(Object.assign({mv: 2}, saved)) : null);
 
-test("holes: inserts change the hole, its depth and the bearing; Z and XY add on", () => {
+test("holes: inserts change the hole and the bearing; depth counts from the screw's entry; through takes the part", () => {
   const M3 = SH.SCREWS.find(x => x.name === "M3"), lim = SH.DEFAULTS;
-  const tap = SH.holeOf(M3, SH.HOLE_DEFAULTS, lim, 4.5);
-  assert.deepEqual([tap.kind, tap.d, tap.depth, tap.bearD], ["tap", M3.tap, 4.5, M3.d]);
-  const ins = SH.holeOf(M3, {insert: true, xy: 0.2, z: 1}, lim, 4.5);
+  const tap = SH.holeOf(M3, SH.HOLE_DEFAULTS.out, lim, 4.5, 0, SH.topPart);
+  assert.deepEqual([tap.kind, tap.d, tap.depth, tap.bearD, tap.through], ["tap", M3.tap, 4.5, M3.d, false]);
+  assert.equal(tap.part, Math.max(5, 4.5 + SH.FLOOR), "blind hole keeps a floor");
+  const ins = SH.holeOf(M3, {insert: true, xy: 0.2, depth: 3 + SH.INSERTS.M3.L + 1}, lim, 4.5, 3, SH.earPart);
   assert.equal(ins.kind, "insert");
   assert.ok(Math.abs(ins.d - (SH.INSERTS.M3.hole + 0.2)) < 1e-12, "d " + ins.d);
-  assert.ok(Math.abs(ins.depth - (SH.INSERTS.M3.L + 1)) < 1e-12, "depth " + ins.depth);
+  assert.ok(Math.abs(ins.depth - (SH.INSERTS.M3.L + 1)) < 1e-12, "depth in the ear " + ins.depth);
+  assert.ok(Math.abs(ins.fromEntry - (3 + SH.INSERTS.M3.L + 1)) < 1e-12, "depth from the foot top " + ins.fromEntry);
+  assert.ok(ins.part >= ins.depth + SH.FLOOR - 1e-12, "ear grows to hold the blind hole");
   assert.equal(ins.bearD, SH.INSERTS.M3.hole);
   assert.ok(ins.wall >= SH.INSERTS.M3.wall);
-  const proud = SH.holeOf(M3, {insert: true, xy: 0, z: -1}, lim, 4.5);
+  const proud = SH.holeOf(M3, {insert: true, xy: 0, depth: 3 + SH.INSERTS.M3.L - 1}, lim, 4.5, 3, SH.earPart);
   assert.ok(proud.depth < proud.engage, "stands proud");
+  const thru = SH.holeOf(M3, {insert: false, xy: 0, through: true, depth: 1}, lim, 4.5, 3, SH.earPart);
+  assert.ok(thru.through && thru.depth === thru.part && thru.thread === 4.5, "through ignores depth");
   const M10 = SH.SCREWS.find(x => x.name === "M10");
-  if (M10) assert.equal(SH.holeOf(M10, {insert: true, xy: 0, z: 0}, lim, 15), null, "no M10 insert");
+  if (M10) assert.equal(SH.holeOf(M10, {insert: true, xy: 0}, lim, 15), null, "no M10 insert");
 });
 
 test("screw length: shortest stock length that covers the part and the thread", () => {
@@ -118,12 +123,33 @@ test("screw length: shortest stock length that covers the part and the thread", 
   for (const L of SH.LENGTHS) assert.ok(SH.screwLength(L - 3, 3) === L || SH.screwLength(L - 3, 3) < L);
 });
 
-test("page: negative Z on output inserts flags them proud; defaults have no hole problems", () => {
+test("page: shallow holes get a red-bar problem; defaults have none", () => {
   let {ctx} = load(PAGE);
-  assert.ok(!ctx.splitRing.design().HZ.problems.some(p => /proud|raise/.test(p)), "defaults clean");
-  ({ctx} = loadWith({oins: true, oz: "-1"}));
-  const H = ctx.splitRing.design().HZ;
-  assert.ok(H.problems.some(p => /Output.*proud/.test(p)), H.problems.join(" "));
+  let H = ctx.splitRing.design().HZ;
+  assert.ok(!H.problems.some(p => /proud|deepen|bottoms|Through all/.test(p)), "defaults clean: " + H.problems.join(" "));
+  assert.ok(H.layout.earHole.through && !H.layout.outHole.through, "ears through, output blind by default");
+  ({ctx} = loadWith({oins: true, odep: "2", soft: {odep: true}}));
+  H = ctx.splitRing.design().HZ;
+  assert.ok(H.problems.some(p => /Output.*proud.*Through all/.test(p)), H.problems.join(" "));
+  /* ear hole stopping inside the sleeve foot misses ring 1's ear */
+  ({ctx} = loadWith({ethru: false, edep: "1", soft: {edep: true}}));
+  H = ctx.splitRing.design().HZ;
+  assert.ok(H.problems.some(p => /ear screws.*sleeve feet/.test(p)), H.problems.join(" "));
+  /* into the ear, but not the whole thread */
+  const foot = H.layout.footThickness;
+  ({ctx} = loadWith({ethru: false, edep: String(foot + 1), soft: {edep: true}}));
+  H = ctx.splitRing.design().HZ;
+  assert.ok(H.problems.some(p => /ear screws: 1 of .* mm thread holds; deepen to/.test(p)), H.problems.join(" "));
+  /* through all takes the depth out of play */
+  ({ctx} = loadWith({ethru: true, edep: "1", soft: {edep: true}}));
+  H = ctx.splitRing.design().HZ;
+  assert.ok(!H.problems.some(p => /ear screws/.test(p)), H.problems.join(" "));
+});
+
+test("page: output through all goes through ring 2's top", () => {
+  const {ctx} = loadWith({othru: true});
+  const P = ctx.splitRing.design().HZ.layout;
+  assert.ok(P.outHole.through && Math.abs(P.outputHoleDepth - P.topThickness) < 1e-12, "through the top");
 });
 
 test("page: hole box hides insert boxes for CNC, the lining row unless lined, the screws unless housed", () => {
