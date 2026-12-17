@@ -122,6 +122,18 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label id="lholebox"><span class="tip" title="Planet hole minus lining diameter. Below 0: press or heat it in. Above 0: room for glue. Open lock = auto, as pin holes">Lining hole, mm</span><span class="lk"><input id="lhole" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="lhole" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         <label><span class="tip" title="Carrier plates and the sun 2 cap touch the planets and sun 2 only on a beveled land round the pin, this high. 0: flat faces. Open lock = auto">Face bevel, mm</span><span class="lk"><input id="bevel" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="bevel" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
       </div>
+      <div id="shaftbox">
+        <div class="row">
+          <label><span class="tip" title="Shape of the motor shaft and its hole in sun 1's bottom face. Open lock = auto: the first allowed profile, in order, whose smallest standard size reaches the target SF. Under 20:1 or from 3000 rpm: self-centering ones first (trilobe, spline, serration, knurl), since shaft play shows at the output divided by the ratio. Otherwise the easiest to make first (D, double D, hex)">Input shaft</span><span class="lk"><select id="shp"><option value="round">Round</option><option value="d">D</option><option value="dd">Double D</option><option value="hex">Hex</option><option value="square">Square</option><option value="trilobe">Trilobe</option><option value="spline">Splined</option><option value="serrated">Serrated</option><option value="knurled">Knurled</option></select><button type="button" class="lock" data-f="shp" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+          <label><span class="tip" title="Shaft diameter; across flats for hex and square. Open lock = auto: smallest standard size reaching the target SF that leaves 2 smallest walls of sun 1 under its root">Size, mm</span><span class="lk"><input id="shs" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="shs" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+          <label id="shdbox"><span id="shdlab" class="tip" title="Flat depth (D, double D), lobe height (trilobe), spline module, or tooth pitch (serrated, knurled). Open lock = auto">Flat, mm</span><span class="lk"><input id="shd" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="shd" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+        </div>
+        <div class="row">
+          <label><span class="tip" title="Hole depth into sun 1. Open lock = auto: down to 1 mm under the sun pin's hole">Depth, mm</span><span class="lk"><input id="shz" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="shz" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+          <label><span class="tip" title="Hole minus shaft, mm. Open lock = auto: 0 for print, +0.01 for CNC. Knurled: hole is round at the knurl's root plus this, and the knurl cuts its seat">Shaft fit, mm</span><span class="lk"><input id="shf" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="shf" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+        </div>
+        <details><summary>Allowed shaft auto-profiles</summary><div class="hold"><label class="chk"><input id="sha_round" type="checkbox" checked>Round</label><label class="chk"><input id="sha_d" type="checkbox" checked>D</label><label class="chk"><input id="sha_dd" type="checkbox" checked>Double D</label><label class="chk"><input id="sha_hex" type="checkbox" checked>Hex</label><label class="chk"><input id="sha_square" type="checkbox" checked>Square</label><label class="chk"><input id="sha_trilobe" type="checkbox" checked>Trilobe</label><label class="chk"><input id="sha_spline" type="checkbox" checked>Splined</label><label class="chk"><input id="sha_serrated" type="checkbox" checked>Serrated</label><label class="chk"><input id="sha_knurled" type="checkbox" checked>Knurled</label></div></details>
+      </div>
       <p id="holemsg" class="note"></p>
     </fieldset>
   </div>
@@ -306,7 +318,8 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/sleeve.js?v=62c928cf76"></script>
 <script src="split_ring/split_ring_calc.js?v=badad03f42"></script>
 <script src="split_ring/split_ring_housing.js?v=21683fb651"></script>
-<script src="split_ring/split_ring_assembly.js?v=ddf362ffd3"></script>
+<script src="split_ring/split_ring_assembly.js?v=09a3f60950"></script>
+<script src="split_ring/split_ring_shaft.js?v=e88c17d88b"></script>
 <script>
 {
 const TAU = Math.PI * 2, BL = 0.1;
@@ -364,10 +377,11 @@ function fmtRatio(r, sig) {
 /* x: profile shift, ha: addendum (both in modules). Ring: x moves its teeth outward.
  * Drawn as made (lib/made_shape.js): printed tips rounded, milled roots filled. */
 let MAKE = {method: "print", tool: 0.4, nozzle: 0.4, mill: 0}, AUTO_M0 = null;
-function outline(z, m, internal, x, ha) {
+function outlinePts(z, m, internal, x, ha) {
   const g = MS.gear(z, m, internal, x || 0, ha === undefined ? 1 : ha, MAKE.method, MAKE.tool, BL * m);
-  return MS.outline(g, g.trim ? 12 : 7).map(([px, py]) => new THREE.Vector2(px, py));
+  return MS.outline(g, g.trim ? 12 : 7);
 }
+function outline(z, m, internal, x, ha) { return outlinePts(z, m, internal, x, ha).map(([px, py]) => new THREE.Vector2(px, py)); }
 
 /* ---------- tooth phases ---------- */
 const ext = (rot, z, dir) => (dir - rot) * z / TAU;
@@ -395,7 +409,7 @@ const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
 const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "lo", "hi", "sn", "fs1", "cnt", "neg", "hs1", "hs2", "hr1", "hr2", "hcar", "wt",
-  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel",
+  "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel", "shp", "shs", "shd", "shz", "shf", "sha_round", "sha_d", "sha_dd", "sha_hex", "sha_square", "sha_trilobe", "sha_spline", "sha_serrated", "sha_knurled",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
 function fits(S1, P1, S2, P2, N, sun2, sh) {
@@ -465,7 +479,8 @@ function design() {
   const C = STR && STR.result.carrier, rb = pin > 0 && C ? C.rb : 0, rbo = pin > 0 && C ? C.rbo : 0, needle = pin > 0 && C && C.needle ? C.needle : null;
   const HZ = STR && STR.housing && SR.isSun1InRing1HeldRing2OutPinCarrier({carrier, drive: drive()}) ? STR.housing : null;
   const SLV = STR && STR.result.sleeve, sleeve = SLV ? {t: SLV.t, core: Math.max(0, SLV.t - SLV.preloadMin), stages: SLV.stages} : null;
-  const out = {S1, P1, S2, P2, N, R1, R2, m1, m2, centerDistance, h, t, sun2, carrier, pin, rb, rbo, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r, HZ, needle, sleeve, holes: HOLES};
+  const shaft = STR && STR.shaft && STR.shaft.depth > 0 ? STR.shaft : null;
+  const out = {S1, P1, S2, P2, N, R1, R2, m1, m2, centerDistance, h, t, sun2, carrier, pin, rb, rbo, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r, HZ, needle, sleeve, shaft, holes: HOLES};
   out.fit = fitPlan(out);
   return out;
 }
@@ -538,7 +553,9 @@ function resize() {
 }
 function gearMesh(z, m, z0, z1, mat, x, ha, bore) {
   const shape = new THREE.Shape(outline(z, m, false, x, ha));
-  if (bore > 0) { const h = new THREE.Path(); h.absarc(0, 0, bore, 0, TAU, true); shape.holes.push(h); }
+  /* bore: a radius, or a hole outline as [x, y] points */
+  if (Array.isArray(bore)) shape.holes.push(new THREE.Path(bore.map(([px, py]) => new THREE.Vector2(px, py))));
+  else if (bore > 0) { const h = new THREE.Path(); h.absarc(0, 0, bore, 0, TAU, true); shape.holes.push(h); }
   const g = new THREE.ExtrudeGeometry(shape, {depth: z1 - z0, bevelEnabled: false});
   g.translate(0, 0, z0);
   return new THREE.Mesh(g, mat);
@@ -727,7 +744,15 @@ function build() {
   const X = D.sh.x, HA = D.sh.ha;
   /* sun 1: solid under the sun pin's blind hole, and the hole from there up */
   const F = D.fit, SP = F.sun;
-  parts.s1 = gearMesh(D.S1, D.m1, 0, SP ? SP.sun1Hole.z0 : z1, mats.sun, X.s1, HA.s1, 0);
+  const sunSolidTop = SP ? SP.sun1Hole.z0 : z1, SF = D.shaft, shaftTop = SF ? Math.min(SF.depth, sunSolidTop - 0.3) : 0;
+  if (SF && shaftTop > 0) {
+    /* input shaft hole from the bottom face, solid above it; the shaft is drawn as bought */
+    parts.s1 = gearMesh(D.S1, D.m1, 0, shaftTop, mats.sun, X.s1, HA.s1, G.splitShaft.hole(SF, SF.fit));
+    parts.s1.add(gearMesh(D.S1, D.m1, shaftTop - 0.01, sunSolidTop, mats.sun, X.s1, HA.s1, 0));
+    const sh = new THREE.Shape(SF.outline.map(([px, py]) => new THREE.Vector2(px, py))), len = Math.max(10, 2 * D.h);
+    const g = new THREE.ExtrudeGeometry(sh, {depth: len, bevelEnabled: false}); g.translate(0, 0, shaftTop - len);
+    parts.s1.add(new THREE.Mesh(g, mats.screw));
+  } else parts.s1 = gearMesh(D.S1, D.m1, 0, sunSolidTop, mats.sun, X.s1, HA.s1, 0);
   if (SP) parts.s1.add(gearMesh(D.S1, D.m1, SP.sun1Hole.z0 - 0.01, z1, mats.sun, X.s1, HA.s1, SP.sun1Hole.r));
   if (D.HZ) buildHoused(D.HZ, z1, z2, z3);
   else {
@@ -899,7 +924,7 @@ function renderChecks() {
 let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
-const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", nozzle: "plain", slvt: "plain", slvp: "plain", slvtol: "plain", mill: "plain", sedge: "plain", exy: "plain", oxy: "plain", edep: "plain", odep: "plain", phole: "plain", lhole: "plain", bevel: "plain",
+const KIND = {tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", nozzle: "plain", slvt: "plain", slvp: "plain", slvtol: "plain", mill: "plain", sedge: "plain", exy: "plain", oxy: "plain", edep: "plain", odep: "plain", shs: "plain", shd: "plain", shz: "plain", shf: "plain", phole: "plain", lhole: "plain", bevel: "plain",
               gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", mp: "plain", mj: "plain", lj: "plain", ol: "plain", ov: "plain", tmin: "plain", tmax: "plain", mmin: "plain", life: "plain"};
 const UNIT = {};
 function setLock(f, on) {
@@ -926,7 +951,7 @@ function show(id, v) { $(id).value = UN.format(v, KIND[id], UNIT[id], 4); $(id).
 /* fields with an auto or default value: open lock = the field shows that value and follows
  * it; typing a value, or closing the lock, keeps yours. Opening it goes back to auto. */
 const SOFT = {nozzle: false, mill: false, swall: false, slvp: false, pin: false, gE: false, gB: false, gC: false, gH: false, gK: false, pY: false, pK: false, cK: false,
-              phole: false, lhole: false, bevel: false, edep: false, odep: false};
+              phole: false, lhole: false, bevel: false, edep: false, odep: false, shp: false, shs: false, shd: false, shz: false, shf: false};
 function setSoft(f, on) {
   SOFT[f] = on;
   const b = document.querySelector('button.lock[data-f="' + f + '"]');
@@ -1175,6 +1200,7 @@ function sizeDesign() {
     }
     s.toolNotes = notes;
   }
+  s.shaft = d.inp === "s1" && G.splitShaft ? shaftOf(s, p, gearMat) : null;
   STR = s;
   /* the Max efficiency line reads off the design as shown, housing wall included */
   if (F && F.sayResult) {
@@ -1213,6 +1239,28 @@ function whyUnreachable(a) {
   if (w.kind === "needle") return "No needle bearing size works: " + w.name + ", SF " + f(w.sf) + ". Lower the speed or load, or use plain bearings.";
   return "No size reaches the target: " + w.name + ", SF " + f(w.sf) + ". Lower the speed, torque or friction.";
 }
+/* the input shaft in sun 1's bottom face (split_ring/split_ring_shaft.js): profile, size,
+ * detail, depth and fit, each auto under an open lock. ratio: input turns per output
+ * turn; tool: the nozzle when printed, else the end mill that finishes the hole */
+const SHAFT_KINDS = ["round", "d", "dd", "hex", "square", "trilobe", "spline", "serrated", "knurled"];
+function shaftOf(s, p, gearMat) {
+  const SS = G.splitShaft, q = s.params, a = s.result, sh = a.shift || {x: {}};
+  const sunRoot = Math.min(...outlinePts(p.S1, q.m1, false, sh.x.s1, sh.ha && sh.ha.s1).map(([px, py]) => Math.hypot(px, py)));
+  const pinned = p.sun2 && a.sunHold && a.sunHold.d > 0, most = (pinned ? q.b / 2 : q.b) - 1;
+  const depthIn = softVal("shz"), depth = Number.isFinite(depthIn) ? depthIn : most;
+  const allowed = SHAFT_KINDS.filter(k => $("sha_" + k).checked);
+  const pos = id => { const v = softVal(id); return Number.isFinite(v) && v > 0 ? v : null; };
+  const r = SS.design({Tin: Math.abs(a.T[p.drive.inp]), target: p.target, yield: gearMat.bendAllow / MA.BEND_OF_YIELD, ratio: 1 / Math.abs(SR.ratioOf(SR.kOf(p.S1, p.P1, p.S2, p.P2), p.drive)),
+                       rpm: p.rpm || 0, sunRoot, wall: 2 * p.smallestWall, depth, tool: (MAKE.method === "print" ? MAKE.nozzle : MAKE.mill || MAKE.nozzle) || 0, allowed, kind: SOFT.shp ? $("shp").value : null, size: pos("shs"), detail: pos("shd")});
+  const fitIn = softVal("shf");
+  r.fit = Number.isFinite(fitIn) ? fitIn : (MAKE.method === "cnc" ? 0.01 : 0);
+  r.most = most;
+  if (depth > most + 1e-9) r.problems.push("Shaft hole " + fx(depth) + " mm deep reaches " + (pinned ? "the sun pin's hole" : "sun 1's top") + ": " + fx(most) + " mm max.");
+  if (!allowed.length) r.problems.push("No shaft profile allowed: tick one under Allowed shaft auto-profiles.");
+  soft("shp", r.kind); soft("shs", fx(r.size)); soft("shd", r.detailName ? fx(r.detail) : ""); soft("shz", fx(depth)); soft("shf", fx(r.fit));
+  $("shdbox").hidden = !r.detailName; $("shdlab").textContent = (r.detailName || "Detail") + ", mm";
+  return r;
+}
 /* housing layout and screws for a sized design (split_ring/split_ring_housing.js),
  * ring 2 stuck under the input torque */
 function housingOf(s, p, gearMat) {
@@ -1231,7 +1279,7 @@ function motionOf(S) {
 function renderStrength() {
   const ul = $("strength");
   {
-    const errs = STR ? (STR.housingError ? [STR.housingError] : []).concat(STR.housing ? STR.housing.problems : [], STR.toolNotes || [], STR.result && STR.result.sleeve ? STR.result.sleeve.problems : []) : [$("sizemsg").textContent].filter(Boolean);
+    const errs = STR ? (STR.housingError ? [STR.housingError] : []).concat(STR.housing ? STR.housing.problems : [], STR.toolNotes || [], STR.result && STR.result.sleeve ? STR.result.sleeve.problems : [], STR.shaft ? STR.shaft.problems : []) : [$("sizemsg").textContent].filter(Boolean);
     $("sizeerr").hidden = !errs.length;
     $("sizeerr").textContent = errs.join(" ");
   }
@@ -1551,6 +1599,10 @@ function renderHoles() {
   if (H && D && D.sun2) out.push("Sun pin " + dia + mm(H.d) + ": " + ph(H.d) + " in sun 1 top, cap");
   if (C && C.d > 0 && D && D.carrier === "pin") out.push("Carrier pins " + dia + mm(C.d) + ": " + ph(C.d) + " in plates");
   if (lined) out.push("Lining " + dia + mm(2 * C.rbo) + ": planet " + dia + mm(Math.max(2 * C.rb, 2 * C.rbo + D.holes.lining)));
+  const SF = STR && STR.shaft;
+  $("shaftbox").hidden = !SF;
+  if (SF) out.push("Input shaft " + SF.name + " " + mm(SF.size) + (SF.detailName ? " (" + SF.detailName.toLowerCase() + " " + mm(SF.detail) + ")" : "") + x + mm(SF.depth) + " deep: holds " +
+    UN.fmt(SF.capacity, 3) + "\u00a0N\u00b7m, SF " + UN.fmt(SF.sf, 3) + (SF.pressed ? mid + "pressed" : ""));
   if (D && D.holes.bevel > 0 && ((C && C.d > 0) || H)) out.push("Bevel " + mm(D.holes.bevel) + " at each pin");
   /* all text built here from numbers and fixed words */
   $("holemsg").innerHTML = out.concat(D ? D.holes.notes.map(n => '<span class="mid">' + n + "</span>") : []).join("<br>");
@@ -1565,7 +1617,7 @@ for (const f in SOFT) {
   $(f).addEventListener("change", () => setSoft(f, !!$(f).value.trim()));
   document.querySelector('button.lock[data-f="' + f + '"]').onclick = () => { setSoft(f, !SOFT[f]); refresh(); };
 }
-["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel",
+["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel", "shp", "shs", "shd", "shz", "shf", "sha_round", "sha_d", "sha_dd", "sha_hex", "sha_square", "sha_trilobe", "sha_spline", "sha_serrated", "sha_knurled",
  "xs1", "xp1", "xp2", "xbest"].forEach(i => $(i).addEventListener("change", refresh));
 for (const f in LOCK) {
   $(f).addEventListener("change", () => { if ($(f).value.trim()) setLock(f, true); refresh(); });
@@ -1684,7 +1736,7 @@ function assemblyData(list) {
               segments: SH.L.segments, endPlay: SH.L.clearance};
   }
   return {title: [D.S1, D.P1, D.S2, D.P2].join("-"), files: list.map(p => ({file: p.file, folder: p.folder})), sun: S, carrier: C, planets, radii, housed,
-          oiled: $("oil").checked, shaft: null};
+          oiled: $("oil").checked, shaft: D.shaft ? {name: D.shaft.name.replace(/^[A-Z](?=[a-z])/, ch => ch.toLowerCase()) + " " + UN.fmt(D.shaft.size, 3) + " mm", pressed: D.shaft.pressed} : null};
 }
 /* text to UTF-8 bytes */
 const utf8 = text => Uint8Array.from(unescape(encodeURIComponent(text)), ch => ch.charCodeAt(0));
