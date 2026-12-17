@@ -306,6 +306,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/sleeve.js?v=62c928cf76"></script>
 <script src="split_ring/split_ring_calc.js?v=badad03f42"></script>
 <script src="split_ring/split_ring_housing.js?v=21683fb651"></script>
+<script src="split_ring/split_ring_assembly.js?v=ddf362ffd3"></script>
 <script>
 {
 const TAU = Math.PI * 2, BL = 0.1;
@@ -1660,6 +1661,33 @@ function stlParts() {
   }
   return list;
 }
+/* what the assembly guide needs (split_ring/split_ring_assembly.js), from the design and
+ * the STL list; radii in mm from the drawn outlines */
+function assemblyData(list) {
+  const F = D.fit || {}, X = D.sh.x, HA = D.sh.ha || {}, HZ = D.HZ;
+  const rOut = (z, m, x, ha) => Math.max(...outline(z, m, false, x, ha).map(p => p.length()));
+  const rIn = (z, m, x) => Math.min(...outline(z, m, true, x).map(p => p.length()));
+  const c = F.carrier && F.carrier.c;
+  const radii = {sun1Tip: rOut(D.S1, D.m1, X.s1, HA.s1), sun2Tip: D.sun2 ? rOut(D.S2, D.m2, X.s2, HA.s2) : 0, capR: F.sun ? F.sun.cap.rOut : 0,
+                 plateIn: c ? c.rIn : 0, plateOut: c ? c.rOut : 0, cd: D.centerDistance,
+                 p1Tip: rOut(D.P1, D.m1, X.p1, HA.p1), p2Tip: rOut(D.P2, D.m2, X.p2, HA.p2), ring1Tip: rIn(D.R1, D.m1, X.r1), ring2Tip: rIn(D.R2, D.m2, X.r2)};
+  const S = parts.sp && F.sun ? {pinD: 2 * F.sun.pin.r, pinLen: F.sun.pin.z1 - F.sun.pin.z0, capR: F.sun.cap.rOut} : null;
+  const C = F.carrier ? {type: "pin", n: F.carrier.pins.length, pinD: 2 * F.carrier.pins[0].r, pinLen: F.carrier.pins[0].z1 - F.carrier.pins[0].z0}
+    : D.carrier === "mid" && parts.c ? {type: "mid"} : null;
+  const planets = {n: D.N, lining: F.planet && F.planet.lining > 0 ? {d: 2 * F.planet.lining, fit: D.holes.lining} : null,
+                   needle: D.needle ? D.needle.name || String(D.needle) : null, sleeves: D.sleeve ? {stages: D.sleeve.stages} : null};
+  let housed = null;
+  if (HZ) {
+    const P = HZ.layout, e = HZ.screws.ear, o = HZ.screws.out;
+    housed = {ear: {n: e.n, name: e.s.name, length: P.earScrewLength, insert: P.earHole.kind === "insert"},
+              out: {n: o.n, name: o.s.name, insert: P.outHole.kind === "insert", through: P.outHole.through, depth: Math.max(0, P.outHole.fromEntry)},
+              segments: SH.L.segments, endPlay: SH.L.clearance};
+  }
+  return {title: [D.S1, D.P1, D.S2, D.P2].join("-"), files: list.map(p => ({file: p.file, folder: p.folder})), sun: S, carrier: C, planets, radii, housed,
+          oiled: $("oil").checked, shaft: null};
+}
+/* text to UTF-8 bytes */
+const utf8 = text => Uint8Array.from(unescape(encodeURIComponent(text)), ch => ch.charCodeAt(0));
 function exportStl() {
   const err = $("stlerr"), msg = $("stlmsg");
   err.hidden = true; msg.textContent = "";
@@ -1671,6 +1699,8 @@ function exportStl() {
     const vol = p => p.check.volume / 1000;
     const rows = ["file, made, material, shells, volume cm3, closed"].concat(list.map(p => [p.folder + "/" + p.file + ".stl", p.folder, p.material.replace(/,/g, ";"), p.check.shells, vol(p).toFixed(3), p.check.closed ? "yes" : "no"].join(", ")));
     files.push({name: "parts.csv", data: Uint8Array.from(rows.join("\n") + "\n", ch => ch.charCodeAt(0) & 0x7f)});
+    const guide = G.splitAssembly ? G.splitAssembly.guide(assemblyData(list)) : null;
+    if (guide) files.push({name: "assembly.html", data: utf8(guide.html)});
     const blob = new Blob([G.stl.zip(files)], {type: "application/zip"}), a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = "split_ring_" + title + ".zip";
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -1683,7 +1713,7 @@ function exportStl() {
   } catch (e) { err.hidden = false; err.textContent = "STL export failed: " + e.message; return null; }
 }
 $("stl").addEventListener("click", exportStl);
-window.splitRing = {stlParts, stlFolder, exportStl, motion: () => motionOf(STR), optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
+window.splitRing = {stlParts, stlFolder, exportStl, assembly: () => G.splitAssembly.guide(assemblyData(stlParts())), motion: () => motionOf(STR), optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,
   parseTarget, loadResult, results: () => LAST, driveErr: () => driveErr(drive()), speed: () => SPEED};
 try {
   if (!(window.THREE && THREE.OrbitControls)) throw new Error("no library");
