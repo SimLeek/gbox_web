@@ -1,10 +1,12 @@
-/* STL export: binary STL layout, the closed-solid check, the zip, and the page button. */
+/* STL export: the closed-solid check, and the page button's zip from three.js's
+ * STLExporter and fflate. */
 const test = require("node:test");
 const assert = require("node:assert");
 const path = require("path");
-const zlib = require("zlib");
+const fs = require("fs");
+const {unzipSync, strFromU8} = require("fflate");
 const ST = require("../lib/stl.js");
-const {load} = require("./page_shim.js");
+const {load, npmFile} = require("./page_shim.js");
 const PAGE = path.join(__dirname, "..", "split_ring_viewer.html");
 
 /* a box from (0,0,0) to (a,b,c), faces wound counter clockwise from outside */
@@ -15,16 +17,6 @@ function box(a, b, c) {
   for (const [p, q, r, s] of quads) for (const t of [[p, q, r], [p, r, s]]) for (const i of t) tris.push(...P[i]);
   return tris;
 }
-
-test("binary STL: 80 byte header, count, 50 bytes per triangle, outward normals", () => {
-  const tris = box(1, 2, 3), bytes = ST.binary(tris, "solid name"), view = new DataView(bytes.buffer);
-  assert.strictEqual(bytes.length, 84 + 50 * 12);
-  assert.strictEqual(view.getUint32(80, true), 12);
-  assert.notStrictEqual(String.fromCharCode(...bytes.slice(0, 5)).toLowerCase(), "solid", "a binary header must not read as ASCII STL");
-  /* first face is the bottom (z = 0): normal -z, then its first corner */
-  assert.deepStrictEqual([0, 1, 2].map(k => view.getFloat32(84 + 4 * k, true)), [0, 0, -1]);
-  assert.deepStrictEqual([3, 4, 5].map(k => view.getFloat32(84 + 4 * k, true)), [0, 0, 0]);
-});
 
 test("closed-solid check: a box is closed with its volume; a missing face, a flipped face and an inside-out box are caught", () => {
   const ok = ST.check(box(1, 2, 3));
@@ -44,25 +36,60 @@ test("closed-solid check: a box is closed with its volume; a missing face, a fli
   assert.strictEqual(two.shells, 2);
 });
 
-test("zip: stored entries with the right CRC-32, readable back", () => {
-  const a = Uint8Array.from([1, 2, 3, 250]), b = ST.binary(box(1, 1, 1), "x");
-  assert.strictEqual(ST.crc32(Buffer.from("123456789")), 0xcbf43926, "the standard CRC-32 check value");
-  assert.strictEqual(ST.crc32(a), zlib.crc32(a));
-  const z = ST.zip([{name: "a.bin", data: a}, {name: "part.stl", data: b}]), view = new DataView(z.buffer);
-  const end = z.length - 22;
-  assert.strictEqual(view.getUint32(end, true), 0x06054b50);
-  assert.strictEqual(view.getUint16(end + 10, true), 2);
-  /* walk the central directory to each local entry and compare the data */
-  let cd = view.getUint32(end + 16, true);
-  for (const want of [a, b]) {
-    assert.strictEqual(view.getUint32(cd, true), 0x02014b50);
-    const n = view.getUint16(cd + 28, true), at = view.getUint32(cd + 42, true), size = view.getUint32(cd + 24, true);
-    assert.strictEqual(view.getUint32(at, true), 0x04034b50);
-    const start = at + 30 + view.getUint16(at + 26, true), data = z.slice(start, start + size);
-    assert.deepStrictEqual(data, want);
-    assert.strictEqual(view.getUint32(cd + 16, true), zlib.crc32(data));
-    cd += 46 + n;
-  }
+/* the page with its CDN libraries from node_modules; the download is caught, not saved */
+function pageWithLibraries(saved) {
+  return load(PAGE, saved ? JSON.stringify(Object.assign({mv: 2}, saved)) : null, ctx => {
+    ctx.Blob = function (parts) { ctx.zipped = parts[0]; };
+    ctx.URL = {createObjectURL: () => "blob:zip", revokeObjectURL() {}};
+    ctx.document.createElement = () => ({click() { ctx.clicked = this.download; }, remove() {}});
+    ctx.document.body = {appendChild() {}};
+    ctx.setTimeout = () => {};
+  }, {libraries: true});
+}
+
+test("page: the CDN scripts are the versions in node_modules", () => {
+  const html = fs.readFileSync(PAGE, "utf8"), cdn = [...html.matchAll(/<script src="(https:[^"]+)"/g)].map(m => m[1]);
+  assert.ok(cdn.length >= 5);
+  for (const url of cdn) assert.ok(fs.existsSync(npmFile(url)), url);
+});
+
+for (const saved of [null, {slv: true, make: "print"}]) {
+  test("page: STL zip from three.js's STLExporter and fflate reads back as closed solids" + (saved ? ", sleeved" : ""), () => {
+    const {ctx, els} = pageWithLibraries(saved);
+    const list = ctx.splitRing.exportStl();
+    assert.ok(list, els.stlerr.textContent);
+    assert.ok(els.stlerr.hidden, els.stlerr.textContent);
+    assert.match(els.stlmsg.textContent, new RegExp("^" + list.length + " parts, all closed$"));
+    assert.match(ctx.clicked, /^split_ring_.*\.zip$/);
+    const files = unzipSync(ctx.zipped), names = Object.keys(files);
+    for (const n of ["parts.csv", "assembly.html", "design/design.json", "design/design.html"]) assert.ok(names.includes(n), n);
+    const stls = names.filter(n => n.endsWith(".stl"));
+    assert.strictEqual(stls.length, list.length);
+    assert.ok(stls.every(n => /^(printed|metal|milled_plastic|cast)\/[a-z0-9_]+\.stl$/.test(n)), stls.join(" "));
+    const loader = new ctx.THREE.STLLoader();
+    for (const n of stls) {
+      const bytes = files[n], count = new DataView(bytes.buffer, bytes.byteOffset).getUint32(80, true);
+      assert.strictEqual(bytes.length, 84 + 50 * count, n);
+      const corners = loader.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length)).attributes.position.array;
+      assert.strictEqual(corners.length, 9 * count, n);
+      const part = list.find(p => p.folder + "/" + p.file + ".stl" === n);
+      assert.ok(part && part.check.closed && part.check.volume > 0, n);
+      /* the file as a whole: every edge paired (touching solids may share edges) */
+      assert.strictEqual(ST.check(corners).open, 0, n);
+    }
+    const csv = strFromU8(files["parts.csv"]).trim().split("\n");
+    assert.strictEqual(csv.length, 1 + list.length);
+    assert.strictEqual(JSON.parse(strFromU8(files["design/design.json"])).format, "gbox_web split ring design");
+  });
+}
+
+test("page: the STL button says which library did not load", () => {
+  const {ctx, els} = load(PAGE, null, c => { c.fflate = undefined; }, {libraries: true});
+  assert.strictEqual(ctx.splitRing.exportStl(), null);
+  assert.match(els.stlerr.textContent, /STL export failed: The zip library \(fflate\) did not load/);
+  const lost = load(PAGE, null, c => { c.THREE.STLExporter = undefined; }, {libraries: true});
+  assert.strictEqual(lost.ctx.splitRing.exportStl(), null);
+  assert.match(lost.els.stlerr.textContent, /STL export failed: three\.js's STL exporter did not load/);
 });
 
 test("page: the STL button says why in the red bar when there are no part shapes", () => {

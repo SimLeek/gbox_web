@@ -295,6 +295,9 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/exporters/STLExporter.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="lib/units.js?v=254ea87090"></script>
 <script src="lib/materials.js?v=1553c7698f"></script>
 <script src="lib/gear_strength.js?v=c085352e57"></script>
@@ -302,7 +305,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/profile_shift.js?v=81f560a79a"></script>
 <script src="lib/made_shape.js?v=532fe64a57"></script>
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
-<script src="lib/stl.js?v=776e434df9"></script>
+<script src="lib/stl.js?v=6e74989b80"></script>
 <script src="lib/sleeve.js?v=62c928cf76"></script>
 <script src="split_ring/split_ring_calc.js?v=badad03f42"></script>
 <script src="split_ring/split_ring_housing.js?v=21683fb651"></script>
@@ -334,7 +337,7 @@ const showPageError = (function () {
 /* a browser that kept an old copy of a script file mixes versions: say so plainly */
 {
   const need = {"split_ring/split_ring_calc.js": [SR, ["motion", "optimize", "analyse", "size", "isSun1InRing1HeldRing2OutPinCarrier"]],
-                "split_ring/split_ring_housing.js": [SH, ["design", "stallTorques"]], "lib/sleeve.js": [SL, ["resolveSleeve", "mesh"]], "lib/stl.js": [G.stl, ["binary", "check", "zip"]]};
+                "split_ring/split_ring_housing.js": [SH, ["design", "stallTorques"]], "lib/sleeve.js": [SL, ["resolveSleeve", "mesh"]], "lib/stl.js": [G.stl, ["check"]]};
   const old = Object.keys(need).filter(f => { const [o, fs] = need[f]; return !o || fs.some(n => typeof o[n] !== "function"); });
   if (old.length) showPageError("this browser loaded an old copy of " + old.join(", ") + ". Reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac)", "");
 }
@@ -1628,28 +1631,29 @@ function stlParts() {
     if (D.sleeve) for (const st of D.sleeve.stages) add(n + "_sleeve_" + st, sleeveMat, [st === 1 ? p.a : p.b], c => c.material === mats.shell);
     add(n + "_lining", lining, kids, c => c.material === mats.axle && !c.userData.planetBody);
   });
-  theta = keep.theta; $("expl").value = keep.expl; update();
-  /* triangles in mm, world frame */
-  const v = new THREE.Vector3();
-  /* each mesh is its own solid; a part's solids may touch or overlap, which a slicer
-   * merges, so each is checked on its own */
+  /* each part to binary STL with three.js's STLExporter (rest pose, world frame, mm), read back
+   * with its STLLoader, and each mesh's triangles in the file checked as its own solid:
+   * a part's solids may touch or overlap, which a slicer merges */
+  if (!(THREE.STLExporter && THREE.STLLoader)) throw new Error("three.js's STL exporter did not load. Reload the page.");
+  const exporter = new THREE.STLExporter(), loader = new THREE.STLLoader();
   for (const part of list) {
-    let tris = [];
+    const meshes = part.meshes;
+    /* the exporter only walks what it is given: these meshes, in place in the scene */
+    const view = exporter.parse({traverse: visit => meshes.forEach(visit)}, {binary: true});
+    const corners = loader.parse(view.buffer).attributes.position.array;
     const check = {triangles: 0, shells: 0, open: 0, flipped: 0, degenerate: 0, volume: 0, closed: true};
-    for (const m of part.meshes) {
-      const one = [], g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, pos = g.attributes.position, flip = m.matrixWorld.determinant() < 0;
-      for (let i = 0; i < pos.count; i += 3) {
-        for (const j of flip ? [0, 2, 1] : [0, 1, 2]) { v.fromBufferAttribute(pos, i + j).applyMatrix4(m.matrixWorld); one.push(v.x, v.y, v.z); }
-      }
-      if (g !== m.geometry) g.dispose();
-      const c = G.stl.check(one);
+    let at = 0;
+    for (const m of meshes) {
+      const g = m.geometry, n = 3 * (g.index ? g.index.count : g.attributes.position.count);
+      const c = G.stl.check(corners.subarray(at, at + n));
+      at += n;
       for (const k of ["triangles", "shells", "open", "flipped", "degenerate", "volume"]) check[k] += c[k];
       check.closed = check.closed && c.closed && c.volume > 0;
-      tris = tris.concat(one);
     }
-    part.tris = tris; part.check = check;
+    part.stl = new Uint8Array(view.buffer); part.check = check;
     delete part.meshes;
   }
+  theta = keep.theta; $("expl").value = keep.expl; update();
   return list;
 }
 /* what the assembly guide needs (split_ring/split_ring_assembly.js), from the design and
@@ -1700,26 +1704,27 @@ function designData() {
   return {title: D ? [D.S1, D.P1, D.S2, D.P2].join("-") : "", exported: new Date().toISOString(), ratio: $("bigratio").textContent, fields,
           checks: $("checks").innerHTML, strength: $("strength").innerHTML, errors, saved: savedState()};
 }
-/* text to UTF-8 bytes */
-const utf8 = text => Uint8Array.from(unescape(encodeURIComponent(text)), ch => ch.charCodeAt(0));
 function exportStl() {
   const err = $("stlerr"), msg = $("stlmsg");
   err.hidden = true; msg.textContent = "";
   try {
-    if (!(G.stl && G.stl.zip)) throw new Error("lib/stl.js did not load. Reload the page.");
+    if (!G.stl) throw new Error("lib/stl.js did not load. Reload the page.");
     const list = stlParts(), title = [D.S1, D.P1, D.S2, D.P2].join("-");
+    if (!window.fflate) throw new Error("The zip library (fflate) did not load. Reload the page.");
     const bad = list.filter(p => !p.check.closed || p.check.volume <= 0);
-    const files = list.map(p => ({name: p.folder + "/" + p.file + ".stl", data: G.stl.binary(p.tris, "gbox_web split ring " + title + " " + p.file + ", mm")}));
+    const text = fflate.strToU8, files = {};
+    for (const p of list) files[p.folder + "/" + p.file + ".stl"] = p.stl;
     const vol = p => p.check.volume / 1000;
     const rows = ["file, made, material, shells, volume cm3, closed"].concat(list.map(p => [p.folder + "/" + p.file + ".stl", p.folder, p.material.replace(/,/g, ";"), p.check.shells, vol(p).toFixed(3), p.check.closed ? "yes" : "no"].join(", ")));
-    files.push({name: "parts.csv", data: Uint8Array.from(rows.join("\n") + "\n", ch => ch.charCodeAt(0) & 0x7f)});
+    files["parts.csv"] = text(rows.join("\n") + "\n");
     const guide = G.splitAssembly ? G.splitAssembly.guide(assemblyData(list)) : null;
-    if (guide) files.push({name: "assembly.html", data: utf8(guide.html)});
+    if (guide) files["assembly.html"] = text(guide.html);
     if (G.splitReport) {
       const design = G.splitReport.report(designData());
-      files.push({name: "design/design.json", data: utf8(design.json)}, {name: "design/design.html", data: utf8(design.html)});
+      files["design/design.json"] = text(design.json);
+      files["design/design.html"] = text(design.html);
     }
-    const blob = new Blob([G.stl.zip(files)], {type: "application/zip"}), a = document.createElement("a");
+    const blob = new Blob([fflate.zipSync(files)], {type: "application/zip"}), a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = "split_ring_" + title + ".zip";
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     msg.textContent = list.length + " parts, " + (bad.length ? bad.length + " open" : "all closed");
