@@ -10,6 +10,8 @@
   "devDependencies": {
     "eslint": "^10.17.0",
     "eslint-plugin-html": "^8.2.1",
-    "globals": "^17.15.0"
+    "fflate": "0.8.2",
+    "globals": "^17.15.0",
+    "three": "0.147.0"
   }
 }

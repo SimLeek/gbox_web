@@ -21,7 +21,7 @@ module.exports = [
     files: ["lib/**/*.js", "split_ring/**/*.js", "**/*.html"],
     plugins: {html},
     languageOptions: {ecmaVersion: 2022, sourceType: "script",
-                      globals: {...globals.browser, module: "writable", require: "readonly", THREE: "readonly"}},
+                      globals: {...globals.browser, module: "writable", require: "readonly", THREE: "readonly", fflate: "readonly"}},
     rules
   },
   /* tests, tools and this file run in node only */
