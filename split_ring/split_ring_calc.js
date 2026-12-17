@@ -1104,16 +1104,18 @@
     return p.minModule * Math.max(1, (p.S2 + p.P2) / (p.S1 + p.P1));
   }
   /* sleeve side auto: size (or optimize) with the shell on P1 and on P2, and keep the
-   * one that passes (or has fewer faults, then the higher worst SF); then the smaller
-   * outer diameter (within 1%), then the lower loss.
+   * one that passes and stays tight at the working torque (or has fewer faults, then
+   * the higher worst SF); then the smaller outer diameter (within 1%), then the lower loss.
    * For the Max efficiency search (byEff): the higher efficiency first, then the OD.
    * Ties go to the slow side. Its params name the side it kept, so later work on them
    * stays on that side; the result still says auto, with what was tried. */
   function verdict(s, target) {
     const r = s.result;
     let worst = Infinity; for (const c of r.checks) worst = Math.min(worst, c.sf);
-    /* faults: a check under the target, a size it could not reach, a lock, a sleeve fault */
-    const faults = (worst < target * (1 - 1e-9) ? 1 : 0) + (r.gearUnreachable ? 1 : 0) + (r.wallUnreachable ? 1 : 0) + (r.eff.lockFw ? 1 : 0) + (r.sleeve ? r.sleeve.problems.length : 0);
+    /* faults: a check under the target, a size it could not reach, a lock, a sleeve fault,
+     * and sleeved meshes that open (play back) under the working torque */
+    const Tw = Math.abs(r.T[s.params.drive.out] || 0), loose = r.shock && r.shock.Tzero !== null && r.shock.Tzero < Tw * (1 - 1e-9);
+    const faults = (loose ? 1 : 0) + (worst < target * (1 - 1e-9) ? 1 : 0) + (r.gearUnreachable ? 1 : 0) + (r.wallUnreachable ? 1 : 0) + (r.eff.lockFw ? 1 : 0) + (r.sleeve ? r.sleeve.problems.length : 0);
     return {side: s.params.sleeve.side, pass: !faults, faults, worst, od: r.outerDiameter, eff: r.eff.forward};
   }
   function bothSides(p, run, target, byEff) {
