@@ -736,8 +736,10 @@ other stage's teeth. What holds each part along the axis:
 - Ring 2: the sleeve lip in its groove (sleeves screwed to ring 1).
 - Carrier: ring 1's bottom lip one way, ring 2's top lip the other.
 - Planets: the two carrier plates, 0.5 mm clear each side.
-- Sun 2: a hub on sun 1 that fills the stage gap one way, the pin's cap
-  the other (before the hub, sun 2 dropped the whole gap onto sun 1).
+- Sun 2: a hub on sun 1 under it, the pin's cap over it, each 0.5 mm
+  clear, with a 0.3 mm land round the pin that sun 2 rests on when it
+  drops (before the hub, sun 2 dropped the whole gap onto sun 1; the hub
+  first filled the gap and rubbed sun 2's whole bottom face).
 
 Bullet still reports some axial push on same-stage tooth flanks (its
 contact normals on the hull edges of the teeth), but no planet rests on a

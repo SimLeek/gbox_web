@@ -484,7 +484,7 @@ function design() {
   const H = STR && STR.result.sunHold, sunPin = sun2 && H ? H.d : 0, sunCapR = H ? H.capR : 0, sunCapT = H ? H.capT : 0;
   const C = STR && STR.result.carrier, rb = pin > 0 && C ? C.rb : 0, rbo = pin > 0 && C ? C.rbo : 0, needle = pin > 0 && C && C.needle ? C.needle : null;
   const HZ = STR && STR.housing && SR.isSun1InRing1HeldRing2OutPinCarrier({carrier, drive: drive()}) ? STR.housing : null;
-  const SLV = STR && STR.result.sleeve, sleeve = SLV ? {t: SLV.t, core: Math.max(0, SLV.t - SLV.preloadMin), stages: SLV.stages} : null;
+  const SLV = STR && STR.result.sleeve, sleeve = SLV ? {t: SLV.t, stages: SLV.stages, grow: sleeveGrow(SLV)} : null;
   const shaft = STR && STR.shaft && STR.shaft.depth > 0 ? STR.shaft : null;
   const out = {S1, P1, S2, P2, N, R1, R2, m1, m2, centerDistance, h, t, sun2, carrier, pin, rb, rbo, sunPin, sunCapR, sunCapT, gap, sh, phis, p1r, r1r, p2r, s2r, HZ, needle, sleeve, shaft, holes: HOLES};
   out.fit = fitPlan(out);
@@ -502,8 +502,17 @@ function fitPlan(D) {
   if (D.sun2 && D.sunPin > 0) {
     const r = D.sunPin / 2, rh = press(r), bore = r + SR.CARRIER.boreClear / 2, cz = z3 + SR.CARRIER.clear, ct = D.sunCapT;
     const rl = Math.min(bore + LAND_MM, D.sunCapR - H.bevel - 0.5);
-    f.sun = {pin: {r, z0: z1 / 2, z1: cz + ct}, sun1Hole: {r: rh, z0: z1 / 2, z1: D.HZ ? z2 : z1}, sun2Bore: {r: bore, z0: z2, z1: z3},
+    f.sun = {pin: {r, z0: z1 / 2, z1: cz + ct}, sun1Hole: {r: rh, z0: z1 / 2, z1}, sun2Bore: {r: bore, z0: z2, z1: z3},
              cap: {r: rh, rOut: D.sunCapR, z0: cz, z1: cz + ct}, land: H.bevel > 0 && rl > rh ? {r: rh, rl, z: cz, up: -H.bevel} : null};
+    /* housed: sun 1's hub stands under sun 2 as the cap does over it, its top the cap's
+     * clearance below sun 2, and only a beveled land round the pin reaching up toward it */
+    const hubR = D.HZ ? D.HZ.layout.hubRadius : 0;
+    if (hubR > rh) {
+      const top = Math.max(z1, z2 - SR.CARRIER.clear), hl = Math.min(bore + LAND_MM, hubR - H.bevel - 0.5);
+      const hland = H.bevel > 0 && hl > rh && top > z1 ? {r: rh, rl: hl, z: top, up: Math.min(H.bevel, z2 - top - 0.05)} : null;
+      f.sun.hub = {r: rh, rOut: hubR, z0: z1, z1: top, land: hland};
+      f.sun.sun1Hole.z1 = hland ? top + hland.up : top;
+    }
   }
   if (D.carrier === "pin" && D.pin > 0) {
     const c = SR.carrierPlate(D.S1, D.P1, D.S2, D.P2, D.m1, D.sh, D.pin), rh = press(c.pin);
@@ -572,16 +581,38 @@ function gearMesh(z, m, z0, z1, mat, x, ha, bore) {
 function inset(pts, d) { return MS.erode(pts.map(p => [p.x, p.y]), d).map(([x, y]) => new THREE.Vector2(x, y)); }
 /* the last few cores, by the gear and the shell: every planet of a stage shares one */
 const CORES = new Map();
-function coreOf(z, m, x, ha, outer, d) {
-  const key = [z, m, x, ha, MAKE.method, MAKE.tool, BL, d].join();
+/* How far each sleeved planet's shell stands out, free, past a tooth that just touches
+ * its mates (mm, normal to the flank): the squeeze per flank. One shell meets both of
+ * that planet's mates, so it takes the larger of their squeezes and no mesh lifts off. */
+function sleeveGrow(SLV) {
+  const g = {};
+  for (const [st, ms] of [[1, ["s1", "r1"]], [2, ["r2", "s2"]]]) {
+    const own = ms.filter(k => SLV.meshes[k]).map(k => SLV.meshes[k].d0);
+    if (SLV.stages.includes(st)) g[st] = own.length ? Math.max(...own) : SLV.preload;
+  }
+  return g;
+}
+/* a sleeved planet's shell as printed, free: the involute flanks moved out by squeeze
+ * mm (normal), plus the drawn backlash, which the shell fills (its mates keep theirs).
+ * Moving each flank out by n turns the tooth by n / rb, so it is 2 n / cos(20 deg)
+ * thicker on the pitch circle; tip and root circles stay. */
+function grownPts(z, m, x, ha, squeeze) {
+  const bl = -BL * m - 2 * squeeze / Math.cos(G.profileShift.ALPHA);
+  const g = MS.gear(z, m, false, x || 0, ha === undefined ? 1 : ha, MAKE.method, MAKE.tool, bl);
+  return MS.outline(g, g.trim ? 12 : 7);
+}
+function coreOf(z, m, x, ha, outer, d, squeeze) {
+  const key = [z, m, x, ha, MAKE.method, MAKE.tool, BL, d, squeeze || 0].join();
   if (!CORES.has(key)) { if (CORES.size > 8) CORES.delete(CORES.keys().next().value); CORES.set(key, inset(outer, d)); }
   return CORES.get(key);
 }
 /* sleeved planet: solid core, see-through shell, and a lip of the shell's thickness that
  * takes the place of the outer end face (at z0 if lipAtStart, else at z1), so the core
- * is that much shorter */
-function sleevedPlanet(z, m, z0, z1, mat, x, ha, bore, S, lipAtStart) {
-  const outer = outline(z, m, false, x, ha), core = coreOf(z, m, x, ha, outer, S.core), grp = new THREE.Group();
+ * is that much shorter. The shell is drawn as printed, free: t thick, grown by its
+ * squeeze, so it overlaps its mates by that much */
+function sleeveOuter(z, m, x, ha, squeeze) { return grownPts(z, m, x, ha, squeeze).map(([px, py]) => new THREE.Vector2(px, py)); }
+function sleevedPlanet(z, m, z0, z1, mat, x, ha, bore, S, lipAtStart, stage) {
+  const squeeze = S.grow[stage] || 0, outer = sleeveOuter(z, m, x, ha, squeeze), core = coreOf(z, m, x, ha, outer, S.t, squeeze), grp = new THREE.Group();
   const holed = (pts, holePts) => {
     const sh = new THREE.Shape(pts);
     if (holePts) sh.holes.push(new THREE.Path(holePts));
@@ -709,8 +740,12 @@ function buildHoused(H, z1, z2, z3) {
     if (P.earHole.kind === "insert") esc.add(insert(P.earScrewRadius * Math.cos(t), P.earScrewRadius * Math.sin(t), P.earHole, ear, P.zEarTop));
   }
   if (P.outHole.kind === "insert") for (const o of oh) oin.add(insert(o.x, o.y, P.outHole, out, P.zTop));
-  /* the hub under sun 2, with the sun pin's press hole through it */
-  parts.s1.add(tube(D.fit.sun ? D.fit.sun.sun1Hole.r : 0, P.hubRadius, z1 - 0.01, z2, mats.sun));
+  /* the hub under sun 2, with the sun pin's press hole through it and the land on top */
+  const HB = D.fit.sun ? D.fit.sun.hub : null;
+  if (HB) {
+    if (HB.z1 > HB.z0) parts.s1.add(tube(HB.r, HB.rOut, HB.z0 - 0.01, HB.z1, mats.sun));
+    if (HB.land) parts.s1.add(land(HB.land.r, HB.land.rl, HB.land.up, HB.land.z, mats.sun));
+  } else if (!D.fit.sun) parts.s1.add(tube(0, P.hubRadius, z1 - 0.01, z2 - SR.CARRIER.clear, mats.sun));
   Object.assign(parts, {r1, r2, sl, esc}, oin.children.length ? {oin} : {});
 }
 const SHOW = {};
@@ -773,8 +808,8 @@ function build() {
     const bore = D.carrier === "pin" && D.pin > 0 ? D.rbo : 0;
     /* a lining's hole in the plastic: its outer diameter plus the lining hole offset */
     const lined = !!(F.planet && F.planet.lining), hole = F.planet ? F.planet.hole : 0;
-    const a = D.sleeve && D.sleeve.stages.includes(1) ? sleevedPlanet(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, hole, D.sleeve, true) : gearMesh(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, hole);
-    const b = D.sleeve && D.sleeve.stages.includes(2) ? sleevedPlanet(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, hole, D.sleeve, false) : gearMesh(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, hole);
+    const a = D.sleeve && D.sleeve.stages.includes(1) ? sleevedPlanet(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, hole, D.sleeve, true, 1) : gearMesh(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, hole);
+    const b = D.sleeve && D.sleeve.stages.includes(2) ? sleevedPlanet(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, hole, D.sleeve, false, 2) : gearMesh(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, hole);
     a.userData.base = a.material.color.getHex(); b.userData.base = b.material.color.getHex();
     grp.add(a, b);
     if (axR > 0) {

@@ -168,6 +168,7 @@ test("page: hole box hides insert boxes for CNC, the lining row unless lined, th
 test("page: pins, holes and the sun pin line up across parts", () => {
   for (const saved of [undefined, {s1: "12", p1: "8", s2: "22", p2: "14", n: "4", mv: 2}, {phole: "-0.1", soft: {phole: true}}, {make: "cnc"}, {lin: "Brass C360", lint: "0.5", lhole: "0.2", soft: {lhole: true}}]) {
     const {ctx} = loadWith(saved), D = ctx.splitRing.design(), F = D.fit, tag = JSON.stringify(saved || {});
+    if (!saved) assert.ok(D.HZ && F.sun && F.sun.hub && F.sun.hub.land, "the default is housed, with a hub and its land");
     const C = F.carrier;
     assert.ok(C, "carrier plan " + tag);
     C.pins.forEach((p, i) => {
@@ -186,6 +187,16 @@ test("page: pins, holes and the sun pin line up across parts", () => {
     assert.ok(S.sun2Bore.r > S.pin.r, "sun 2 turns on the pin " + tag);
     assert.ok(S.cap.z0 > S.sun2Bore.z1, "cap above sun 2 " + tag);
     if (S.land) assert.ok(S.cap.z0 + S.land.up > S.sun2Bore.z1, "cap land clears sun 2 " + tag);
+    if (D.HZ) {
+      /* the hub mirrors the cap: clear of sun 2, only its land reaching up toward it */
+      const B = S.hub;
+      assert.ok(B && B.z1 < S.sun2Bore.z0 - 0.4, "hub top clear of sun 2 " + tag);
+      if (B.land) {
+        assert.ok(B.land.up > 0 && B.land.z === B.z1 && B.z1 + B.land.up < S.sun2Bore.z0, "hub land clears sun 2 " + tag);
+        assert.ok(B.land.rl < B.rOut && B.land.rl > S.sun2Bore.r, "land under sun 2's face, past its bore " + tag);
+      }
+      assert.ok(Math.abs(S.sun1Hole.z1 - (B.z1 + (B.land ? B.land.up : 0))) < 1e-9, "pin hole through the hub " + tag);
+    }
   }
 });
 
