@@ -57,17 +57,41 @@
    * with g = that x kL n / rL and u = (r1/rL)^2n:
    * Z(r1) = r1/(kL n) ((1 + g) + (g - 1) u) / ((1 + g) - (g - 1) u).
    * Returns the temperature at the middle of the contact and the even-spread value. */
+  /* Far out, mode n's impedance is c / n (c = r1 / kL with a lining, r1 / kp without), so
+   * the modes add up to c / (pi r1 phi0) Cl2(phi0), Cl2(t) = sum sin(n t) / n^2 (Clausen).
+   * The sum below adds only each mode's difference from c / n, which dies off like
+   * (r1 / rL)^2n or (rL / r2)^2n, so a few hundred modes at most, not tens of thousands. */
   function boreSpread(r1, rL, r2, kL, kp, phi0) {
     const even = (Math.log(rL / r1) / kL + Math.log(r2 / rL) / kp) / (2 * Math.PI);
-    const ph = Math.min(Math.PI, Math.max(1e-4, phi0)), nMax = Math.min(200000, Math.ceil(Math.max(2000, 400 / ph)));
-    let T = even;
+    const ph = Math.min(Math.PI, Math.max(1e-4, phi0)), nMax = 200000;
+    const c = rL > r1 ? r1 / kL : r1 / kp, f = 1 / (Math.PI * r1 * ph);
+    let T = even + c * f * clausen2(ph), rho2 = 1, u = 1;
+    const rr = Math.pow(rL / r2, 2), ru = Math.pow(r1 / rL, 2);
     for (let n = 1; n <= nMax; n++) {
-      const rho2 = Math.pow(rL / r2, 2 * n), Zo = rL / (kp * n) * (1 - rho2) / (1 + rho2);
-      const g = Zo * kL * n / rL, u = Math.pow(r1 / rL, 2 * n);
+      rho2 *= rr; u *= ru;
+      const Zo = rL / (kp * n) * (1 - rho2) / (1 + rho2);
+      const g = Zo * kL * n / rL;
       const Z = r1 / (kL * n) * ((1 + g) + (g - 1) * u) / ((1 + g) - (g - 1) * u);
-      T += Math.sin(n * ph) / (Math.PI * r1 * n * ph) * Z;
+      const dZ = Z - c / n;
+      T += Math.sin(n * ph) * f / n * dZ;
+      if (Math.abs(dZ * n) < 1e-14 * c) break;
     }
     return {peak: T, even};
+  }
+  /* Clausen function Cl2(t) = sum over n of sin(n t) / n^2, for 0 < t <= pi:
+   * t - t ln t + sum_k zeta(2k) / ((2 pi)^2k k (2k + 1)) t^(2k + 1) (DLMF 4.19-type
+   * series of -int ln(2 sin(x/2)) dx; terms shrink by (t / 2 pi)^2, so 30 suffice) */
+  const CLAUSEN = (() => {
+    const zeta = s => { const N = 20; let z = 0; for (let n = 1; n < N; n++) z += Math.pow(n, -s);
+      return z + Math.pow(N, 1 - s) / (s - 1) + Math.pow(N, -s) / 2 + s * Math.pow(N, -s - 1) / 12 - s * (s + 1) * (s + 2) * Math.pow(N, -s - 3) / 720; };
+    const out = [];
+    for (let k = 1; k <= 30; k++) out.push((k === 1 ? Math.PI * Math.PI / 6 : zeta(2 * k)) / (Math.pow(2 * Math.PI, 2 * k) * k * (2 * k + 1)));
+    return out;
+  })();
+  function clausen2(t) {
+    let s = t - t * Math.log(t), p = t;
+    for (const c of CLAUSEN) { p *= t * t; s += c * p; }
+    return s;
   }
   /* Hertz half width of a pin (radius r1) in a bore (radius r2 > r1) under w N/m:
    * a = sqrt(4 w R / (pi E*)), R = r1 r2 / (r2 - r1), 1/E* = sum (1 - nu^2)/E. */
@@ -99,37 +123,53 @@
    * Friction moment = mu * r * (normal load), so the loss is mu r w * integral |p| dz.
    * Returns that integral, the peak pressure per length, the peak bending moment in the
    * planet over |z| < zAxle, and, for a pin held at z = +-a, its peak bending moment. */
+  /* integral of the bearing pressure magnitude |q(z)| over the bearing (N), exact: q is
+   * linear in z, so |q| = sqrt(A z^2 + B z + C) and the integral has a closed form */
+  function bearingInteg(v1, v2, b, gap, Lb) {
+    const z2 = (b + gap) / 2, F0 = v1[0] + v2[0], F1 = v1[1] + v2[1];
+    const M0 = (v2[0] - v1[0]) * z2, M1 = (v2[1] - v1[1]) * z2;
+    const c0 = -F0 / Lb, c1 = -F1 / Lb, k0 = 12 * M0 / Math.pow(Lb, 3), k1 = 12 * M1 / Math.pow(Lb, 3);
+    const A = k0 * k0 + k1 * k1, C = c0 * c0 + c1 * c1;
+    if (!(A > 0)) return Math.sqrt(C) * Lb;
+    const u0 = -(c0 * k0 + c1 * k1) / A, e2 = Math.max(0, C / A - u0 * u0), e = Math.sqrt(e2);
+    /* |q| = sqrt(A) sqrt((z - u0)^2 + e^2) */
+    const G = u => e > 0 ? (u * Math.hypot(u, e) + e2 * Math.asinh(u / e)) / 2 : u * Math.abs(u) / 2;
+    return Math.sqrt(A) * (G(Lb / 2 - u0) - G(-Lb / 2 - u0));
+  }
   function bearingLoads(v1, v2, b, gap, Lb, zAxle, a) {
     const H = 2 * b + gap, z1 = -(b + gap) / 2, z2 = -z1;
     const F = [v1[0] + v2[0], v1[1] + v2[1]], M = [v1[0] * z1 + v2[0] * z2, v1[1] * z1 + v2[1] * z2];
-    const p = z => (Math.abs(z) > Lb / 2 + 1e-15 ? [0, 0] : [-F[0] / Lb - 12 * M[0] * z / Math.pow(Lb, 3), -F[1] / Lb - 12 * M[1] * z / Math.pow(Lb, 3)]);
     /* slices that start and end on every load and support edge, so each slice is
      * wholly in or out of each region */
     const span = Math.max(H, Lb, a ? 2 * a : 0) / 2, n = 3000;
     const cuts = [...new Set([-span, -H / 2, -Lb / 2, -gap / 2, 0, gap / 2, Lb / 2, H / 2, span].concat(a ? [-a, a] : []))].sort((u, v) => u - v);
-    const sl = [];
-    for (let k = 0; k + 1 < cuts.length; k++) {
-      const m = Math.max(1, Math.ceil(n * (cuts[k + 1] - cuts[k]) / (2 * span)));
-      for (let i = 0; i < m; i++) sl.push([cuts[k] + (i + 0.5) * (cuts[k + 1] - cuts[k]) / m, (cuts[k + 1] - cuts[k]) / m]);
-    }
-    let integ = 0, peak = 0, A = [0, 0], B = [0, 0], Mmax = 0;
-    let pA = [0, 0], pB = [0, 0], pinMax = 0;
+    let integ = 0, peak = 0, A0 = 0, A1 = 0, B0 = 0, B1 = 0, Mmax = 0;
+    let pA0 = 0, pA1 = 0, pB0 = 0, pB1 = 0, pinMax = 0;
     const RB = a ? [(-F[0] - M[0] / a) / 2, (-F[1] - M[1] / a) / 2] : null;      /* pin reactions */
     const RA = a ? [-F[0] - RB[0], -F[1] - RB[1]] : null;
-    if (a) { pA = [RA[0], RA[1]]; pB = [-a * RA[0], -a * RA[1]]; }
-    for (const [s, dz] of sl) {
-      const q = p(s), m = Math.hypot(q[0], q[1]);
-      integ += m * dz; peak = Math.max(peak, m);
-      const st = s < -gap / 2 && s > -H / 2 ? v1 : s > gap / 2 && s < H / 2 ? v2 : null;
-      const w = [q[0] + (st ? st[0] / b : 0), q[1] + (st ? st[1] / b : 0)];
-      for (let j = 0; j < 2; j++) { A[j] += w[j] * dz; B[j] += w[j] * dz * s; }
+    if (a) { pA0 = RA[0]; pA1 = RA[1]; pB0 = -a * RA[0]; pB1 = -a * RA[1]; }
+    const half = Lb / 2 + 1e-15, L3 = Math.pow(Lb, 3), c0 = -F[0] / Lb, c1 = -F[1] / Lb, k0 = 12 * M[0] / L3, k1 = 12 * M[1] / L3;
+    const s10 = v1[0] / b, s11 = v1[1] / b, s20 = v2[0] / b, s21 = v2[1] / b, za = zAxle + 1e-15;
+    for (let k = 0; k + 1 < cuts.length; k++) {
+     const cm = Math.max(1, Math.ceil(n * (cuts[k + 1] - cuts[k]) / (2 * span))), dz = (cuts[k + 1] - cuts[k]) / cm;
+     for (let i = 0; i < cm; i++) {
+      const s = cuts[k] + (i + 0.5) * (cuts[k + 1] - cuts[k]) / cm;
+      let q0 = 0, q1 = 0;
+      if (!(Math.abs(s) > half)) { q0 = c0 - k0 * s; q1 = c1 - k1 * s; }
+      const m = Math.hypot(q0, q1);
+      integ += m * dz; if (m > peak) peak = m;
+      let w0 = q0, w1 = q1;
+      if (s < -gap / 2 && s > -H / 2) { w0 += s10; w1 += s11; } else if (s > gap / 2 && s < H / 2) { w0 += s20; w1 += s21; }
+      A0 += w0 * dz; A1 += w1 * dz; B0 += w0 * dz * s; B1 += w1 * dz * s;
       const ze = s + dz / 2;
-      if (Math.abs(ze) <= zAxle + 1e-15) Mmax = Math.max(Mmax, Math.hypot(B[0] - ze * A[0], B[1] - ze * A[1]));
+      if (Math.abs(ze) <= za) { const mm = Math.hypot(B0 - ze * A0, B1 - ze * A1); if (mm > Mmax) Mmax = mm; }
       if (a && Math.abs(s) <= a) {
-        for (let j = 0; j < 2; j++) { pA[j] += -q[j] * dz; pB[j] += -q[j] * dz * s; }
-        pinMax = Math.max(pinMax, Math.hypot(pB[0] - ze * pA[0], pB[1] - ze * pA[1]));
+        pA0 += -q0 * dz; pA1 += -q1 * dz; pB0 += -q0 * dz * s; pB1 += -q1 * dz * s;
+        const pm = Math.hypot(pB0 - ze * pA0, pB1 - ze * pA1); if (pm > pinMax) pinMax = pm;
       }
+     }
     }
+    integ = bearingInteg(v1, v2, b, gap, Lb);
     return {F, M, integ, peak, axleM: Mmax, pinM: pinMax, R: a ? [Math.hypot(RA[0], RA[1]), Math.hypot(RB[0], RB[1])] : null};
   }
   /* carrier plate size (mm) for a design: axle radius as drawn, hole, inner and outer radius */
@@ -385,13 +425,11 @@
       const a = rPl[st] * Math.sin(c.aw), b = c.rp[m] * Math.sin(c.aw);
       return 1 / (1 / a + (internal ? -1 : 1) / b);
     };
-    /* auto preload: lift-off at the mesh's working load (bisection on the squeeze) */
+    /* auto preload: lift-off at the mesh's working load (solved for the squeeze) */
     const auto = !(s.preload > 0), used = list.filter(([m]) => c.Ft[m] > 0);
     const preloadOf = (R, W) => {
       if (!auto) return s.preload * mm;
-      let lo = 0, hi = h / 2;
-      for (let i = 0; i < 40; i++) { const x = (lo + hi) / 2; if (L * SL.lineLoad(2 * x, h, mat, R) >= W) hi = x; else lo = x; }
-      return hi;
+      return SL.crossing(x => L * SL.lineLoad(2 * x, h, mat, R) - W, 0, h / 2, 1e-12 * h);
     };
     let hysW = 0, hys0W = 0, dragW = 0;
     const rate = st => Math.abs(c.qw) * (st === 1 ? p.P1 : p.P2) / (2 * Math.PI);  /* tooth passes per second */
@@ -410,7 +448,10 @@
       meshes[m] = one;
     }
     /* the core: the shell is an involute offset, so the tooth thins by 2 (t - preload)
-     * along the base circle; Lewis bending goes as 1 / thickness^2 (taken at the base circle) */
+     * along the base circle; Lewis bending goes as 1 / thickness^2 (taken at the base circle).
+     * The shell's lip takes the place of the planet's outer end face (as the shell takes the
+     * place of the tooth faces), so the core is t shorter than the face: bending goes as
+     * 1 / face width, and the tooth's stiffness as face x thickness^3 */
     const core = {}, d0s = Object.values(meshes).map(q => q.d0);
     const d0min = d0s.length ? Math.min(...d0s) : 0, d0max = d0s.length ? Math.max(...d0s) : 0;
     for (const [st, z, mod, x] of [[1, p.P1, c.m1, c.sh.x.p1], [2, p.P2, c.m2, c.sh.x.p2]]) {
@@ -419,7 +460,8 @@
       const d0 = (own.length ? Math.min(...own) : 0) * mm;
       const a0 = PS.ALPHA, db = mod * z * Math.cos(a0), sb = db * ((Math.PI / 2 + 2 * x * Math.tan(a0)) / z + PS.inv(a0));
       const sc = sb - 2 * (s.t - d0 / mm);
-      core[st] = {sb, sc, factor: sc > 0 ? Math.pow(sb / sc, 2) : Infinity};
+      const face = c.b - s.t, ok = sc > 0 && face > 0;
+      core[st] = {sb, sc, face, factor: ok ? Math.pow(sb / sc, 2) * c.b / face : Infinity, stiff: ok ? Math.pow(sb / sc, 3) * c.b / face : Infinity};
     }
     const tolMm = tol / mm;
     return {mat, t: s.t, preload: d0max, preloadMin: d0min, auto, tol: tolMm, shared: d0min * mm >= tol, nozzle: s.nozzle > 0 ? s.nozzle : SLEEVE_NOZZLE_MM,
@@ -452,19 +494,21 @@
     const surfLim = m => {
       const q = o.sl && o.sl.meshes[m];
       if (!q) return {f: ofMesh(m, "contact").reduce((a, x) => Math.min(a, Math.pow(x.sf, x.exp) * (x.Kv || 1)), Infinity), what: "flank pressure"};
-      /* mate flank pressure under the sleeve grows with the squeeze: bisect the load at
+      /* mate flank pressure under the sleeve grows with the squeeze: find the load at
        * which it reaches the mate's allowable, capped by the sleeve's squeeze limit */
       const allow = ofMesh(m, "contact").reduce((a, x) => Math.min(a, x.allow), Infinity);
-      const pressure = w => q.q.peak(q.q.at(w).drive);
-      let lo = 0, hi = q.limit, what = "sleeve squeeze";
-      if (pressure(hi) > allow) { what = "flank pressure"; for (let i = 0; i < 50; i++) { const x = (lo + hi) / 2; if (pressure(x) < allow) lo = x; else hi = x; } }
-      return {f: (what === "sleeve squeeze" ? q.limit : lo) / W[m], what};
+      /* the peak pressure depends on the drive flank squeeze alone, which grows with the
+       * load, so solve for the squeeze (preload up to the squeeze limit) and take its load */
+      const dl = q.q.dLimit;
+      if (!(dl > 0) || q.q.peak(dl) <= allow) return {f: q.limit / W[m], what: "sleeve squeeze"};
+      const x = SL.crossing(d => q.q.peak(d) - allow, 0, dl, 1e-12 * dl);
+      return {f: q.q.loadAt(x) / W[m], what: "flank pressure"};
     };
     const energy = f => {
       let tooth = 0, sleeve = 0;
       for (const m of used) {
         const Wm = W[m] * f, q = o.sl && o.sl.meshes[m];
-        const k = o.sl ? Math.pow(o.sl.core[stage[m]].factor, 1.5) : 1, cm = 2 * c / (1 + k);
+        const k = o.sl ? o.sl.core[stage[m]].stiff : 1, cm = 2 * c / (1 + k);
         tooth += o.N * Wm * Wm / (2 * cm);
         if (q) sleeve += o.N * q.q.work(Math.min(Wm, q.limit));
       }
@@ -487,13 +531,14 @@
     if (o.sl) for (const m of used) {
       const q = o.sl.meshes[m]; if (!q || m === "s1" || m === "s2") continue;
       const dd = 1e-9, s = q.q.at(W[m]), ks = (q.q.F(s.drive + dd) - q.q.F(s.drive)) / dd + (s.back > 0 ? (q.q.F(s.back) - q.q.F(Math.max(0, s.back - dd))) / dd : 0);
-      const k = Math.pow(o.sl.core[stage[m]].factor, 1.5), r = ks / (2 * c / (1 + k));
+      const k = o.sl.core[stage[m]].stiff, r = ks / (2 * c / (1 + k));
       stiffRatio = stiffRatio === null ? r : Math.min(stiffRatio, r);
     }
     return {T: worst.T, J: worst.J, by: worst.by, bend, surface, Tzero, meshStiff: c, stiffRatio};
   }
 
   /* full analysis at module m1 (mm), face width b (mm), wall t (mm) */
+  const analyseOnce = p => analyse(p);
   function analyse(p) {
     const {S1, P1, S2, P2, N} = p, R1 = 2 * P1 + S1, R2 = 2 * P2 + S2;
     const m1 = p.m1, m2 = m1 * (S1 + P1) / (S2 + P2), b = p.b, t = p.t;
@@ -520,6 +565,7 @@
     const v = {}, Kv = {}; for (const m of MESHED) { v[m] = Math.abs(rp[m] * k[m] * qw); Kv[m] = GL.speedFactor(v[m]); }
     const gear = p.gearMat, bm = b * mm;
     const checks = [], flags = [];
+    if (gear && gear.cnc && p.make && p.make.method && p.make.method !== "cnc") flags.push(gear.name + " gears are milled, not printed: set Made by to CNC.");
     /* radial balance of one planet, per stage, outward positive (N): the sun mesh pushes
      * it out, the ring mesh pushes it in (Ft tan a each), and spin throws it out
      * (planet section as a disc at pitch diameter, at carrier speed). A net push in must
@@ -611,12 +657,13 @@
         if (q.tightPeak > gear.contactAllow) prob.push("A " + UN_mm(sl.tol) + " print error can squeeze the sleeve " + UN_mm(q.d0 + sl.tol) +
           ": " + mate[m] + " flank pressure " + (q.tightPeak / 1e6).toFixed(0) + " MPa, over its " + (gear.contactAllow / 1e6).toFixed(0) + " MPa. Use a softer or thicker sleeve.");
       }
-      for (const st of [1, 2]) if (!(sl.core[st].sc > 0)) prob.push("P" + st + " has no core left under a " + UN_mm(sl.t) + " sleeve: thinner sleeve or bigger module.");
-      if (sl.t < sl.nozzle - 1e-9) prob.push("Sleeve " + UN_mm(sl.t) + " is thinner than one " + UN_mm(sl.nozzle) + " nozzle line: print it thicker or use a finer nozzle.");
+      for (const st of [1, 2]) {
+        if (!(sl.core[st].sc > 0)) prob.push("P" + st + " has no core left under a " + UN_mm(sl.t) + " sleeve: thinner sleeve or bigger module.");
+        else if (!(sl.core[st].face > 0)) prob.push("P" + st + "'s " + UN_mm(sl.t) + " sleeve lip takes its whole " + UN_mm(sl.t + sl.core[st].face) + " face: thinner sleeve or wider face.");
+      }
+      if (!sl.mat.cast && sl.t < sl.nozzle - 1e-9) prob.push("Sleeve " + UN_mm(sl.t) + " is thinner than one " + UN_mm(sl.nozzle) + " nozzle line: print it thicker or use a finer nozzle.");
       if (sl.preloadMin < sl.tol) flags.push("Preload " + UN_mm(sl.preloadMin) + " is under the " + UN_mm(sl.tol) + " print error: some teeth will have backlash, others squeeze harder.");
       if (sl.preload / sl.t > sl.mat.strainLim) prob.push("Preload " + UN_mm(sl.preload) + " squeezes the " + UN_mm(sl.t) + " sleeve past its " + (100 * sl.mat.strainLim).toFixed(0) + "% limit.");
-      /* the lips sit on the planets' outer end faces, in the end plate's clearance */
-      if (carrierType(p) === "pin" && sl.t >= CARRIER.clear - 1e-9) prob.push("Sleeve lips (" + UN_mm(sl.t) + ") fill the " + UN_mm(CARRIER.clear) + " gap to the carrier plates: thinner sleeve.");
     }
     /* the made shape: each mesh keeps contact (ratio at least MIN_CONTACT) and no tip runs
      * into a milled root. SF = target x margin, so it passes exactly when the shape works */
@@ -709,10 +756,15 @@
         let maxD = 0, minD = null;
         const steps = []; if (ndl) { for (const dd of sizes) if (holeR(dd) < cr0.axle) steps.push(dd); }
         else for (let dd = 0.5; (dd + CARRIER.boreClear) / 2 + linT(p) < cr0.axle; dd += 0.1) steps.push(dd);
-        for (const dd of steps) {
-          const x = at(dd);
-          if (x.rimOk) maxD = dd;
-          if (minD === null && x.pinOk) minD = dd;
+        /* a bigger pin only helps the pin and its bore (pinOk turns on once) and only hurts
+         * the rim and the tube (rimOk turns off once), so bisect the steps for both edges:
+         * a big module has tens of thousands of 0.1 mm steps */
+        const ok = new Map(), atStep = i => { if (!ok.has(i)) ok.set(i, at(steps[i])); return ok.get(i); };
+        const edge = test => { let lo = -1, hi = steps.length; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (test(atStep(mid))) hi = mid; else lo = mid; } return hi; };
+        if (steps.length) {
+          const firstPin = edge(x => x.pinOk), firstBad = edge(x => !x.rimOk);
+          if (firstPin < steps.length) minD = steps[firstPin];
+          if (firstBad > 0) maxD = steps[firstBad - 1];
         }
         car.maxPin = maxD; car.minPin = minD;
         /* the bore thins the rim under the planet teeth: AGMA K_B on their bending */
@@ -744,12 +796,11 @@
           const rw = N * NEEDLE_MU * ch.d / 2 * mm * Math.abs(qw), sum = v => { const P = nLoad(v); return P[0] + P[1]; };
           car.lossFw = rw * sum(vf); car.lossBk = rw * sum(vb); car.lossFwT = rw * sum(vf0); car.lossBkT = rw * sum(vb0);
         } else {
-          const bb2 = bearingLoads(vb[0], vb[1], bb, g, Lb, zAx, 0);
-          const bl0 = bearingLoads(vf0[0], vf0[1], bb, g, Lb, zAx, 0), bb0 = bearingLoads(vb0[0], vb0[1], bb, g, Lb, zAx, 0);
+          const integ = v => bearingInteg(v[0], v[1], bb, g, Lb);
           car.lossFw = N * mu * ch.rf * Math.abs(qw) * bl.integ;
-          car.lossBk = N * mu * ch.rf * Math.abs(qw) * bb2.integ;
-          car.lossFwT = N * mu * ch.rf * Math.abs(qw) * bl0.integ;
-          car.lossBkT = N * mu * ch.rf * Math.abs(qw) * bb0.integ;
+          car.lossBk = N * mu * ch.rf * Math.abs(qw) * integ(vb);
+          car.lossFwT = N * mu * ch.rf * Math.abs(qw) * integ(vf0);
+          car.lossBkT = N * mu * ch.rf * Math.abs(qw) * integ(vb0);
         }
       }
     }
@@ -1036,6 +1087,14 @@
    * that meets the target is found by bisection (on a log scale). */
   function size(p, lock, target) {
     let q = Object.assign({}, p, {target});
+    /* the passes below revisit the same sizes (each pass rescans the module or face at
+     * the new wall), so each size is worked out once; only m1, b and t change here */
+    const seen = new Map(), analyse = x => {
+      const k = x.m1 + "," + x.b + "," + x.t + "," + x.housingMinWall;
+      let y = seen.get(k);
+      if (!y) { y = analyseOnce(x); seen.set(k, y); }
+      return Object.assign({}, y);
+    };
     let r = analyse(q);
     /* a locked size ranks under every size that turns (its heat is not even known), and
      * among locked sizes the one nearest to turning ranks highest */
@@ -1043,30 +1102,65 @@
     const key = !lock.m1 ? "m1" : !lock.b ? "b" : null;
     /* gear size and wall depend on each other (the wall sets the housing skin that sheds
      * heat), so size both a few times until they settle */
+    /* what the last pass found: a later pass, at a slightly different wall, looks there first */
+    let last = null;
     for (let pass = 0; pass < 4; pass++) {
-      const before = [q.m1, q.b, q.t].join();
+      const before = [q.m1, q.b, q.t];
       if (key && isFinite(gearSf(r))) {
         /* safety need not grow with size (spin force grows faster than the teeth), so
          * scan a log grid for the first size that meets the target, then bisect */
-        const lo0 = Math.log(key === "m1" ? Math.max(0.02, moduleFloor(q)) : 0.05), hi0 = Math.log(key === "m1" ? 500 : 5000), n = 60;
+        const lo0 = Math.log(key === "m1" ? Math.max(0.02, moduleFloor(q)) : 0.05), hi0 = Math.log(key === "m1" ? 500 : 5000), n = 60, step = (hi0 - lo0) / n;
         let anyLock = false;
         const at = x => { q[key] = Math.exp(x); const y = analyse(q); if (y.eff.lockFw) anyLock = true; return gearSf(y); };
-        let lo = null, hi = null, best = lo0, bestSf = -Infinity;
+        /* lo fails, hi passes; cell: the grid step the first pass found them in */
+        let lo = null, hi = null, cell = null, best = lo0, bestSf = -Infinity;
+        const look = x => { const sf = at(x); if (sf > bestSf) { bestSf = sf; best = x; } return sf; };
         const scan = (a, z, k) => {
           for (let i = 0; i <= k; i++) {
-            const x = a + (z - a) * i / k, sf = at(x);
-            if (sf > bestSf) { bestSf = sf; best = x; }
-            if (sf >= target) { hi = x; lo = i > 0 ? a + (z - a) * (i - 1) / k : x; return; }
+            const x = a + (z - a) * i / k;
+            if (look(x) >= target) { hi = x; lo = i > 0 ? a + (z - a) * (i - 1) / k : x; return; }
           }
         };
-        scan(lo0, hi0, n);
         /* teeth pass from some size up while spin heat on the pins fails from a slightly
          * bigger one, so the passing window can be narrower than one grid step (0.90 to
-         * 0.98 mm of module): look again, finer, around the best size seen */
-        for (let step = (hi0 - lo0) / n; hi === null && step > 1e-4; step /= 20) scan(Math.max(lo0, best - step), Math.min(hi0, best + step), 40);
-        if (hi === null) { q[key] = Math.exp(best); r = analyse(q); r.gearUnreachable = true; r.locksSmall = anyLock && !r.eff.lockFw; }
-        else {
-          for (let i = 0; i < 60 && hi - lo > 1e-12; i++) { const mid = (lo + hi) / 2; if (at(mid) >= target) hi = mid; else lo = mid; }
+         * 0.98 mm of module), or missing: climb to the best size between a and z (bending
+         * rises, heat falls, so one hill; golden section, to 1e-4 of the size), stopping
+         * at the first size that passes. a is a size that failed. */
+        const climb = (a, z) => {
+          const g = (Math.sqrt(5) - 1) / 2;
+          let u = a, w = z, x1 = w - g * (w - u), x2 = u + g * (w - u), f1 = look(x1), f2 = look(x2);
+          while (f1 < target && f2 < target && w - u > 1e-4) {
+            if (f1 >= f2) { w = x2; x2 = x1; f2 = f1; x1 = w - g * (w - u); f1 = look(x1); }
+            else { u = x1; x1 = x2; f1 = f2; x2 = u + g * (w - u); f2 = look(x2); }
+          }
+          if (f1 >= target || f2 >= target) { hi = f1 >= target ? x1 : x2; lo = a; }
+        };
+        /* the wall moved a little: so did the size that passes, or the best one */
+        let warm = false;
+        if (last && last.x !== null) {
+          /* a narrow bracket around the last size that passed, then its grid step */
+          for (const [a, z] of [[last.x - 1e-7, last.x + 1e-7], last.cell]) if (at(z) >= target && (a <= lo0 || at(a) < target)) { lo = Math.max(lo0, a); hi = z; cell = last.cell; break; }
+          warm = hi !== null;
+        } else if (last) {
+          /* nothing passed last time: climb again around the best size then; trust it
+           * unless the best got clearly worse */
+          const a = Math.max(lo0, last.best - step);
+          if (a <= lo0 || at(a) < target) climb(a, Math.min(hi0, last.best + step));
+          warm = hi !== null || bestSf > last.bestSf - 0.05;
+        }
+        if (!warm) {
+          lo = hi = null; best = lo0; bestSf = -Infinity;
+          scan(lo0, hi0, n);
+          if (hi === null) climb(Math.max(lo0, best - step), Math.min(hi0, best + step));
+        }
+        if (hi !== null && !cell) cell = [lo, hi];
+        if (hi === null) {
+          last = {x: null, best, bestSf};
+          q[key] = Math.exp(best); r = analyse(q); r.gearUnreachable = true; r.locksSmall = anyLock && !r.eff.lockFw;
+        } else {
+          /* to 1e-10 of the size (log scale) */
+          for (let i = 0; i < 60 && hi - lo > 1e-10; i++) { const mid = (lo + hi) / 2; if (at(mid) >= target) hi = mid; else lo = mid; }
+          last = {x: hi, cell};
           q[key] = Math.exp(hi); r = analyse(q);
         }
       }
@@ -1083,7 +1177,9 @@
         r.wallUnreachable = !ok;
         if (gu) { r.gearUnreachable = true; r.locksSmall = ls; }
       }
-      if ([q.m1, q.b, q.t].join() === before || !key || lock.t) break;
+      /* settled: no size moved by more than 1e-9 of itself */
+      const moved = [q.m1, q.b, q.t].some((v, i) => !(Math.abs(v - before[i]) <= 1e-9 * Math.abs(before[i])));
+      if (!moved || !key || lock.t) break;
     }
     return {params: q, result: r};
   }

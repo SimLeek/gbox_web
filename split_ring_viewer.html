@@ -181,7 +181,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label><span class="tip" title="Speed-up 0 to full speed at most this long: fast response. Empty = no limit">Speed-up max, s</span><input id="tmax" type="text" value="" inputmode="decimal"></label>
         <label><span class="tip" title="Smallest module your printer makes well, both stages. Sizing and Max efficiency stay at or above it. Empty = no limit">Smallest module, mm</span><input id="mmin" type="text" value="0.8" inputmode="decimal"></label>
       </div>
-      <label class="chk"><input id="slv" type="checkbox"> <span class="tip" title="Elastomer shell on every planet's teeth, squeezed on both flanks: no backlash. The planet core prints thinner by the shell. Lips on the planet's outer end faces keep it on; the tube between the stages holds the inner ends">Planet sleeves</span></label>
+      <label class="chk"><input id="slv" type="checkbox"> <span class="tip" title="Elastomer shell on every planet's teeth, squeezed on both flanks: no backlash. The planet core prints thinner by the shell. Its lips are the planet's outer end faces and keep it on; the tube between the stages holds the inner ends">Planet sleeves</span></label>
       <div id="slvrow" hidden>
         <label>Sleeve material<select id="slvmat"></select></label>
         <div class="row">
@@ -276,14 +276,14 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
 <script src="lib/units.js?v=254ea87090"></script>
-<script src="lib/materials.js?v=1d35decb43"></script>
+<script src="lib/materials.js?v=1553c7698f"></script>
 <script src="lib/gear_strength.js?v=c085352e57"></script>
 <script src="lib/housing.js?v=b171bfb5e4"></script>
 <script src="lib/profile_shift.js?v=81f560a79a"></script>
 <script src="lib/made_shape.js?v=d7c000de59"></script>
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
-<script src="lib/sleeve.js?v=028b654bbe"></script>
-<script src="split_ring/split_ring_calc.js?v=2705d36d34"></script>
+<script src="lib/sleeve.js?v=62c928cf76"></script>
+<script src="split_ring/split_ring_calc.js?v=461e094821"></script>
 <script src="split_ring/split_ring_housing.js?v=aaaf241f52"></script>
 <script>
 {
@@ -508,9 +508,10 @@ function inset(pts, d) {
   }
   return out;
 }
-/* sleeved planet: solid core, see-through shell, and a lip of the shell's thickness on the
- * outer end face (lipZ0 to lipZ0 + t) */
-function sleevedPlanet(z, m, z0, z1, mat, x, ha, bore, S, lipZ0) {
+/* sleeved planet: solid core, see-through shell, and a lip of the shell's thickness that
+ * takes the place of the outer end face (at z0 if lipAtStart, else at z1), so the core
+ * is that much shorter */
+function sleevedPlanet(z, m, z0, z1, mat, x, ha, bore, S, lipAtStart) {
   const outer = outline(z, m, false, x, ha), core = inset(outer, S.core), grp = new THREE.Group();
   const holed = (pts, holePts) => {
     const sh = new THREE.Shape(pts);
@@ -519,10 +520,11 @@ function sleevedPlanet(z, m, z0, z1, mat, x, ha, bore, S, lipZ0) {
     return sh;
   };
   const ext = (sh, a, b) => { const g = new THREE.ExtrudeGeometry(sh, {depth: b - a, bevelEnabled: false}); g.translate(0, 0, a); return g; };
-  const c = new THREE.Mesh(ext(holed(core), z0, z1), mat);
+  const t = Math.min(S.t, z1 - z0), c0 = lipAtStart ? z0 + t : z0, c1 = lipAtStart ? z1 : z1 - t;
+  const c = new THREE.Mesh(ext(holed(core), c0, c1), mat);
   grp.add(c);
-  grp.add(new THREE.Mesh(ext(holed(outer, core.slice().reverse()), z0, z1), mats.shell));
-  grp.add(new THREE.Mesh(ext(holed(outer), lipZ0, lipZ0 + S.t), mats.shell));
+  grp.add(new THREE.Mesh(ext(holed(outer, core.slice().reverse()), c0, c1), mats.shell));
+  grp.add(new THREE.Mesh(ext(holed(outer), lipAtStart ? z0 : z1 - t, lipAtStart ? z0 + t : z1), mats.shell));
   grp.material = mat; grp.userData.core = c;
   return grp;
 }
@@ -654,8 +656,8 @@ function build() {
     const grp = new THREE.Group();
     const base = new THREE.MeshStandardMaterial({color: hues[i % hues.length], metalness: 0.25, roughness: 0.5});
     const bore = D.carrier === "pin" && D.pin > 0 ? D.rbo : 0;
-    const a = D.sleeve ? sleevedPlanet(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore, D.sleeve, -D.sleeve.t) : gearMesh(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore);
-    const b = D.sleeve ? sleevedPlanet(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore, D.sleeve, z3) : gearMesh(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore);
+    const a = D.sleeve ? sleevedPlanet(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore, D.sleeve, true) : gearMesh(D.P1, D.m1, 0, z1, base.clone(), X.p1, HA.p1, bore);
+    const b = D.sleeve ? sleevedPlanet(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore, D.sleeve, false) : gearMesh(D.P2, D.m2, z2, z3, base.clone(), X.p2, HA.p2, bore);
     a.userData.base = a.material.color.getHex(); b.userData.base = b.material.color.getHex();
     grp.add(a, b);
     if (axR > 0) {

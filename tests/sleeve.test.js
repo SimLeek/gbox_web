@@ -87,13 +87,24 @@ test("thickness sweep: thicker sleeve, softer contact on the mate, weaker planet
   }
 });
 
-test("sleeve faults: under one nozzle line, preload past the strain limit, lips in the carrier gap, no core", () => {
+test("the sleeve lip replaces the planet's outer end face: the core is t shorter, so it bends more", () => {
+  for (const t of [0.4, 0.8]) {
+    const r = withSleeve({t, preload: 0.02}), c = r.sleeve.core[1];
+    assert.ok(Math.abs(c.face - (base.b - t)) < 1e-12, "core face = face - t");
+    assert.ok(Math.abs(c.factor / (Math.pow(c.sb / c.sc, 2) * base.b / (base.b - t)) - 1) < 1e-12, "bending x (sb / sc)^2 x b / (b - t)");
+    assert.ok(Math.abs(c.stiff / (Math.pow(c.sb / c.sc, 3) * base.b / (base.b - t)) - 1) < 1e-12, "tooth compliance x (sb / sc)^3 x b / (b - t)");
+  }
+});
+
+test("sleeve faults: under one nozzle line, preload past the strain limit, no core, a lip as wide as the face", () => {
   const thin = withSleeve({t: 0.2});
   assert.ok(thin.sleeve.problems.some(f => /thinner than one 0.4 mm nozzle line/.test(f)));
   const hard = withSleeve({t: 0.4, preload: 0.2});
   assert.ok(hard.sleeve.problems.some(f => /past its \d+% limit/.test(f)));
   const thick = withSleeve({t: 0.6});
-  assert.ok(thick.sleeve.problems.some(f => /gap to the carrier plates/.test(f)));
+  assert.ok(!thick.sleeve.problems.some(f => /carrier/.test(f)), "the lip is the planet's end face, not in the carrier gap");
+  const narrow = withSleeve({t: 1, preload: 0.01}, {b: 1});
+  assert.ok(narrow.sleeve.problems.some(f => /lip takes its whole 1 mm face/.test(f)));
   const gone = withSleeve({t: 2, preload: 0.01}, {m1: 0.5});
   assert.ok(gone.sleeve.problems.some(f => /no core left/.test(f)));
   assert.ok(withSleeve({}).flags.some(f => /under the 0.05 mm print error/.test(f)), "auto preload sits under the print error");
@@ -114,7 +125,7 @@ test("page: sleeves on show a sleeve row, a shock row and the squeeze checks", (
   assert.match(els.strength.innerHTML, /Planet sleeves/);
   assert.match(els.strength.innerHTML, /sleeve squeeze/);
   els.slvt.value = "0.6"; els.slvt.fire("change");
-  assert.match(els.sizeerr.textContent, /carrier plates/);
+  assert.doesNotMatch(els.sizeerr.textContent, /carrier plates/);
 });
 
 test("3D sleeve: the core outline under the shell never crosses itself, even past rounded tips", () => {
@@ -137,4 +148,40 @@ test("3D sleeve: the core outline under the shell never crosses itself, even pas
     assert.strictEqual(n, 0, z + " teeth, " + method);
     assert.ok(Math.abs(Math.abs(area(C)) / (Math.abs(area(P)) - perim(P) * d) - 1) < 0.01, "core area = outline less the shell");
   }
+});
+
+test("sleeve materials: every one has a modulus, strength, heat limit, rebound and a source; rubbers get E from Shore A", () => {
+  for (const n in SL.SLEEVE_MATERIALS) {
+    const m = SL.resolveSleeve(n);
+    assert.ok(m.E > 0 && m.uts > 0 && m.heat > 0 && m.rebound > 0 && m.rebound < 1 && m.src, n);
+  }
+  /* Gent's relation: about 1.1 MPa at 30A, 3.6 at 60A, 5.5 at 70A */
+  assert.ok(Math.abs(SL.shoreAtoE(30) / 1.142e6 - 1) < 0.01);
+  assert.ok(Math.abs(SL.shoreAtoE(70) / 5.52e6 - 1) < 0.01);
+  const soft = SL.resolveSleeve("Silicone 30A (cast, Elastosil LR 3003/30)"), pebax = SL.resolveSleeve(SL.DEFAULT_SLEEVE);
+  assert.ok(soft.E < pebax.E / 5, "silicone is far softer than the softest printed sleeve");
+});
+
+test("cast sleeves: lower flank pressure than Pebax at the same squeeze, no nozzle limit, hysteresis from their rebound", () => {
+  const sil = withSleeve({mat: SL.resolveSleeve("Silicone 30A (cast, Elastosil LR 3003/30)"), t: 0.2, preload: 0.02});
+  const peb = withSleeve({t: 0.2, preload: 0.02});
+  assert.ok(sil.sleeve.meshes.r1.tightPeak < peb.sleeve.meshes.r1.tightPeak / 3);
+  assert.ok(!sil.sleeve.problems.some(f => /nozzle line/.test(f)), "cast: no nozzle line");
+  assert.ok(peb.sleeve.problems.some(f => /nozzle line/.test(f)));
+  const nbr = withSleeve({mat: SL.resolveSleeve("Nitrile rubber 70A (cast, FST 70 NBR NB702201)"), t: 0.4, preload: 0.02});
+  assert.ok(nbr.sleeve.hys0W > 0 && nbr.sleeve.meshes.r1.hys0 > 0, "rubber loses its 87% each squeeze too");
+});
+
+test("metal gears: bending limit is the smaller of 0.66 yield and fatigue, and a printed metal is flagged", () => {
+  const al = MA.resolve("Aluminum 7075-T6 (milled)"), brass = MA.resolve("Brass C360 (milled)");
+  assert.strictEqual(al.bendAllow, 160e6);
+  assert.ok(Math.abs(brass.bendAllow - 0.66 * 140e6) < 1);
+  assert.ok(al.cnc && !MA.resolve("PETG (Ultimaker)").cnc);
+  const printed = SR.analyse(Object.assign({}, base, {gearMat: al, make: {method: "print"}}));
+  assert.ok(printed.flags.some(f => /milled, not printed/.test(f)));
+  const milled = SR.analyse(Object.assign({}, base, {gearMat: al, make: {method: "cnc"}}));
+  assert.ok(!milled.flags.some(f => /milled, not printed/.test(f)));
+  const petg = SR.analyse(base);
+  const sf = (r, re) => Math.min(...r.checks.filter(c => re.test(c.name)).map(c => c.sf));
+  assert.ok(sf(milled, /P1 bending$/) > 4 * sf(petg, /P1 bending$/), "7075 bends far less than PETG");
 });

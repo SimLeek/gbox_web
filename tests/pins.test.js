@@ -18,7 +18,7 @@ test("pin materials: sourced yield and conductivity, overrides", () => {
   assert.equal(M.resolvePin("nope").name, "Brass C360"); assert.equal(M.DEFAULT_METAL, "Brass C360");
   const o = M.resolvePin("Brass C360", {yield: 300 * MPa, k: null});
   close(o.yield, 300 * MPa, 1e-12); assert.equal(o.k, 120);
-  for (const n in M.MATERIALS) assert.ok(M.resolve(n).k > 0.1 && M.resolve(n).k < 0.3, n);
+  for (const n in M.MATERIALS) { const r = M.resolve(n); assert.ok(r.cnc ? r.k > 100 : r.k > 0.1 && r.k < 0.3, n); }
   assert.equal(M.resolve("PETG (Ultimaker)", {k: 0.3}).k, 0.3);
 });
 
