@@ -34,8 +34,8 @@ test("shaft: every profile's outline stays within its size, roots inside", () =>
 test("shaft: auto pick goes by ratio and speed, the allowed list and the target", () => {
   const g = {Tin: 0.2, target: 1.5, yield: 50e6, ratio: 30, rpm: 1000, sunRoot: 9, wall: 2, depth: 8};
   assert.strictEqual(SS.design(g).kind, "d", "high ratio, slow: simplest first");
-  /* at 0.5 N*m a D big enough to hold it bursts the hub, so double D takes over */
-  assert.strictEqual(SS.design(Object.assign({}, g, {Tin: 0.5})).kind, "dd");
+  /* at 1.2 N*m a D big enough to hold it bursts the hub, so double D takes over */
+  assert.strictEqual(SS.design(Object.assign({}, g, {Tin: 1.2})).kind, "dd");
   assert.strictEqual(SS.design(Object.assign({}, g, {ratio: 10})).kind, "trilobe", "low ratio: self-centering first");
   assert.strictEqual(SS.design(Object.assign({}, g, {rpm: 5000})).kind, "trilobe", "fast: self-centering first");
   assert.strictEqual(SS.design(Object.assign({}, g, {allowed: ["hex", "knurled"]})).kind, "hex");
@@ -56,7 +56,44 @@ test("shaft: knurl hole is round at the root; other holes grow by the fit", () =
   const h = SS.hole(k, 0);
   assert.ok(Math.abs(SS.radiusOf(h) - k.rRoot) < 1e-9 && Math.abs(SS.rootOf(h) - k.rRoot) < 0.01);
   const d = SS.design({Tin: 0.1, target: 1.5, yield: 50e6, ratio: 30, rpm: 0, sunRoot: 9, wall: 2, depth: 8, kind: "d", size: 6});
-  assert.ok(Math.abs(SS.radiusOf(SS.hole(d, 0.2)) - 3.1) < 1e-9);
+  assert.ok(Math.abs(SS.radiusOf(SS.hole(d, 0.2)) - 3.1) < 1e-5);
+});
+
+test("shaft: round arcs carry no torque, so a D's lever is the flat's half chord squared over 2", () => {
+  /* D 5 mm, flat 0.5 mm deep: the flat is 2 mm from the center, half chord 1.5 mm */
+  assert.ok(Math.abs(SS.lever(SS.outline("d", 5, 0.5)) - 1.5 * 1.5 / 2) < 1e-9);
+  assert.ok(Math.abs(SS.lever(SS.outline("dd", 5, 0.5)) - 1.5 * 1.5) < 1e-9);
+  assert.strictEqual(SS.lever(SS.outline("round", 5, 0)), 0);
+  /* so the hub sees the flats only, D and double D the same at 1 N*m, 8 mm deep */
+  const d = SS.burst("d", 5, 0.5, 8, 1, 9, 50e6), dd = SS.burst("dd", 5, 0.5, 8, 1, 9, 50e6);
+  assert.ok(Math.abs(d.stress / dd.stress - 1) < 1e-6 && d.stress < 25e6, d.stress + " " + dd.stress);
+});
+
+/* distance from point p to the closed outline pts, mm */
+function gap(p, pts) {
+  let best = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % pts.length], dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy));
+  }
+  return best;
+}
+
+test("shaft: the hole is a true offset, every point fit / 2 off the shaft, flats stay flat", () => {
+  const base = {Tin: 0.1, target: 1.5, yield: 50e6, ratio: 30, rpm: 0, sunRoot: 9, wall: 2, depth: 8};
+  for (const kind of ["d", "dd", "hex", "square", "ptrilobe", "spline"]) {
+    const s = SS.design(Object.assign({}, base, {kind, size: 6})), h = SS.hole(s, 0.2);
+    let area = 0;
+    for (let i = 0; i < h.length; i++) { const [x0, y0] = h[i], [x1, y1] = h[(i + 1) % h.length]; area += x0 * y1 - x1 * y0; }
+    assert.ok(area > 0, kind + " counter-clockwise");
+    for (const p of h) assert.ok(Math.abs(gap(p, s.outline) - 0.1) < 1e-3, kind + " " + gap(p, s.outline));
+  }
+  /* hex 6 mm across flats: the hole is 6.2 mm across flats */
+  const hex = SS.hole(SS.design(Object.assign({}, base, {kind: "hex", size: 6})), 0.2);
+  const across = Math.max(...hex.map(p => p[0])) - Math.min(...hex.map(p => p[0]));
+  const acrossY = Math.max(...hex.map(p => p[1])) - Math.min(...hex.map(p => p[1]));
+  assert.ok(Math.abs(Math.min(across, acrossY) - 6.2) < 1e-5, across + " " + acrossY);
 });
 
 test("page: sun 1 input gets an auto shaft; locks and the allowed list steer it", () => {

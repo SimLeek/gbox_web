@@ -519,8 +519,8 @@ Trans. Mechatronics 24(6), 2019, doi 10.1109/TMECH.2019.2946403
 
 ## Running
 
-Viewer: open `split_ring_viewer.html` in a browser (it loads three.js from
-cdn.jsdelivr.net).
+Viewer: open `split_ring_viewer.html` in a browser (it loads three.js, fflate for the
+STL zip and clipper-lib for the shaft hole offset from cdn.jsdelivr.net).
 
 Model script (needs numpy; matplotlib only for `--png`):
 

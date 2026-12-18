@@ -1,6 +1,6 @@
 /* Runs the viewer's script in node with a tiny stand-in for the page, so the size
  * and strength wiring can be tested without a browser. With {libraries: true}, the
- * page's CDN scripts (three.js and its STL exporter, fflate) load from node_modules
+ * page's CDN scripts (three.js and its STL exporter, fflate, Clipper) load from node_modules
  * at the same version, so the 3D parts and the STL zip can be tested too (no WebGL:
  * nothing is drawn). */
 "use strict";
@@ -34,7 +34,8 @@ for (const m of html.matchAll(/<input id="([^"]+)"([^>]*)>/g)) {
 const ctx = {console, Math, Number, String, Object, Array, JSON, BigInt, isFinite, Error, Set, Map, performance,
   document: {getElementById: el, querySelector: sel => { const m = /data-f="([^"]+)"/.exec(sel); return el("lock-" + m[1]); }},
   localStorage: {getItem: () => saved || null, setItem: (k, v) => { ctx.saved = v; }},
-  matchMedia: () => ({matches: false}), requestAnimationFrame: () => {}, devicePixelRatio: 1};
+  matchMedia: () => ({matches: false}), requestAnimationFrame: () => {}, devicePixelRatio: 1,
+  navigator: {userAgent: "node", appName: "Netscape"}};
 ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
 for (const m of html.matchAll(/<script src="([^"?]+)(?:\?v=[0-9a-f]*)?"><\/script>/g)) {

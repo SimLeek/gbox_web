@@ -8,6 +8,7 @@
     "stamp": "node tools/stamp_scripts.js"
   },
   "devDependencies": {
+    "clipper-lib": "6.4.2",
     "eslint": "^10.17.0",
     "eslint-plugin-html": "^8.2.1",
     "fflate": "0.8.2",

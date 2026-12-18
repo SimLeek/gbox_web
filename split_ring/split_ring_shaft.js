@@ -105,6 +105,12 @@
     }
     return out;
   }
+  /* round arc of radius r from angle a0 to a1 at the 720-gon's step or finer, both ends
+   * (inner points only when inner), so its chords read as round in loaded() */
+  function arc(out, r, a0, a1, inner) {
+    const n = Math.max(1, Math.ceil((a1 - a0) / (TAU / 720)));
+    for (let i = inner ? 1 : 0; i <= (inner ? n - 1 : n); i++) { const t = a0 + (a1 - a0) * i / n; out.push([r * Math.cos(t), r * Math.sin(t)]); }
+  }
   /* z trapezoid teeth between rRoot and rTip, flank half angle phi, tooth as wide as the
    * gap at the middle radius */
   function teeth(z, rTip, rRoot, phi) {
@@ -113,10 +119,10 @@
     for (let k = 0; k < z; k++) {
       const a = TAU * k / z, g = a + Math.PI / z;   /* tooth center, gap center */
       const wr = w(rRoot), wt = w(rTip);
-      out.push([rRoot * Math.cos(a - wr), rRoot * Math.sin(a - wr)], [rTip * Math.cos(a - wt), rTip * Math.sin(a - wt)],
-               [rTip * Math.cos(a + wt), rTip * Math.sin(a + wt)], [rRoot * Math.cos(a + wr), rRoot * Math.sin(a + wr)]);
-      const gw = Math.PI / z - wr;   /* root land to the next tooth */
-      if (gw > 1e-6) out.push([rRoot * Math.cos(g), rRoot * Math.sin(g)]);
+      out.push([rRoot * Math.cos(a - wr), rRoot * Math.sin(a - wr)]);
+      arc(out, rTip, a - wt, a + wt);          /* tip land, round */
+      out.push([rRoot * Math.cos(a + wr), rRoot * Math.sin(a + wr)]);
+      if (Math.PI / z - wr > 1e-6) arc(out, rRoot, a + wr, g + Math.PI / z - wr, true);   /* root land to the next tooth */
     }
     return out;
   }
@@ -169,21 +175,32 @@
     const t = l2 > 0 ? Math.max(0, Math.min(1, -(x0 * dx + y0 * dy) / l2)) : 0;
     return Math.hypot(x0 + dx * t, y0 + dy * t);
   }));
-  /* sum of ds (z x q).n over the faces loaded turning one way and the other (mm^2) */
-  function lever(pts) {
-    let ccw = 0, cw = 0, area = 0;
+  /* the outline cut in pieces of 0.02 mm or less, each {ds mm, v = (z x q).n mm, push =
+   * n . q / |q|}. (z x q).n runs linearly along a straight face, hence the split. Round
+   * arcs come as chords of a 720-gon or finer, and a chord's v runs from -len/2 to +len/2
+   * though the arc it stands for has v = 0: so a piece whose |v| is under the largest a
+   * 720-gon chord can give at its radius, |q| tan(pi/720), carries no torque. A true face
+   * loses only the bit by its neutral point, (|q| pi/720)^2 / 2 mm^2. */
+  const ROUND_V = Math.tan(Math.PI / 720) * 1.01;
+  function pieces(pts) {
+    let area = 0;
     for (let i = 0; i < pts.length; i++) { const [a, b] = pts[i], [c, d] = pts[(i + 1) % pts.length]; area += a * d - c * b; }
-    const s = area > 0 ? 1 : -1;
+    const s = area > 0 ? 1 : -1, out = [];
     for (let i = 0; i < pts.length; i++) {
       const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
       if (!(len > 0)) continue;
-      /* (z x q).n runs linearly along a straight face, so split long faces */
-      const nx = s * dy / len, ny = -s * dx / len, pieces = Math.max(1, Math.ceil(len / 0.02));
-      for (let j = 0; j < pieces; j++) {
-        const t = (j + 0.5) / pieces, mx = x0 + dx * t, my = y0 + dy * t, v = -my * nx + mx * ny;
-        if (v > 0) ccw += len / pieces * v; else cw -= len / pieces * v;
+      const nx = s * dy / len, ny = -s * dx / len, k = Math.max(1, Math.ceil(len / 0.02));
+      for (let j = 0; j < k; j++) {
+        const t = (j + 0.5) / k, mx = x0 + dx * t, my = y0 + dy * t, q = Math.hypot(mx, my) || 1, v = -my * nx + mx * ny;
+        out.push({ds: len / k, v: Math.abs(v) > ROUND_V * q ? v : 0, push: (nx * mx + ny * my) / q});
       }
     }
+    return out;
+  }
+  /* sum of ds (z x q).n over the faces loaded turning one way and the other (mm^2) */
+  function lever(pts) {
+    let ccw = 0, cw = 0;
+    for (const {ds, v} of pieces(pts)) { if (v > 0) ccw += ds * v; else cw -= ds * v; }
     return Math.min(ccw, cw);
   }
   /* torque the hub carries, N*m: p in Pa, L and size in mm */
@@ -196,22 +213,15 @@
   /* the faces loaded turning one way: count of separate patches and their total outward
    * push per unit pressure and depth (sum of ds (n . q / |q|), mm) */
   function loadedFaces(pts, way) {
-    let area = 0;
-    for (let i = 0; i < pts.length; i++) { const [a, b] = pts[i], [c, d] = pts[(i + 1) % pts.length]; area += a * d - c * b; }
-    const s = area > 0 ? 1 : -1, flags = [];
+    const flags = [];
     let out = 0;
-    for (let i = 0; i < pts.length; i++) {
-      const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
-      if (!(len > 0)) continue;
-      const nx = s * dy / len, ny = -s * dx / len, pieces = Math.max(1, Math.ceil(len / 0.02));
-      for (let j = 0; j < pieces; j++) {
-        const t = (j + 0.5) / pieces, mx = x0 + dx * t, my = y0 + dy * t, v = way * (-my * nx + mx * ny), on = v > 1e-9 * len;
-        if (on) out += len / pieces * (nx * mx + ny * my) / (Math.hypot(mx, my) || 1);
-        flags.push(on ? len / pieces * v : 0);   /* per piece, so a face loaded on half counts */
-      }
+    for (const {ds, v, push} of pieces(pts)) {
+      const on = way * v > 0;
+      if (on) out += ds * push;
+      flags.push(on ? ds * way * v : 0);   /* per piece, so a face loaded on half counts */
     }
-    /* patches: runs of loaded pieces; slivers (the halves of the chords that stand in
-     * for round arcs) under 10% of the biggest patch's lever don't count */
+    /* patches: runs of loaded pieces; slivers under 10% of the biggest patch's lever
+     * don't count */
     const runs = [];
     const start = flags.findIndex(f => !f);
     for (let k = 0, run = 0; k < flags.length; k++) {
@@ -247,18 +257,8 @@
   }
   /* sum of ds (z x q).n over the faces loaded turning one way (mm^2) */
   function leverWay(pts, way) {
-    let area = 0, sum = 0;
-    for (let i = 0; i < pts.length; i++) { const [a, b] = pts[i], [c, d] = pts[(i + 1) % pts.length]; area += a * d - c * b; }
-    const s = area > 0 ? 1 : -1;
-    for (let i = 0; i < pts.length; i++) {
-      const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
-      if (!(len > 0)) continue;
-      const nx = s * dy / len, ny = -s * dx / len, pieces = Math.max(1, Math.ceil(len / 0.02));
-      for (let j = 0; j < pieces; j++) {
-        const t = (j + 0.5) / pieces, v = way * (-(y0 + dy * t) * nx + (x0 + dx * t) * ny);
-        if (v > 0) sum += len / pieces * v;
-      }
-    }
+    let sum = 0;
+    for (const {ds, v} of pieces(pts)) if (way * v > 0) sum += ds * way * v;
     return sum;
   }
   /* printed shaft twist stress, Pa: 16 T / (pi d^3) on the root diameter */
@@ -311,11 +311,28 @@
             holdSf: C.hold, burstSf: C.burst, burstStress: C.burstStress, burstLoads: C.loads, twistSf: C.twist, twistStress: C.twistStress,
             flatWidth: kind === "ptrilobe" ? FLAT_OF_SIZE * size : 0, printed: print, pressed: !!P.pressed, order, slopFirst, rMax, problems};
   }
-  /* the hole in sun 1 for shaft s and fit (hole minus shaft, mm): the outline grown by
-   * fit / 2, or for a pressed knurl a round hole at its root */
+  /* the hole in sun 1 for shaft s and fit (hole minus shaft, mm): the outline offset
+   * outward by fit / 2 along each normal, with round corners (Clipper), so a flat stays
+   * flat and every face gets the same clearance; for a pressed knurl a round hole at its
+   * root. Clipper works in integers: HOLE_SCALE units per mm, corners within 0.25 um */
+  const HOLE_SCALE = 1e6;
+  function clipper() {
+    const lib = root.ClipperLib || (typeof require === "function" ? require("clipper-lib") : null);
+    if (!lib) throw new Error("shaft hole: the Clipper library (clipper-lib) is not loaded");
+    return lib;
+  }
   function hole(s, fit) {
     if (s.pressed) return circle(s.rRoot + fit / 2);
-    return s.outline.map(([x, y]) => { const r = Math.hypot(x, y) || 1; return [x * (r + fit / 2) / r, y * (r + fit / 2) / r]; });
+    if (!(fit > 0)) return s.outline.slice();
+    const lib = clipper(), path = s.outline.map(([x, y]) => ({X: Math.round(x * HOLE_SCALE), Y: Math.round(y * HOLE_SCALE)}));
+    const offset = new lib.ClipperOffset(2, 0.25e-3 * HOLE_SCALE), solution = [];
+    offset.AddPath(path, lib.JoinType.jtRound, lib.EndType.etClosedPolygon);
+    offset.Execute(solution, fit / 2 * HOLE_SCALE);
+    if (!solution.length) throw new Error("shaft hole: the offset came out empty");
+    let best = solution[0];
+    for (const p of solution) if (Math.abs(lib.Clipper.Area(p)) > Math.abs(lib.Clipper.Area(best))) best = p;
+    const pts = best.map(q => [q.X / HOLE_SCALE, q.Y / HOLE_SCALE]);
+    return lib.Clipper.Area(best) < 0 ? pts.reverse() : pts;   /* counter-clockwise, as the outline */
   }
 
   const api = {PROFILES, SIZES, PRINTABLE, FLAT_OF_SIZE, printable, burst, twist, minDetail, suits, SIMPLE_FIRST, CENTERED_FIRST, SLOP_RATIO, FAST_RPM, outline, capacity, lever, design, hole, radiusOf, rootOf};
