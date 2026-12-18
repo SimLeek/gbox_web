@@ -146,7 +146,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label><span class="tip" title="Input turns : output turns. Speed-up: 1:500. Start with - for backwards only.">Target</span><input id="tgt" type="text" value="500" inputmode="decimal"></label>
         <label>Planets<select id="sn"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select></label>
         <label><span class="tip" title="Round body across the sleeve; the ears stick out past it. Empty = no limit">Max diameter, mm</span><input id="dmax" type="text" value="" inputmode="decimal"></label>
-        <label><span class="tip" title="Smallest nozzle (print) or end mill (CNC) you have. Sets the auto teeth range and smallest module">Min nozzle/bit, mm</span><input id="tool" type="text" value="0.4" inputmode="decimal"></label>
+        <label><span class="tip" title="Smallest nozzle (print) or end mill (CNC) you have. Resin (SLA/MSLA): its pixel or laser spot, about 0.02 to 0.085 mm. Sets the auto teeth range and smallest module">Min nozzle/bit, mm</span><input id="tool" type="text" value="0.4" inputmode="decimal"></label>
         <label><span class="tip" title="Open lock = auto: fewest teeth the tool makes without a much bigger module (print 12, CNC 9). Fewer need shifts that sharpen the tips">Teeth from</span><span class="lk"><input id="lo" type="number" min="3" step="1" value=""><button type="button" class="lock" data-f="lo" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         <label><span class="tip" title="Open lock = auto: 40, or with a max diameter, the most a sun or planet takes at the smallest module (ring teeth = room / module - 2.5, after freecad.actuators)">Teeth to</span><span class="lk"><input id="hi" type="number" min="4" step="1" value=""><button type="button" class="lock" data-f="hi" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         <label>Sun 1 =<input id="fs1" type="number" min="3" step="1" placeholder="any"></label>
@@ -186,7 +186,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       </div>
       <div class="row">
         <label><span class="tip" title="Print: the nozzle rounds tooth tips. CNC: the end mill fills tooth roots. Print, then CNC: as drawn, if the slicer adds material on outside corners only and the end mill trims it back">Made by</span><select id="make"><option value="print" selected>Print</option><option value="cnc">CNC</option><option value="print+cnc">Print, then CNC</option></select></label>
-        <label id="nozzlebox"><span class="tip" id="nozzlelabel" title="Rounds outside corners to half of it. Open lock = auto">Nozzle, mm</span><span class="lk"><input id="nozzle" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="nozzle" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+        <label id="nozzlebox"><span class="tip" id="nozzlelabel" title="Rounds outside corners to half of it. Resin (SLA/MSLA): lock its pixel or laser spot, about 0.02 to 0.085 mm. Open lock = auto">Nozzle, mm</span><span class="lk"><input id="nozzle" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="nozzle" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         <label id="millbox" hidden><span class="tip" id="milllabel" title="Fills inside corners to half of it. Open lock = auto">End mill, mm</span><span class="lk"><input id="mill" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="mill" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
       </div>
       <div class="row">
@@ -1279,7 +1279,7 @@ function sizeDesign() {
                   ["mill", "End mill", usesMill, mill, autoMill, lim.mill, SR.TOOL_MARGIN.mill]];
     for (const [id, name, used, size, auto, max, margin] of rows) {
       soft(id, used && auto ? UN.fmt(size, 3) : "");
-      $(id + "label").title = (id === "nozzle" ? "Rounds outside corners to half of it." : "Fills inside corners to half of it.") +
+      $(id + "label").title = (id === "nozzle" ? "Rounds outside corners to half of it. Resin (SLA/MSLA): lock its pixel or laser spot, about 0.02 to 0.085 mm." : "Fills inside corners to half of it.") +
         " Open lock = auto: standard size " + Math.round(100 * margin) + "% under the max. Max here: " + UN.fmt(max, 3) + " mm";
       if (!used) continue;
       const fit = SR.pickTool(max, id === "nozzle" ? SR.NOZZLES_MM : SR.END_MILLS_MM, margin), say = name + " " + UN.fmt(size, 3) + " mm";

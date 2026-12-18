@@ -336,6 +336,11 @@ default), the needle design at a 25% bath picks 92.0%, OD 81 mm, module 0.80 mm,
   module the tool makes. Search keeps only gears whose module fits, and with a max
   diameter Best shift picks the most efficient shift the tool can still make (the most
   efficient ones, about 0.5 to 0.7, leave tips too sharp for small printed gears).
+  A resin printer's "nozzle" is its pixel or laser spot: Formlabs gives "desktop MSLA,
+  50 um pixel size" (Form 4), "laser-powered SLA with 85 um spot size" (Form 3+) and
+  "19 x 24 um pixel size" (a 12K MSLA), from
+  https://formlabs.com/blog/sla-3d-printing-pixel-size/ (um is the micrometre sign
+  there). Its smallest printed feature is still far larger than one pixel.
 - Screws: M1 to M12 (M1 to M1.4 cheese head DIN 84, M12 socket head). Auto picks the
   smallest that reaches the target SF; a locked size that doesn't shows a red bar with
   the screw boxes. Screw edge and the sleeve, groove and foot sizes scale with the screw,
