@@ -140,6 +140,24 @@ test("page: the 130 motor steps work from older locks (smallest module 0.8 mm, a
   assert.ok(Math.abs(1 / (S.result.ratio * 161.8) - 1) < 0.02);
 });
 
+test("sag: beam formulas, and the face load factor they give", () => {
+  const mat = require("../lib/materials.js").resolve("PLA (Ultimaker)"), d = {inp: "s1", fix: "r1", out: "r2"};
+  const at = b => SR.analyse({S1: 16, P1: 21, S2: 16, P2: 19, N: 2, sun2: true, carrier: "pin", drive: d, Tin: 0.00074, m1: 0.3, b, t: 1, gearMat: mat, rpm: 9710});
+  const short = at(8), long = at(100);
+  assert.ok(short.sag.sideways < 1e-7, "8 mm face: " + short.sag.sideways * 1e6 + " um");   /* well under a micrometre */
+  assert.ok(long.sag.sideways > 1e3 * short.sag.sideways);
+  const bendSf = r => Math.min(...r.checks.filter(c => c.kind === "bend").map(c => c.sf));
+  assert.ok(bendSf(long) < bendSf(short), "a 100 mm face bends worse once it sags");
+  assert.ok(long.checks.some(c => c.Ksag > 5));
+  /* the factor: full contact up to a tilt of 2 x the teeth's give, then partial */
+  const y = 1e-6, w = y * 2e10 * mat.E / 206e9;
+  assert.ok(Math.abs(SR.sagFactor(y, w, mat).K - 1.5) < 1e-9);
+  assert.ok(Math.abs(SR.sagFactor(8 * y, w, mat).K - 4) < 1e-9);
+  /* upright: a strip from the hub, 2 rho g L^3 / (E b) across the face */
+  const u = SR.sagOf({S1: 20, P1: 20, S2: 20, P2: 20, R1: 60, R2: 60, m1: 1, m2: 1, b: 10, t: 2, gap: 2, sh: SR.shiftSet(20, 20, 20, 20, null, true), gear: mat});
+  assert.ok(Math.abs(u.upright - 2 * 2 * mat.rho * 9.81 * Math.pow(0.01, 3) / (mat.E * 0.01)) < 1e-15);
+});
+
 test("page: Max efficiency keeps the body inside the max diameter", () => {
   const {ctx, els} = motor130(161.8, "0.00074 Nm", "9710 rpm");
   els.dmax.value = "40"; els.dmax.fire("change");

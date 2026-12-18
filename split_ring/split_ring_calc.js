@@ -670,6 +670,49 @@
    * tooth (a cantilever, compliance ~ 1 / thickness^3, so a thinner core is softer).
    * The sleeve adds its squeeze work. sleeveShare: the sleeves' part of that energy. */
   const MESH_STIFF_STEEL = 2e10, E_STEEL = 206e9;
+  /* Own-weight sag, by beam formulas (no FEA). Two ways to hold it:
+   *   sideways (axis level): the body is a tube fixed at ring 1's ears (one end), with the
+   *     gear stack's whole weight on it (a solid cylinder of gear material, more than it
+   *     weighs, so a high sag). Its deflection, w x^2 (6 L^2 - 4 L x + x^2) / (24 E I),
+   *     differs across each stage's face; the planets, held by the carrier and the sun by
+   *     the motor shaft, stay straight, so that difference is the mesh's tilt. Each planet
+   *     also sags between its two carrier plates (simply supported, w x (L^3 - 2 L x^2 + x^3)
+   *     / (24 E I)), adding its own tilt across each face.
+   *   upright (axis plumb): each sun and planet is held at its middle (shaft or pin), and
+   *     its rim sags. A radial strip of face width b, fixed at the middle, out to the pitch
+   *     radius, slopes 2 rho g L^3 / (E b^2) at its end (a strip ignores the hoop that
+   *     stiffens a disc, so again a high sag); times the face is the tilt there.
+   * Each mesh takes the worse of the two. Returns tilts in m across the face. */
+  function sagOf(o) {
+    const mm = 1e-3, g = 9.81, gear = o.gear || {}, E = gear.E, rho = gear.rho;
+    const none = {mesh: {s1: 0, r1: 0, s2: 0, r2: 0}, sideways: 0, upright: 0, ok: false};
+    if (!(E > 0) || !(rho > 0)) return none;
+    const b = o.b * mm, L = (2 * o.b + o.gap) * mm;
+    const root = Math.max(o.m1 * (o.R1 / 2 + 1.25 + o.sh.x.r1), o.m2 * (o.R2 / 2 + 1.25 + o.sh.x.r2)) * mm, Ro = root + o.t * mm;
+    const w = rho * g * Math.PI * Ro * Ro, I = Math.PI * (Math.pow(Ro, 4) - Math.pow(root, 4)) / 4;
+    const tube = x => w * x * x * (6 * L * L - 4 * L * x + x * x) / (24 * E * I);
+    /* a planet: solid at its root circle, the larger stage's */
+    const rP = Math.min(o.m1 * (o.P1 / 2 - 1.25 + o.sh.x.p1), o.m2 * (o.P2 / 2 - 1.25 + o.sh.x.p2)) * mm;
+    const wP = rho * g * Math.PI * rP * rP, IP = Math.PI * Math.pow(rP, 4) / 4;
+    const beam = x => wP * x * (Math.pow(L, 3) - 2 * L * x * x + Math.pow(x, 3)) / (24 * E * IP);
+    const side = {1: Math.abs(tube(b) - tube(0)) + Math.abs(beam(b) - beam(0)), 2: Math.abs(tube(L) - tube(L - b)) + Math.abs(beam(L) - beam(L - b))};
+    const rim = rad => 2 * rho * g * Math.pow(rad, 3) / (E * b * b) * b;
+    const pitch = {s1: o.m1 * o.S1 / 2 * mm, p1: o.m1 * o.P1 / 2 * mm, s2: o.m2 * o.S2 / 2 * mm, p2: o.m2 * o.P2 / 2 * mm};
+    const up = {s1: rim(pitch.s1) + rim(pitch.p1), r1: rim(pitch.p1), s2: rim(pitch.s2) + rim(pitch.p2), r2: rim(pitch.p2)};
+    const mesh = {s1: Math.max(side[1], up.s1), r1: Math.max(side[1], up.r1), s2: Math.max(side[2], up.s2), r2: Math.max(side[2], up.r2)};
+    const how = {}; for (const m in mesh) how[m] = mesh[m] === up[m] ? "upright" : "sideways";
+    return {mesh, how, sideways: Math.max(side[1], side[2]), upright: Math.max(up.s1, up.s2, up.r1, up.r2), tipSideways: tube(L), ok: true};
+  }
+  /* Face load factor from a tilt f (m) across the face, for a load w per face width
+   * (N/m): the teeth give y = w / c under it (c: ISO 6336's rough mean mesh stiffness as
+   * above, scaled by E). Springs along the face: while f <= 2 y the whole face touches and
+   * the peak load is 1 + f / (2 y) x the mean; past that only part touches and it is
+   * sqrt(2 f / y). The same linear-spring result ISO 6336 uses for its face load factor. */
+  function sagFactor(f, w, gear) {
+    if (!(f > 0) || !(w > 0) || !gear || !(gear.E > 0)) return {K: 1, f: f || 0};
+    const y = w / (MESH_STIFF_STEEL * gear.E / E_STEEL), r = f / y;
+    return {K: r <= 2 ? 1 + r / 2 : Math.sqrt(2 * r), f, y};
+  }
   function shockOf(o) {
     const pre = {s1: "Sun 1 / P1 mesh:", r1: "P1 / ring 1 mesh:", r2: "P2 / ring 2 mesh:", s2: "Sun 2 / P2 mesh:"};
     const stage = {s1: 1, r1: 1, r2: 2, s2: 2};
@@ -783,6 +826,7 @@
     const v = {}, Kv = {}; for (const m of MESHED) { v[m] = Math.abs(rp[m] * k[m] * qw); Kv[m] = GL.speedFactor(v[m]); }
     const gear = p.gearMat, bm = b * mm;
     const checks = [], flags = [];
+    const sag = sagOf({S1, P1, S2, P2, R1, R2, m1, m2, b, t, gap: gapOf(p), sh, gear});
     if (gear && gear.cnc && p.make && p.make.method && p.make.method !== "cnc") flags.push(gear.name + " gears are milled, not printed: set Made by to CNC.");
     /* radial balance of one planet, per stage, outward positive (N): the sun mesh pushes
      * it out, the ring mesh pushes it in (Ft tan a each), and spin throws it out
@@ -817,15 +861,18 @@
     }
     let sl = null, tipLoad = nearTip;
     const UN_mm = dd => +(dd >= 0.1 ? dd.toFixed(2) : dd.toPrecision(2)) + " mm";
+    /* face load factor from own-weight sag: the mesh's tilt across the face against the
+     * teeth's own give under the load (sagFactor) */
+    const Kb = {}; for (const m of MESHED) Kb[m] = Object.assign(sagFactor(sag.mesh[m], (Ft[m] + Fsup[m] * Ks) * Kv[m] / bm, gear), {how: sag.ok ? sag.how[m] : null});
     function bend(name, mem, z, mod, internal, mat, reversed) {
-      const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem];
+      const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem] * Kb[mem].K;
       if (!(Ftm > 0)) return;
       const y = GS.lewisY(z, internal, tipLoad && !(sl && sl.shared && sl.meshes[mem]));
       if (y.extrapolated) flags.push(name.replace(/ bending$/, "") + " (" + z + "-tooth gear): below the Lewis table, bending is extrapolated");
       /* a sleeved planet bends on its thinner core */
       const core = sl && /: P[12] bending$/.test(name) ? sl.core[name.indexOf("P1 bending") >= 0 ? 1 : 2].factor : 1;
       const s = GS.bendingStress(Ftm, bm, mod * mm, y.Y) * core, allow = mat.bendAllow * (reversed ? REVERSED_BEND : 1);
-      checks.push({name, kind: "bend", stress: s, allow, sf: allow / s, exp: 1, Y: y.Y, reversed: !!reversed, fullAllow: mat.bendAllow, Kv: Kv[mem], v: v[mem], core});
+      checks.push({name, kind: "bend", stress: s, allow, sf: allow / s, exp: 1, Y: y.Y, reversed: !!reversed, fullAllow: mat.bendAllow, Kv: Kv[mem], v: v[mem], core, Ksag: Kb[mem].K, sagHow: Kb[mem].how});
     }
     function contact(name, mem, z1, z2, mod, internal, mat1, mat2) {
       const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem];
@@ -836,8 +883,10 @@
         checks.push({name: name + " on the sleeve", kind: "contact", stress: q.peak, allow, sf: allow / q.peak, exp: 1.25, Kv: Kv[mem], v: v[mem], sleeve: true});
         return;
       }
-      const s = GS.contactStress(Ftm, bm, mod * mm, z1, z2, internal, mat1, mat2), allow = Math.min(mat1.contactAllow, mat2.contactAllow);
-      checks.push({name, kind: "contact", stress: s, allow, sf: allow / s, exp: 2, Kv: Kv[mem], v: v[mem]});
+      /* Hertz pressure goes as the square root of the load: the peak load per face width
+       * is K x the mean (the sleeve, soft, follows the tilt, so it is left out above) */
+      const s = GS.contactStress(Ftm * Kb[mem].K, bm, mod * mm, z1, z2, internal, mat1, mat2), allow = Math.min(mat1.contactAllow, mat2.contactAllow);
+      checks.push({name, kind: "contact", stress: s, allow, sf: allow / s, exp: 2, Kv: Kv[mem], v: v[mem], Ksag: Kb[mem].K, sagHow: Kb[mem].how});
     }
     /* back-drive carrying the same output torque */
     const Tb = {}; for (const m of MEMBERS) Tb[m] = bk.T[m] * Math.abs(T[d.out]);
@@ -1244,7 +1293,7 @@
     const shock = shockOf({sl, checks, Ft, Kv, aw, N, gear, b, Tout: Math.abs(T[d.out]), sun2: p.sun2});
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
     const lockC = checks.find(c => c.kind === "lock"); if (lockC) worst = lockC;  /* nothing else matters if it cannot turn */
-    const res = {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
+    const res = {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst, sag, sagK: Kb,
             housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(aw)}, outerDiameter: 2 * rOut, shift: sh, made,
             eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), lockFw: mu > 0 && win > 0 && !(etaT > 0), torquePart: etaT, dragW: dragFw, windW, wind, churnW, churn: churnP, oil: {level: lvl, cSt: nu * 1e6, V0: oilV0}, meshForward: fw.eff, meshBack: bk.eff},
             support: {carrier: carrierHolds, R: Rp, holder, Fsup, lossW: lossSupFw, spinRpm: wc * 30 / Math.PI}, carrier: car, sunHold, v, Kv, loss, heat,
@@ -1522,7 +1571,7 @@
     return out;
   }
 
-  const api = {boreSpread, madeMeshes, toolLimits, pickTool, toolKind, smallestModule, teethRange, fitModule1, moduleForTool, toolModuleOf, leastShifts, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, TEETH_HI_MAX, SLA_SPOTS_MM, EDM_WIRES_MM, EDM_CORNER, SLA_WALL_MM, fineTools, fineToolName, searchToolOf, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, plateRimOf, NEEDLES, NEEDLE_MU, LIFE_H,
+  const api = {boreSpread, madeMeshes, toolLimits, pickTool, toolKind, smallestModule, teethRange, fitModule1, moduleForTool, toolModuleOf, leastShifts, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, TEETH_HI_MAX, sagOf, sagFactor, SLA_SPOTS_MM, EDM_WIRES_MM, EDM_CORNER, SLA_WALL_MM, fineTools, fineToolName, searchToolOf, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, plateRimOf, NEEDLES, NEEDLE_MU, LIFE_H,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;

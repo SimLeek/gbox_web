@@ -345,6 +345,14 @@ default), the needle design at a 25% bath picks 92.0%, OD 81 mm, module 0.80 mm,
   body is over it is sized again at the outer diameter that brings the body down to it
   ("<= 25 mm max diameter" under the outer diameter), and the checks show what fails
   there. Max efficiency only picks sizes inside it.
+- Own-weight sag, by beam formulas (no FEA). Held sideways, the body is a tube fixed at
+  ring 1's ears carrying the gear stack's weight, and each planet a beam between its
+  carrier plates; held upright, each sun and planet rim is a strip fixed at its shaft or
+  pin. The tilt across each face, against the teeth's own give under the load (ISO 6336's
+  rough mesh stiffness, 20 N/(mm um) for steel, scaled by E), gives a face load factor
+  (1 + f / 2y while the whole face touches, sqrt(2 f / y) past that) on bending and on
+  flank pressure. A long, thin gearbox then fails on its own sag; shown as "Own-weight
+  sag" and as a "x K: own-weight sag" line on the checks it raises.
 - Torque takes mN*m (mNm) too, as small motor datasheets give it.
 - SLA/EDM (search box, with a lock): open = auto, on only when the typed nozzle or end
   mill leaves no room in the max diameter, or a search finds nothing with it. On, the

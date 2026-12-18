@@ -327,7 +327,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
 <script src="lib/stl.js?v=eab4ed65de"></script>
 <script src="lib/sleeve.js?v=62c928cf76"></script>
-<script src="split_ring/split_ring_calc.js?v=5d802bfce6"></script>
+<script src="split_ring/split_ring_calc.js?v=075ac2b78d"></script>
 <script src="split_ring/split_ring_housing.js?v=0d85549307"></script>
 <script src="split_ring/split_ring_assembly.js?v=4e3a5566e5"></script>
 <script src="split_ring/split_ring_report.js?v=8f0794a489"></script>
@@ -1472,6 +1472,8 @@ function renderStrength() {
     const H = a.sunHold;
     if (H) rows.push(['<span class="tip" title="Pin fixed in sun 1, through sun 2, to a cap above it. Sun 1 holds it from below">Sun 2 pin</span>',
       UN.fmt(H.d, 3) + " mm, cap " + UN.fmt(2 * H.capR, 3) + " mm" + "<br><small>sun 2 turns " + UN.fmt(Math.abs(H.relRpm), 3) + " rpm on it</small>"]);
+    if (a.sag && a.sag.ok) rows.push(['<span class="tip" title="Tilt across a face from the gears\' own weight, by beam formulas. Sideways: the body bends as a tube held at ring 1\'s ears; upright: each sun and planet rim droops from its shaft or pin. Tooth stresses take it as a face load factor">Own-weight sag</span>',
+      UN.fmt(a.sag.sideways * 1e6, 3) + "&nbsp;&micro;m sideways, " + UN.fmt(a.sag.upright * 1e6, 3) + "&nbsp;&micro;m upright"]);
     if (C && C.type !== "none") rows.push(['<span class="tip" title="Tilt the carrier play allows before it holds the planet: diametral play / bearing length">Free tilt</span>',
       UN.fmt(C.tilt * 180 / Math.PI, 3) + "&deg;, " + UN.fmt(C.play, 3) + " mm at face ends"]);
   }
@@ -1547,6 +1549,7 @@ function renderStrength() {
       : MPa(c.stress) + " of " + MPa(c.allow) + " limit (" + pct(used) + ")";
     if (c.Kv > 1.005) sub += "<br>x" + UN.fmt(c.Kv, 3) + " for tooth speed " + UN.fmt(c.v, 3) + " m/s";
     if (c.core > 1.0005) sub += "<br>x" + UN.fmt(c.core, 3) + ": thinner core under the sleeve";
+    if (c.Ksag > 1.005) sub += "<br>x" + UN.fmt(c.kind === "contact" ? Math.sqrt(c.Ksag) : c.Ksag, 3) + ": own-weight sag " + (c.sagHow === "upright" ? "(held upright)" : "(held sideways)") + " loads one end of the face";
     if (c.sleeve) sub += "<br>peak pressure from the sleeve on this flank";
     if (c.reversed) sub += "<br>limit = 70% of " + MPa(c.fullAllow) + ": teeth flex both ways";
     if (c.kb) sub += "<br>x" + UN.fmt(c.kb, 3) + ": bore leaves " + UN.fmt(c.mB, 3) + " tooth depths of rim (AGMA K<sub>B</sub>)";
