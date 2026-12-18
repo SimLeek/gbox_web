@@ -110,15 +110,15 @@ test("oil churning: Changenet-Velex regimes, grows with bath depth and speed, fi
 
 test("smallest module: sizing and Max efficiency stay at or above it, both stages", () => {
   const p = fast({oilLevel: 0.25}), lock = {m1: false, b: false, t: false};
-  const free = SR.optimize(p, lock, 1.5);   /* 0.89 mm: faces stop at 2x the sun, so the floor is 1 mm */
-  assert.ok(free.found && Math.min(free.params.m1, free.result.m2) < 1, "free pick " + free.params.m1);
-  const q = Object.assign({}, p, {minModule: 1}), o = SR.optimize(q, lock, 1.5);
-  assert.ok(o.found && Math.min(o.params.m1, o.result.m2) > 1 - 1e-9, "floored pick " + o.params.m1 + " " + o.result.m2);
+  const free = SR.optimize(p, lock, 1.5);
+  assert.ok(free.found && Math.min(free.params.m1, free.result.m2) < 0.8, "free pick " + free.params.m1);
+  const q = Object.assign({}, p, {minModule: 0.8}), o = SR.optimize(q, lock, 1.5);
+  assert.ok(o.found && Math.min(o.params.m1, o.result.m2) >= 0.8 - 1e-9, "floored pick " + o.params.m1 + " " + o.result.m2);
   assert.ok(o.result.eff.forward <= free.result.eff.forward + 1e-9);
   const s = SR.size(Object.assign({}, q, {Tout: 0.05}), {m1: false, b: true, t: false}, 1.5);
-  assert.ok(Math.min(s.params.m1, s.result.m2) > 1 - 1e-9);
+  assert.ok(Math.min(s.params.m1, s.result.m2) >= 0.8 - 1e-9);
   /* a typed module under the floor is flagged */
-  const r = SR.analyse(Object.assign({}, q, {m1: 0.6}));
+  const r = SR.analyse(Object.assign({}, q, {m1: 0.5}));
   assert.ok(r.flags.some(x => /smallest printable/.test(x)));
 });
 

@@ -1286,18 +1286,7 @@
    * {min, max} seconds (either may be empty) with p.motor = {powerW, rotorJ, loadJ} as in
    * motion(). Max: fast response; min: momentum (a heavier, slower set). SF here is the
    * target times the share of the limit left, so it passes exactly inside the limits. */
-  /* widest face (mm) the load spreads over evenly: 2 x the smallest sun or planet's
-   * pitch diameter. Shigley's load-distribution factor (Budynas, Shigley's Mechanical
-   * Engineering Design, ch. 14) holds for "Net face width to pinion pitch diameter
-   * ratio" up to 2; wider, misalignment loads one end of the teeth. */
-  const FACE_PER_PINION = 2;
-  function faceLimit(p) {
-    const m2 = p.m1 * (p.S1 + p.P1) / (p.S2 + p.P2);
-    return FACE_PER_PINION * Math.min(p.m1 * p.S1, p.m1 * p.P1, m2 * p.P2, p.sun2 === false ? Infinity : m2 * p.S2);
-  }
   function speedLimits(r, p) {
-    if (p.b > faceLimit(p) * (1 + 1e-9))
-      r.flags.push("Face " + +p.b.toFixed(2) + " mm is over " + FACE_PER_PINION + "x the smallest gear's pitch diameter (" + +(faceLimit(p) / FACE_PER_PINION).toFixed(2) + " mm): the teeth may carry the load on one end.");
     if (p.minModule > 0 && Math.min(r.m1, r.m2) < p.minModule - 1e-9)
       r.flags.push("Module " + Math.min(r.m1, r.m2).toFixed(2) + " mm is under the smallest printable, " + p.minModule + " mm.");
     const L = p.speedUp || {}, lo = L.min > 0 ? L.min : 0, hi = L.max > 0 ? L.max : Infinity;
@@ -1379,8 +1368,7 @@
       if (key && isFinite(gearSf(r))) {
         /* safety need not grow with size (spin force grows faster than the teeth), so
          * scan a log grid for the first size that meets the target, then bisect */
-        /* a face only grows to faceLimit: past it the teeth load one end */
-        const lo0 = Math.log(key === "m1" ? Math.max(0.02, moduleFloor(q)) : 0.05), hi0 = Math.log(key === "m1" ? 500 : Math.max(0.1, Math.min(5000, faceLimit(q)))), n = 60, step = (hi0 - lo0) / n;
+        const lo0 = Math.log(key === "m1" ? Math.max(0.02, moduleFloor(q)) : 0.05), hi0 = Math.log(key === "m1" ? 500 : 5000), n = 60, step = (hi0 - lo0) / n;
         let anyLock = false;
         const at = x => { q[key] = Math.exp(x); const y = analyse(q); if (y.eff.lockFw) anyLock = true; return gearSf(y); };
         /* lo fails, hi passes; cell: the grid step the first pass found them in */
@@ -1482,9 +1470,8 @@
       lm = clamp(lm, mr); lb = clamp(lb, br);
       const k = lm.toFixed(5) + "," + lb.toFixed(5);
       if (!cache.has(k)) {
-        const x = Object.assign({}, q0, {m1: M1(lm), b: B(lb)}), r = analyse(x);
-        /* an unlocked face past faceLimit at this module does not count */
-        cache.set(k, {lm, lb, eff: r.eff.forward, ok: ok(r) && (!vb || x.b <= faceLimit(x) * (1 + 1e-9)), vol: 2 * lm + lb, od: r.outerDiameter});
+        const r = analyse(Object.assign({}, q0, {m1: M1(lm), b: B(lb)}));
+        cache.set(k, {lm, lb, eff: r.eff.forward, ok: ok(r), vol: 2 * lm + lb, od: r.outerDiameter});
       }
       return cache.get(k);
     };
@@ -1535,7 +1522,7 @@
     return out;
   }
 
-  const api = {boreSpread, madeMeshes, toolLimits, pickTool, toolKind, smallestModule, teethRange, fitModule1, moduleForTool, toolModuleOf, leastShifts, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, TEETH_HI_MAX, FACE_PER_PINION, faceLimit, SLA_SPOTS_MM, EDM_WIRES_MM, EDM_CORNER, SLA_WALL_MM, fineTools, fineToolName, searchToolOf, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, plateRimOf, NEEDLES, NEEDLE_MU, LIFE_H,
+  const api = {boreSpread, madeMeshes, toolLimits, pickTool, toolKind, smallestModule, teethRange, fitModule1, moduleForTool, toolModuleOf, leastShifts, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, TEETH_HI_MAX, SLA_SPOTS_MM, EDM_WIRES_MM, EDM_CORNER, SLA_WALL_MM, fineTools, fineToolName, searchToolOf, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, plateRimOf, NEEDLES, NEEDLE_MU, LIFE_H,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;

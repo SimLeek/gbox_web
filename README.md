@@ -345,13 +345,6 @@ default), the needle design at a 25% bath picks 92.0%, OD 81 mm, module 0.80 mm,
   body is over it is sized again at the outer diameter that brings the body down to it
   ("<= 25 mm max diameter" under the outer diameter), and the checks show what fails
   there. Max efficiency only picks sizes inside it.
-- Face width on auto grows only to 2x the smallest sun or planet's pitch diameter. Shigley
-  (Budynas, Shigley's Mechanical Engineering Design, ch. 14,
-  https://highered.mheducation.com/sites/dl/free/9814595284/1054140/Budynas_Chapter_14.pdf)
-  gives its load-distribution factor for a "Net face width to pinion pitch diameter
-  ratio" up to 2; wider, misalignment loads one end of the teeth. Before this, a locked
-  module or outer diameter with no passing size could grow the face to thousands of mm.
-  A locked face past it gets a note.
 - Torque takes mN*m (mNm) too, as small motor datasheets give it.
 - SLA/EDM (search box, with a lock): open = auto, on only when the typed nozzle or end
   mill leaves no room in the max diameter, or a search finds nothing with it. On, the
