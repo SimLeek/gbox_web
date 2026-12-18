@@ -158,6 +158,19 @@ test("sag: beam formulas, and the face load factor they give", () => {
   assert.ok(Math.abs(u.upright - 2 * 2 * mat.rho * 9.81 * Math.pow(0.01, 3) / (mat.E * 0.01)) < 1e-15);
 });
 
+test("page: every box with a unit takes units: 28, 28mm, 28 mm and 1.1 in", () => {
+  const {ctx, els} = load(PAGE);
+  const set = (id, v) => { els[id].value = v; els[id].fire("change"); };
+  set("make", "print");
+  const his = ["28", "28mm", "28 mm", "1.1023622 in"].map(v => { set("dmax", v); return [els.hi.value, els.searcherr.textContent]; });
+  for (const h of his) assert.deepStrictEqual(h, his[0]);
+  assert.doesNotMatch(his[0][1], /must be above 0/);
+  set("pin", "0.0625 in");
+  assert.ok(Math.abs(ctx.splitRing.strength().result.carrier.d - 1.5875) < 1e-9);
+  set("tool", "0.01 in"); set("tmin", "0.5 min"); set("life", "2 days"); set("mj", "30 g*cm^2"); set("ov", "32 mm^2/s"); set("ol", "25%");
+  for (const id of ["tool", "tmin", "life", "mj", "ov", "ol"]) assert.ok(!els[id].classList.contains("badin"), id);
+});
+
 test("page: Max efficiency keeps the body inside the max diameter", () => {
   const {ctx, els} = motor130(161.8, "0.00074 Nm", "9710 rpm");
   els.dmax.value = "40"; els.dmax.fire("change");

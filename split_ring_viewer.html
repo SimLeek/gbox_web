@@ -318,7 +318,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
-<script src="lib/units.js?v=c7359b86cc"></script>
+<script src="lib/units.js?v=e47b57ce5c"></script>
 <script src="lib/materials.js?v=1553c7698f"></script>
 <script src="lib/gear_strength.js?v=c085352e57"></script>
 <script src="lib/housing.js?v=b171bfb5e4"></script>
@@ -523,7 +523,7 @@ function showDriveErr() {
 
 /* carrier type from the select; the test stand-in has no default option */
 function ctype() { return $("carrier").value || "pin"; }
-function pinMm() { const v = parseFloat(String(mine("pin")).replace(/[^0-9.]/g, "")); return v > 0 ? v : 0; }
+function pinMm() { const v = SOFT.pin ? val("pin") : 0; return v > 0 ? v : 0; }
 function design() {
   const g = id => Math.round(+$(id).value);
   const S1 = g("s1"), P1 = g("p1"), S2 = g("s2"), P2 = g("p2"), N = g("n");
@@ -1013,8 +1013,8 @@ function renderChecks() {
 let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
-const KIND = {dmax: "plain", tool: "plain", tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "plain", nozzle: "plain", slvt: "plain", slvp: "plain", slvtol: "plain", mill: "plain", sedge: "plain", exy: "plain", oxy: "plain", edep: "plain", odep: "plain", shs: "plain", shd: "plain", shz: "plain", shf: "plain", phole: "plain", lhole: "plain", bevel: "plain",
-              gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", mp: "plain", mj: "plain", lj: "plain", ol: "plain", ov: "plain", tmin: "plain", tmax: "plain", mmin: "plain", life: "plain"};
+const KIND = {dmax: "length", pin: "length", lint: "length", tool: "length", tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "length", nozzle: "length", slvt: "length", slvp: "length", slvtol: "length", mill: "length", sedge: "length", exy: "length", oxy: "length", edep: "length", odep: "length", shs: "length", shd: "length", shz: "length", shf: "length", phole: "length", lhole: "length", bevel: "length",
+              gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", mp: "power", mj: "inertiaCm", lj: "inertiaM", ol: "percent", ov: "viscosity", tmin: "time", tmax: "time", mmin: "length", life: "hours"};
 const UNIT = {};
 function setLock(f, on) {
   LOCK[f] = on;
@@ -1049,7 +1049,6 @@ function setSoft(f, on) {
   b.title = on ? "Locked: yours" : "Auto"; b.textContent = on ? "\u{1F512}" : "\u{1F513}";
 }
 function soft(id, text) { if (!SOFT[id]) { $(id).value = text; $(id).classList.remove("badin"); $(id).title = ""; } }
-const mine = id => (SOFT[id] ? $(id).value : "");
 const softVal = id => (SOFT[id] ? val(id) : undefined);
 /* auto sleeve side: what the other side came to */
 function autoSide(q) {
@@ -1085,7 +1084,7 @@ function plateMaterial(gearMat) {
 }
 function liningIn() {
   if ($("brg").value === "needle") return null;
-  const n = $("lin").value, t = parseFloat(String($("lint").value).replace(/[^0-9.]/g, ""));
+  const n = $("lin").value, t = val("lint");
   return n && t > 0 ? {mat: MA.resolvePin(n), t} : null;
 }
 function pinMaterial() {

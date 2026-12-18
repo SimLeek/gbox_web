@@ -353,7 +353,11 @@ default), the needle design at a 25% bath picks 92.0%, OD 81 mm, module 0.80 mm,
   (1 + f / 2y while the whole face touches, sqrt(2 f / y) past that) on bending and on
   flank pressure. A long, thin gearbox then fails on its own sag; shown as "Own-weight
   sag" and as a "x K: own-weight sag" line on the checks it raises.
-- Torque takes mN*m (mNm) too, as small motor datasheets give it.
+- Every box with a unit in its label takes units, through lib/units.js as before: any
+  length (28, 28mm, 28 mm, 1.1 in, 2.8 cm) in every mm box, mN*m in torque, and s, min
+  or h for times, W, kW or hp for power, kg*cm^2, g*cm^2 or kg*m^2 for inertia, cSt or
+  mm^2/s for oil, and % for the oil bath. Max diameter, Min nozzle/bit, the pin and the
+  lining had skipped it.
 - SLA/EDM (search box, with a lock): open = auto, on only when the typed nozzle or end
   mill leaves no room in the max diameter, or a search finds nothing with it. On, the
   search and the auto nozzle or end mill use the largest fine size that fits: resin
