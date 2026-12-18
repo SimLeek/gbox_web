@@ -341,6 +341,17 @@ default), the needle design at a 25% bath picks 92.0%, OD 81 mm, module 0.80 mm,
   "19 x 24 um pixel size" (a 12K MSLA), from
   https://formlabs.com/blog/sla-3d-printing-pixel-size/ (um is the micrometre sign
   there). Its smallest printed feature is still far larger than one pixel.
+- SLA/EDM (search box, with a lock): open = auto, on only when the typed nozzle or end
+  mill leaves no room in the max diameter, or a search finds nothing with it. On, the
+  search and the auto nozzle or end mill use the largest fine size that fits: resin
+  spots of 0.024 to 0.085 mm for print, wire EDM for CNC. EDM wire "ranges in diameter
+  from 0.0008 to 0.013 inch" (0.02 to 0.33 mm), and "A wire with a diameter of 0.0008
+  inch will produce a 0.00044-inch radius in a corner", so a wire fills roots like an end
+  mill 1.1 times its size
+  (https://www.mmsonline.com/articles/buying-a-wire-edm-wire-considerations). Resin walls
+  stay at least 0.4 mm, Formlabs' "Recommended: 0.4 mm/400 microns"
+  (https://formlabs.com/support/Design-Specs/). Auto Teeth to stays at most 40, since a
+  fine tool in a roomy body allows 100 or more and 60 already takes about 16 s to search.
 - Screws: M1 to M12 (M1 to M1.4 cheese head DIN 84, M12 socket head). Auto picks the
   smallest that reaches the target SF; a locked size that doesn't shows a red bar with
   the screw boxes. Screw edge and the sleeve, groove and foot sizes scale with the screw,

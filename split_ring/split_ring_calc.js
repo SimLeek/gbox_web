@@ -230,11 +230,13 @@
   const REVERSED_BEND = 0.7;   /* teeth bent both ways each turn (idler-like planets) */
   /* smallest wall when the page gives none (params.smallestWall, mm): two printed lines of
    * the nozzle in p.make, or two 0.4 mm lines */
-  const DEFAULT_SMALLEST_WALL_MM = 0.8;
+  const DEFAULT_SMALLEST_WALL_MM = 0.8, SLA_WALL_MM = 0.4;
   const smallestWallOf = p => {
     if (p.smallestWall > 0) return p.smallestWall;
     const mk = p.make || {}, nozzle = mk.nozzle > 0 ? mk.nozzle : mk.method === "print" && mk.tool > 0 ? mk.tool : 0;
-    return mk.method === "cnc" || !(nozzle > 0) ? DEFAULT_SMALLEST_WALL_MM : MS.smallestWall("print", nozzle);
+    if (mk.method === "cnc" || !(nozzle > 0)) return DEFAULT_SMALLEST_WALL_MM;
+    /* resin: Formlabs' supported and unsupported walls, "Recommended: 0.4 mm/400 microns" */
+    return Math.max(MS.smallestWall("print", nozzle), nozzle < NOZZLES_MM[0] ? SLA_WALL_MM : 0);
   };
 
   function kOf(S1, P1, S2, P2) {
@@ -406,6 +408,38 @@
   const NOZZLES_MM = [0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.2];
   const END_MILLS_MM = [0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12];
   const TOOL_MARGIN = {nozzle: 0.2, mill: 0.1};
+  /* fine tools, for gears too small for any nozzle or end mill above.
+   * Resin (SLA/MSLA): the pixel or laser spot rounds tips like a nozzle. Formlabs gives
+   * "19 x 24 um pixel size" (12K MSLA), "28 um pixel size" (8K), "50 um pixel size"
+   * (Form 4) and "laser-powered SLA with 85 um spot size" (Form 3+).
+   * Wire EDM: "EDM wire ranges in diameter from 0.0008 to 0.013 inch" (0.02 to 0.33 mm)
+   * and a 0.0008 inch wire leaves a "0.00044-inch radius in a corner", 0.55 x the wire,
+   * so it fills roots like an end mill 1.1 x the wire (mmsonline.com). */
+  const SLA_SPOTS_MM = [0.024, 0.028, 0.035, 0.05, 0.085];
+  const EDM_WIRES_MM = [0.02, 0.03, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.33];
+  const EDM_CORNER = 1.1;
+  /* fine sizes as the tool they act as (mm), smallest first: SLA spots for print, EDM
+   * wires (x EDM_CORNER) for CNC and print, then CNC */
+  const fineTools = method => (toolKind(method || "print") === "nozzle" ? SLA_SPOTS_MM.slice() : EDM_WIRES_MM.map(w => +(w * EDM_CORNER).toFixed(4)));
+  /* a fine tool's name: "SLA 0.05 mm" or "EDM wire 0.25 mm" */
+  const fineToolName = (method, tool) => (toolKind(method || "print") === "nozzle" ? "SLA " + +tool.toFixed(3) : "EDM wire " + +(tool / EDM_CORNER).toFixed(3)) + " mm";
+  /* the search box's tool (q: method, tool, maxDiameter, buildOf(tool) = body build mm,
+   * fine: true (use fine sizes), false (never) or "auto" (only when the teeth range of
+   * the coarse tool has no room), below: only fine sizes under this (mm), for a search
+   * that found nothing with a bigger one). Fine: the largest fine size whose range fits, else
+   * the smallest with its problem. {tool, fine, name, range} */
+  function searchToolOf(q) {
+    const method = q.method || "print", buildOf = q.buildOf || (() => 0);
+    const rangeOf = (tool, name) => teethRange({method, tool, maxDiameter: q.maxDiameter, build: buildOf(tool), toolName: name});
+    const coarse = rangeOf(q.tool, null);
+    if (q.fine === false || (q.fine !== true && !coarse.problem)) return {tool: q.tool > 0 ? q.tool : 0, fine: false, name: null, range: coarse};
+    const all = fineTools(method), under = all.filter(t => !(q.below > 0) || t < q.below - 1e-9), tools = under.length ? under : all.slice(0, 1);
+    for (let i = tools.length - 1; i >= 0; i--) {
+      const name = fineToolName(method, tools[i]), range = rangeOf(tools[i], name);
+      if (!range.problem || i === 0) return {tool: tools[i], fine: true, name, range};
+    }
+    return null;
+  }
   /* largest nozzle and end mill (mm) the teeth at p.m1 allow. Print: no tooth lost and
    * every contact ratio at least MIN_CONTACT. CNC: that, and no mating tip reaches a
    * filled root. Print, then CNC: the printed tooth must still exist (the mill trims the
@@ -494,8 +528,11 @@
    *   mMin: smallest module the tool makes at lo teeth, mm
    *   rootDiameter: room for the ring roots, mm; ringMax: most ring teeth at mMin
    *   hi: most teeth on a sun or planet: ringMax - 2 x lo (a sun in the biggest ring with
-   *       the smallest planets). 40 with no diameter limit.
+   *       the smallest planets), at most TEETH_HI_MAX (40), as with no diameter limit.
    * problem: a sentence when nothing fits. */
+  /* most auto teeth on a sun or planet, as with no diameter limit: 40 searches in about
+   * 4 s, 60 in 16 s (a fine tool in a roomy body allows 100 or more); lock Teeth to for more */
+  const TEETH_HI_MAX = 40;
   function teethRange(q) {
     const method = q.method || "print", tool = q.tool > 0 ? q.tool : 0, kind = toolKind(method);
     const big = toolPerModule(method, 40);
@@ -509,9 +546,9 @@
       if (!(mMin > 0)) return out;
       /* a ring's root diameter is m x (teeth + 2.5) with no shift */
       out.ringMax = Math.floor(room / mMin - 2.5 + 1e-9);
-      out.hi = out.ringMax - 2 * lo;
+      out.hi = Math.min(TEETH_HI_MAX, out.ringMax - 2 * lo);
       if (out.hi < lo) out.problem = "Max diameter " + +q.maxDiameter.toFixed(2) + " mm is under the " + +(mMin * (3 * lo + 2.5) + 2 * (q.build || 0)).toFixed(2) +
-        " mm the smallest gears need: " + lo + " teeth at the " + +mMin.toFixed(3) + " mm module a " + tool + " mm " + (kind === "nozzle" ? "nozzle" : "end mill") +
+        " mm the smallest gears need: " + lo + " teeth at the " + +mMin.toFixed(3) + " mm module " + (q.toolName ? "an " + q.toolName : "a " + tool + " mm " + (kind === "nozzle" ? "nozzle" : "end mill")) +
         " makes. Raise the diameter or use a smaller tool.";
     }
     return out;
@@ -1483,7 +1520,7 @@
     return out;
   }
 
-  const api = {boreSpread, madeMeshes, toolLimits, pickTool, toolKind, smallestModule, teethRange, fitModule1, moduleForTool, toolModuleOf, leastShifts, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, plateRimOf, NEEDLES, NEEDLE_MU, LIFE_H,
+  const api = {boreSpread, madeMeshes, toolLimits, pickTool, toolKind, smallestModule, teethRange, fitModule1, moduleForTool, toolModuleOf, leastShifts, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, TEETH_HI_MAX, SLA_SPOTS_MM, EDM_WIRES_MM, EDM_CORNER, SLA_WALL_MM, fineTools, fineToolName, searchToolOf, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, plateRimOf, NEEDLES, NEEDLE_MU, LIFE_H,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;

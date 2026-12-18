@@ -74,7 +74,7 @@ label.wide select{width:100%;font-variant-numeric:tabular-nums}
 input.badin{border-color:var(--bad)}
 details{font-size:14px}details summary{cursor:pointer;color:var(--soft);min-height:32px}
 ul.checks li small{display:block;color:var(--soft);font-weight:400}
-.note{font-size:14px;color:var(--soft)}
+.note{font-size:14px;color:var(--soft)}.finebox{display:flex;align-items:center;gap:6px}.finebox input{width:auto}
 #msg{min-height:1.5em}
 .warn{margin-top:10px;padding:10px 12px;border-radius:6px;border:1px solid var(--bad);display:grid;gap:8px}
 .warn[hidden]{display:none}
@@ -147,8 +147,9 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label>Planets<select id="sn"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select></label>
         <label><span class="tip" title="Round body across the sleeve; the ears stick out past it. Empty = no limit">Max diameter, mm</span><input id="dmax" type="text" value="" inputmode="decimal"></label>
         <label><span class="tip" title="Smallest nozzle (print) or end mill (CNC) you have. Resin (SLA/MSLA): its pixel or laser spot, about 0.02 to 0.085 mm. Sets the auto teeth range and smallest module">Min nozzle/bit, mm</span><input id="tool" type="text" value="0.4" inputmode="decimal"></label>
+        <label><span class="tip" title="Resin pixel or laser spot (print, 0.024 to 0.085 mm) or EDM wire (CNC, 0.02 to 0.33 mm) in place of Min nozzle/bit. Open lock = auto: on only when no nozzle or end mill fits">SLA/EDM</span><span class="lk"><span class="finebox"><input id="fine" type="checkbox"><span id="finenote" class="note"></span></span><button type="button" class="lock" data-f="fine" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         <label><span class="tip" title="Open lock = auto: fewest teeth the tool makes without a much bigger module (print 12, CNC 9). Fewer need shifts that sharpen the tips">Teeth from</span><span class="lk"><input id="lo" type="number" min="3" step="1" value=""><button type="button" class="lock" data-f="lo" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
-        <label><span class="tip" title="Open lock = auto: 40, or with a max diameter, the most a sun or planet takes at the smallest module (ring teeth = room / module - 2.5, after freecad.actuators)">Teeth to</span><span class="lk"><input id="hi" type="number" min="4" step="1" value=""><button type="button" class="lock" data-f="hi" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+        <label><span class="tip" title="Open lock = auto: 40, or with a max diameter, fewer if a sun or planet takes fewer at the smallest module (ring teeth = room / module - 2.5, after freecad.actuators)">Teeth to</span><span class="lk"><input id="hi" type="number" min="4" step="1" value=""><button type="button" class="lock" data-f="hi" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         <label>Sun 1 =<input id="fs1" type="number" min="3" step="1" placeholder="any"></label>
         <label><span class="tip" title="How many closest designs to list">Show</span><input id="cnt" type="number" min="1" max="200" step="1" value="10"></label>
         <label class="chk"><input id="neg" type="checkbox"><span class="tip" title="Also list outputs that turn backwards">Negatives OK</span></label>
@@ -326,7 +327,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
 <script src="lib/stl.js?v=eab4ed65de"></script>
 <script src="lib/sleeve.js?v=62c928cf76"></script>
-<script src="split_ring/split_ring_calc.js?v=085fa95bdf"></script>
+<script src="split_ring/split_ring_calc.js?v=854f196038"></script>
 <script src="split_ring/split_ring_housing.js?v=0d85549307"></script>
 <script src="split_ring/split_ring_assembly.js?v=4e3a5566e5"></script>
 <script src="split_ring/split_ring_report.js?v=8f0794a489"></script>
@@ -421,7 +422,7 @@ function pickShift(S1, P1, S2, P2, N, d, mu, sun2, need) {
 const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
-const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "dmax", "tool", "lo", "hi", "sn", "fs1", "cnt", "neg", "hs1", "hs2", "hr1", "hr2", "hcar", "wt",
+const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "dmax", "tool", "fine", "lo", "hi", "sn", "fs1", "cnt", "neg", "hs1", "hs2", "hr1", "hr2", "hcar", "wt",
   "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "escr", "oscr", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel", "shp", "shs", "shd", "shz", "shf", "sha_round", "sha_d", "sha_dd", "sha_hex", "sha_square", "sha_trilobe", "sha_ptrilobe", "sha_spline", "sha_serrated", "sha_knurled", "shprint",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
@@ -451,23 +452,36 @@ function fillScrews() {
   SCREWS_FILLED = true;
   for (const id of ["escr", "oscr"]) $(id).innerHTML = SH.SCREWS.map(sc => '<option value="' + sc.name + '">' + sc.name + "</option>").join("");
 }
-/* the tool the search box names (mm), 0 for none */
-const searchTool = () => (val("tool") > 0 ? val("tool") : 0);
-/* auto teeth range for the search: SR.teethRange with the room the body takes at the
+/* the tool typed in the search box (mm), 0 for none */
+const coarseTool = () => (val("tool") > 0 ? val("tool") : 0);
+/* the tool the search and sizing use: a fine size (SLA spot or EDM wire as the end mill
+ * it acts as) when SLA/EDM is on, else the typed one */
+const searchTool = () => (TEETH && TEETH.tool > 0 ? TEETH.tool : coarseTool());
+/* set by a search that found nothing: 0 none, else only fine sizes under this (mm;
+ * FINE_ANY for all of them). Auto SLA/EDM turns on with it. */
+const FINE_ANY = 1e9;
+let FINE_BELOW = 0;
+/* auto teeth range for the search: SR.searchToolOf picks the tool (typed, or with
+ * SLA/EDM on, the largest fine size that fits), with the room the body takes at the
  * smallest (or the locked) ear screw. Shows it in the open-lock fields. */
 function teethAuto() {
-  const method = $("make").value, tool = searchTool(), dmax = val("dmax");
-  const swall = SOFT.swall && val("swall") > 0 ? val("swall") : SR.smallestWallOf({make: {method, nozzle: method === "cnc" ? 0 : tool}});
+  const method = $("make").value, dmax = val("dmax");
   const edge = SOFT.sedge && val("sedge") > 0 ? val("sedge") : null;
   const screw = (SOFT.escr && SH.screwNamed($("escr").value)) || SH.SCREWS[0];
-  const build = SH.bodyBuild({smallestWall: swall, screwEdge: edge}, screw);
-  const r = SR.teethRange({method, tool, maxDiameter: dmax > 0 ? dmax : 0, build});
-  r.build = build;
+  const buildOf = tool => SH.bodyBuild({smallestWall: SOFT.swall && val("swall") > 0 ? val("swall") : SR.smallestWallOf({make: {method, nozzle: method === "cnc" ? 0 : tool}}), screwEdge: edge}, screw);
+  const pick = SR.searchToolOf({method, tool: coarseTool(), maxDiameter: dmax > 0 ? dmax : 0, buildOf, fine: SOFT.fine ? $("fine").checked : FINE_BELOW > 0 || "auto", below: FINE_BELOW});
+  if (!SOFT.fine) $("fine").checked = pick.fine;
+  const r = pick.range, nozzle = SR.toolKind(method) === "nozzle";
+  Object.assign(r, {tool: pick.tool, fine: pick.fine, name: pick.name, build: buildOf(pick.tool)});
+  $("finenote").textContent = !pick.fine ? "" : pick.name + (nozzle ? "" : " = " + fx(pick.tool) + " mm mill") + (SOFT.fine ? "" : ": no " + (nozzle ? "FDM nozzle" : "end mill") + " fits");
   soft("lo", String(r.lo)); soft("hi", String(Math.max(r.lo, r.hi)));
   TEETH = r;
   return r;
 }
 let TEETH = null;
+/* auto nozzle or end mill sizes (mm): with SLA/EDM on, resin spots or EDM wires (as the
+ * end mill they act as) only */
+const toolSizes = kind => (TEETH && TEETH.fine ? SR.fineTools(kind === "nozzle" ? "print" : "cnc") : kind === "nozzle" ? SR.NOZZLES_MM : SR.END_MILLS_MM);
 /* search box errors: no teeth fit the max diameter, or the sized body is over it */
 function renderSearchErr() {
   const errs = [], dmax = val("dmax");
@@ -1027,7 +1041,7 @@ function show(id, v) { $(id).value = UN.format(v, KIND[id], UNIT[id], 4); $(id).
  * it; typing a value, or closing the lock, keeps yours. Opening it goes back to auto. */
 const SOFT = {nozzle: false, mill: false, swall: false, slvp: false, pin: false, gE: false, gB: false, gC: false, gH: false, gK: false, pY: false, pK: false, cK: false,
               phole: false, lhole: false, bevel: false, edep: false, odep: false, shp: false, shs: false, shd: false, shz: false, shf: false,
-              lo: false, hi: false, sedge: false, mmin: false, escr: false, oscr: false};
+              lo: false, hi: false, fine: false, sedge: false, mmin: false, escr: false, oscr: false};
 function setSoft(f, on) {
   SOFT[f] = on;
   const b = document.querySelector('button.lock[data-f="' + f + '"]');
@@ -1215,8 +1229,9 @@ function sizeDesign() {
       m0 = AUTO_M0.m1;
     }
     const lim = SR.toolLimits(Object.assign({}, p, {m1: m0 > 0 ? m0 : p.m1, make: {method}}));
-    if (autoNozzle) nozzle = SR.pickTool(lim.nozzle, SR.NOZZLES_MM, SR.TOOL_MARGIN.nozzle) || SR.NOZZLES_MM[0];
-    if (autoMill) mill = SR.pickTool(lim.mill, SR.END_MILLS_MM, SR.TOOL_MARGIN.mill) || SR.END_MILLS_MM[0];
+    const nozzles = toolSizes("nozzle"), mills = toolSizes("mill");
+    if (autoNozzle) nozzle = SR.pickTool(lim.nozzle, nozzles, SR.TOOL_MARGIN.nozzle) || nozzles[0];
+    if (autoMill) mill = SR.pickTool(lim.mill, mills, SR.TOOL_MARGIN.mill) || mills[0];
   }
   MAKE = {method, nozzle, mill, tool: method === "print" ? nozzle : method === "cnc" ? mill : 0};
   p.make = MAKE;
@@ -1282,7 +1297,7 @@ function sizeDesign() {
       $(id + "label").title = (id === "nozzle" ? "Rounds outside corners to half of it. Resin (SLA/MSLA): lock its pixel or laser spot, about 0.02 to 0.085 mm." : "Fills inside corners to half of it.") +
         " Open lock = auto: standard size " + Math.round(100 * margin) + "% under the max. Max here: " + UN.fmt(max, 3) + " mm";
       if (!used) continue;
-      const fit = SR.pickTool(max, id === "nozzle" ? SR.NOZZLES_MM : SR.END_MILLS_MM, margin), say = name + " " + UN.fmt(size, 3) + " mm";
+      const fit = SR.pickTool(max, toolSizes(id), margin), say = name + " " + UN.fmt(size, 3) + " mm";
       const or = fit ? "use " + UN.fmt(fit, 3) + " mm or a bigger module." : "use a bigger module.";
       if (size > max + 1e-9) notes.push(auto ? "No standard " + name.toLowerCase() + " fits these teeth (" + UN.fmt(max, 3) + " mm max): use a bigger module."
                                              : say + " > " + UN.fmt(max, 3) + " mm max: teeth fail. Use " + or.slice(4));
@@ -1578,8 +1593,10 @@ function loadResult(i) {
   refresh();
 }
 /* searches every usable drive at once: input on stage 1, output on stage 2, any fixed */
-function search(ev) {
-  if (ev) ev.preventDefault();
+function search(ev, retry) {
+  if (ev && ev.preventDefault) ev.preventDefault();
+  /* a new search tries the typed tool first */
+  if (!retry) FINE_BELOW = 0;
   const msg = $("msg"), body = $("res");
   const rng = teethAuto(), t = parseTarget($("tgt").value), lo = Math.round(+$("lo").value), hi = Math.round(+$("hi").value);
   renderSearchErr();
@@ -1673,6 +1690,17 @@ function search(ev) {
     best = exactly(best, SHOW);
     best.forEach((b, i) => { if (i < 30) b.eff = effOf(b); });
   }
+  /* nothing fits: auto SLA/EDM searches again with fine sizes, and SLA/EDM on with the
+   * next smaller one (the largest whose range fits can leave too few teeth). Only when
+   * the diameter was what limited it: else a smaller tool finds nothing more */
+  const smaller = rng.fine && SR.fineTools(method).some(x => x < rng.tool - 1e-9);
+  if (!best.length && room > 0 && (tooBig || rng.hi < SR.TEETH_HI_MAX) && (rng.fine ? smaller && (SOFT.fine ? $("fine").checked : true) : !SOFT.fine)) {
+    const was = FINE_BELOW;
+    FINE_BELOW = rng.fine ? rng.tool : FINE_ANY;
+    const again = search(null, true);
+    if (again && again.length) return again;
+    FINE_BELOW = was; teethAuto();
+  }
   LAST = best; LASTN = N;
   const ms = (performance.now() - t0).toFixed(0);
   msg.textContent = best.length ? count.toLocaleString() + " gearboxes checked in " + ms + " ms." : (tooBig ? "None fit with " + N + " planets in " + fx(val("dmax")) + " mm. Raise the max diameter, use a smaller tool, or change the target." : "None fit with " + N + " planets. Widen the teeth range.");
@@ -1688,7 +1716,7 @@ function UNITS_PCT(x) {
 }
 
 /* ---------- wiring ---------- */
-function savedState() { const o = Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])); o.locks = LOCK; o.soft = SOFT; o.units = UNIT; o.mv = 2; return o; }
+function savedState() { const o = Object.fromEntries(inputs.map(i => [i, $(i).type === "checkbox" ? $(i).checked : $(i).value])); o.locks = LOCK; o.soft = SOFT; o.fineBelow = FINE_BELOW; o.units = UNIT; o.mv = 2; return o; }
 function save() { try { localStorage.setItem("splitring", JSON.stringify(savedState())); } catch (e) {} }
 function restore() {
   try {
@@ -1707,6 +1735,7 @@ function restore() {
     const oldDefault = {lo: "8", hi: "40"};
     for (const f in SOFT) setSoft(f, s.soft && f in s.soft ? !!s.soft[f] : s[f] !== undefined && String(s[f]).trim() !== "" && String(s[f]) !== oldDefault[f]);
     if (s.units) Object.assign(UNIT, s.units);
+    FINE_BELOW = s.fineBelow > 0 ? s.fineBelow : 0;
     $("wtv").textContent = $("wt").value + "%";
   } catch (e) { fillSelects(); fillMaterials(); fillScrews(); }
 }
@@ -1745,7 +1774,7 @@ try { teethAuto(); sizeDesign(); D = design(); renderChecks(); renderStrength();
 catch (e) { showPageError(e.message || String(e), "first sizing"); }  /* the inputs and the 3D view still start */
 for (const f in SOFT) {
   /* runs before the refresh on the same change: a typed value locks, an emptied one unlocks */
-  $(f).addEventListener("change", () => setSoft(f, !!$(f).value.trim()));
+  $(f).addEventListener("change", () => setSoft(f, $(f).type === "checkbox" || !!$(f).value.trim()));
   document.querySelector('button.lock[data-f="' + f + '"]').onclick = () => { setSoft(f, !SOFT[f]); refresh(); };
 }
 ["s1", "p1", "s2", "p2", "n", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "escr", "oscr", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel", "shp", "shs", "shd", "shz", "shf", "sha_round", "sha_d", "sha_dd", "sha_hex", "sha_square", "sha_trilobe", "sha_ptrilobe", "sha_spline", "sha_serrated", "sha_knurled", "shprint",
@@ -1756,7 +1785,8 @@ for (const f in LOCK) {
 }
 $("sn").addEventListener("change", () => { search(); save(); });
 /* max diameter and tool set the auto teeth range and smallest module: size and search again */
-["dmax", "tool"].forEach(i => $(i).addEventListener("change", () => { refresh(); search(); save(); }));
+["dmax", "tool", "fine"].forEach(i => $(i).addEventListener("change", () => { refresh(); search(); save(); }));
+document.querySelector('button.lock[data-f="fine"]').onclick = () => { setSoft("fine", !SOFT.fine); refresh(); search(); save(); };
 $("sun2").addEventListener("change", () => { fillSelects(); refresh(); search(); });
 $("oil").addEventListener("change", () => { $("mu").value = $("oil").checked ? "0.04" : "0.3"; refresh(); });
 

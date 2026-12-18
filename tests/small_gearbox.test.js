@@ -110,10 +110,54 @@ for (const [target, tin, rpm] of [[161.8, "0.00074 Nm", "9710 rpm"], [40.5, "0.0
   });
 }
 
-test("page: a 0.4 mm nozzle can't make gears for 25 mm, and says so in the search box", () => {
+test("page: a 0.4 mm nozzle can't make gears for 25 mm: auto SLA/EDM switches to a resin spot", () => {
   const {ctx, els} = load(PAGE);
   const set = (id, v) => { els[id].value = v; els[id].fire("change"); };
   set("make", "print"); set("dmax", "25"); set("tool", "0.4");
+  els.tgt.value = "161.8"; els.sn.value = "2";
+  const best = ctx.splitRing.search();
+  assert.doesNotMatch(els.searcherr.textContent, /Max diameter/);   /* the default design's body can still be over */
+  assert.strictEqual(els.fine.checked, true);
+  assert.match(els.finenote.textContent, /^SLA 0\.085 mm: no FDM nozzle fits$/);
+  assert.ok(best && best.length > 0, els.msg.textContent + " lo " + els.lo.value + " hi " + els.hi.value);
+});
+
+test("page: SLA/EDM locked off keeps the 0.4 mm nozzle, and the search box says it can't fit", () => {
+  const {ctx, els} = load(PAGE);
+  const set = (id, v) => { els[id].value = v; els[id].fire("change"); };
+  els.fine.checked = false; els.fine.fire("change");   /* a click locks it */
+  set("make", "print"); set("dmax", "25"); set("tool", "0.4");
   ctx.splitRing.search();
-  assert.match(els.searcherr.textContent, /Max diameter 25 mm is under the [\d.]+ mm the smallest gears need/);
+  assert.strictEqual(els.fine.checked, false);
+  assert.strictEqual(els.finenote.textContent, "");
+  assert.match(els.searcherr.textContent, /Max diameter 25 mm is under the [\d.]+ mm the smallest gears need: 12 teeth at the [\d.]+ mm module a 0\.4 mm nozzle makes/);
+});
+
+test("page: CNC with a 1 mm end mill at 15 mm switches to EDM wire, and sizing picks EDM sizes", () => {
+  const {ctx, els} = load(PAGE);
+  const set = (id, v) => { els[id].value = v; els[id].fire("change"); };
+  set("make", "cnc"); set("dmax", "15"); set("tool", "1");
+  els.tgt.value = "40"; els.sn.value = "3";
+  const best = ctx.splitRing.search();
+  assert.strictEqual(els.fine.checked, true);
+  assert.match(els.finenote.textContent, /^EDM wire [\d.]+ mm = [\d.]+ mm mill: no end mill fits$/);
+  if (best.length) {
+    ctx.splitRing.loadResult(0);
+    const mill = +els.mill.value;
+    assert.ok(SR.EDM_WIRES_MM.some(w => Math.abs(w * SR.EDM_CORNER - mill) < 1e-3), "mill " + mill + " mm is an EDM wire");
+  }
+});
+
+test("searchToolOf: auto keeps the typed tool when it fits, locked on uses fine sizes, resin walls 0.4 mm", () => {
+  const buildOf = t => SH.bodyBuild({smallestWall: SR.smallestWallOf({make: {method: "print", nozzle: t}})}, SH.SCREWS[0]);
+  const roomy = SR.searchToolOf({method: "print", tool: 0.4, maxDiameter: 60, buildOf, fine: "auto"});
+  assert.strictEqual(roomy.fine, false); assert.strictEqual(roomy.tool, 0.4);
+  const on = SR.searchToolOf({method: "print", tool: 0.4, maxDiameter: 60, buildOf, fine: true});
+  assert.strictEqual(on.fine, true); assert.strictEqual(on.tool, 0.085); assert.strictEqual(on.name, "SLA 0.085 mm");
+  const edm = SR.searchToolOf({method: "cnc", tool: 1, maxDiameter: 0, fine: true});
+  assert.strictEqual(edm.name, "EDM wire 0.33 mm"); assert.ok(Math.abs(edm.tool - 0.363) < 1e-9);
+  const none = SR.searchToolOf({method: "print", tool: 0.4, maxDiameter: 3, buildOf, fine: "auto"});
+  assert.strictEqual(none.tool, SR.SLA_SPOTS_MM[0]); assert.match(none.range.problem, /an SLA 0\.024 mm makes/);
+  assert.strictEqual(SR.smallestWallOf({make: {method: "print", nozzle: 0.05}}), 0.4);
+  assert.strictEqual(SR.smallestWallOf({make: {method: "print", nozzle: 0.4}}), 0.8);
 });
