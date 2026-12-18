@@ -209,3 +209,41 @@ test("page: design problems show in the Design box", () => {
   assert.ok(!els.designerr.hidden);
   assert.match(els.designerr.textContent, /Enter whole tooth counts/);
 });
+
+test("shaft: auto pick keeps to a locked size, an empty allowed list and a locked detail's kind", () => {
+  const g = {Tin: 1.2, target: 1.5, yield: 50e6, ratio: 30, rpm: 1000, sunRoot: 9, wall: 2, depth: 8};
+  /* free size: double D 8 mm; locked to 5 mm, nothing simple carries 1.2 N*m, so the pick
+   * moves on to a profile that does at 5 mm, and keeps 5 mm */
+  const free = SS.design(g), at5 = SS.design(Object.assign({}, g, {size: 5}));
+  assert.strictEqual(free.kind, "dd");
+  assert.strictEqual(at5.size, 5);
+  assert.ok(at5.sf >= 1.5 && at5.problems.length === 0, at5.kind + " " + at5.sf);
+  /* an empty list allows nothing, and says so; left out, it allows all */
+  const none = SS.design(Object.assign({}, g, {allowed: []}));
+  assert.match(none.problems.join(" "), /No shaft profile allowed/);
+  assert.strictEqual(SS.design(Object.assign({}, g, {allowed: undefined})).kind, "dd");
+  /* a locked kind needs no allowed list */
+  assert.ok(!/No shaft profile allowed/.test(SS.design(Object.assign({}, g, {allowed: [], kind: "hex"})).problems.join(" ")));
+  /* a locked detail with an auto kind is not used, and says so */
+  const loose = SS.design(Object.assign({}, g, {detail: 0.3}));
+  assert.notStrictEqual(loose.detail, 0.3);
+  assert.match(loose.problems.join(" "), /locked but the profile is auto/);
+  assert.strictEqual(SS.design(Object.assign({}, g, {kind: "d", detail: 0.3})).detail, 0.3);
+});
+
+test("shaft: hex and square with a coarse tool don't crash; bad numbers count as not given", () => {
+  const g = {Tin: 0.5, target: 1.5, yield: 50e6, ratio: 30, rpm: 1000, sunRoot: 9, wall: 2, depth: 8, tool: 1.2};
+  for (const kind of ["hex", "square", "round"]) assert.doesNotThrow(() => SS.design(Object.assign({}, g, {kind})), kind);
+  /* numeric strings are numbers */
+  const strings = SS.design({Tin: "0.5", target: "1.5", yield: "50e6", ratio: "30", rpm: "1000", sunRoot: "9", wall: "2", depth: "8"});
+  assert.deepStrictEqual([strings.kind, strings.size], [SS.design(Object.assign({}, g, {tool: undefined})).kind, SS.design(Object.assign({}, g, {tool: undefined})).size]);
+  /* junk anywhere: no throw, and a missing yield or sun root is named */
+  for (const bad of [NaN, "abc", "", null, undefined, -1, Infinity]) {
+    for (const key of ["Tin", "target", "yield", "ratio", "rpm", "sunRoot", "wall", "depth", "tool", "size", "detail"]) {
+      const r = SS.design(Object.assign({}, g, {[key]: bad}));
+      assert.ok(Array.isArray(r.problems) && SS.PROFILES[r.kind], key + " " + bad);
+    }
+  }
+  assert.match(SS.design(Object.assign({}, g, {yield: "abc"})).problems.join(" "), /yield strength/);
+  assert.match(SS.design(Object.assign({}, g, {sunRoot: NaN})).problems.join(" "), /root radius/);
+});

@@ -264,17 +264,31 @@
   /* printed shaft twist stress, Pa: 16 T / (pi d^3) on the root diameter */
   const twist = (T, rRoot) => 16 * T / (Math.PI * Math.pow(2 * rRoot * 1e-3, 3));
 
+  /* a finite number from a number or a numeric string, else undefined */
+  function numberOf(x) {
+    const v = typeof x === "string" && x.trim() !== "" ? Number(x) : x;
+    return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+  }
   /* g: {Tin N*m, target, yield Pa, ratio, rpm, sunRoot mm, wall mm, depth mm, tool mm
    * (nozzle or end mill), allowed: [kinds], kind, size, detail (null = auto), printFlat (the shaft is
    * printed flat side down, in the gear material)}. Returns the pick,
-   * its checks and problems. */
-  function design(g) {
+   * its checks and problems. allowed left out = every profile; an empty list = none.
+   * A locked size is the only size the auto pick tries; a locked detail counts only with
+   * a locked kind, since it means a flat on one profile and a lobe on another. Numbers
+   * may come as strings; anything not a finite number counts as not given. */
+  function design(input) {
+    const g = Object.assign({}, input);
+    for (const k of ["Tin", "target", "yield", "ratio", "rpm", "sunRoot", "wall", "depth", "tool", "size", "detail"]) g[k] = numberOf(g[k]);
     const print = !!g.printFlat;
-    const problems = [], allowed = (g.allowed && g.allowed.length ? g.allowed : Object.keys(PROFILES)).filter(k => PROFILES[k] && (!print || printable(k)));
+    const problems = [], allowed = (Array.isArray(g.allowed) ? g.allowed : Object.keys(PROFILES)).filter(k => PROFILES[k] && (!print || printable(k)));
+    if (!allowed.length && !(g.kind && PROFILES[g.kind])) problems.push("No shaft profile allowed: tick one under Allowed shaft auto-profiles" + (print ? " that prints flat side down" : "") + ".");
+    if (!(g.yield > 0)) problems.push("Shaft check needs the gear material's yield strength.");
+    if (!(g.sunRoot > 0)) problems.push("Shaft check needs sun 1's root radius.");
     const slopFirst = Math.abs(g.ratio || 0) < SLOP_RATIO || (g.rpm || 0) >= FAST_RPM;
     const order = (slopFirst ? CENTERED_FIRST : SIMPLE_FIRST).filter(k => allowed.includes(k));
-    const rMax = g.sunRoot - g.wall, T = Math.abs(g.Tin || 0), target = g.target || 1.5, L = g.depth;
-    const det = (k, s) => (g.detail > 0 && k === g.kind ? g.detail : autoDetail(k, s, g.tool));
+    const rMax = g.sunRoot - (g.wall || 0), T = Math.abs(g.Tin || 0), target = g.target > 0 ? g.target : 1.5, L = g.depth;
+    const detailLocked = k => g.detail > 0 && k === g.kind;
+    const det = (k, s) => (detailLocked(k) ? g.detail : autoDetail(k, s, g.tool));
     /* a printable trilobe's flats: 2 tool lines wide at least */
     const flatOk = (k, s) => k !== "ptrilobe" || FLAT_OF_SIZE * s >= 2 * (g.tool || 0) - 1e-9;
     const fits = (k, s) => suits(k, s, det(k, s)) && flatOk(k, s) && det(k, s) >= minDetail(k, g.tool) - 1e-9 && radiusOf(outline(k, s, det(k, s))) <= rMax + 1e-9;
@@ -286,7 +300,8 @@
       return out;
     };
     const sf = (k, s) => checks(k, s, det(k, s)).sf;
-    const smallest = k => SIZES.find(s => fits(k, s) && sf(k, s) >= target) || null;
+    const tries = g.size > 0 ? [g.size] : SIZES;
+    const smallest = k => tries.find(s => fits(k, s) && sf(k, s) >= target) || null;
     let kind = g.kind && PROFILES[g.kind] ? g.kind : null, why = "";
     if (!kind) {
       for (const k of order) if (smallest(k)) { kind = k; break; }
@@ -294,7 +309,8 @@
     }
     const P = PROFILES[kind];
     let size = g.size > 0 ? g.size : (smallest(kind) || [...SIZES].reverse().find(s => fits(kind, s)) || SIZES[0]);
-    const detail = g.detail > 0 ? g.detail : autoDetail(kind, size, g.tool);
+    const detail = det(kind, size);
+    if (g.detail > 0 && !g.kind) problems.push("Shaft detail " + (+g.detail.toFixed(2)) + " mm is locked but the profile is auto, so it's not used: lock the profile too, or unlock the detail.");
     const pts = outline(kind, size, detail), rOut = radiusOf(pts), rRoot = rootOf(pts);
     const C = checks(kind, size, detail), cap = C.capacity, SF = C.sf;
     if (!(L > 0)) problems.push("Shaft depth " + (+(+L).toFixed(2)) + " mm: sun 1 has no room under its pin hole.");
@@ -302,7 +318,7 @@
     if (print && !printable(kind)) problems.push(P.name + " shaft has no flat side to print it on: " + (kind === "trilobe" ? "pick Printable trilobe" : "make it on a lathe") + ", or untick 3DP, flat side down.");
     if (!flatOk(kind, size)) problems.push("Printable trilobe " + (+size.toFixed(2)) + " mm: its flats are " + (+(FLAT_OF_SIZE * size).toFixed(2)) + " mm wide, under 2 tool lines (" + (+(2 * g.tool).toFixed(2)) + " mm).");
     if (P.detail && !suits(kind, size, detail)) problems.push("Shaft " + DETAIL_NAMES[P.detail].toLowerCase() + " " + (+detail.toFixed(2)) + " mm doesn't suit a " + (+size.toFixed(2)) + " mm " + P.name.toLowerCase() + " shaft.");
-    else if (detail < minDetail(kind, g.tool) - 1e-9) problems.push("Shaft " + DETAIL_NAMES[P.detail].toLowerCase() + " " + (+detail.toFixed(2)) + " mm is finer than the " + g.tool + " mm tool makes; " + (+minDetail(kind, g.tool).toFixed(2)) + " mm min.");
+    else if (P.detail && detail < minDetail(kind, g.tool) - 1e-9) problems.push("Shaft " + DETAIL_NAMES[P.detail].toLowerCase() + " " + (+detail.toFixed(2)) + " mm is finer than the " + g.tool + " mm tool makes; " + (+minDetail(kind, g.tool).toFixed(2)) + " mm min.");
     const tail = why ? "; no allowed profile reaches it" : "";
     if (C.hold < target - 1e-9) problems.push("Shaft " + P.name + " " + (+size.toFixed(2)) + " mm holds " + (+cap.toFixed(3)) + " N\u00b7m in sun 1: SF " + (+C.hold.toFixed(2)) + " < " + target + tail + ".");
     if (C.burst < target - 1e-9) problems.push("Sun 1's hub round the " + P.name.toLowerCase() + " shaft bursts: " + (+(C.burstStress / 1e6).toFixed(2)) + " MPa, SF " + (+C.burst.toFixed(2)) + " < " + target + tail + ".");

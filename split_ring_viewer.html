@@ -326,7 +326,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="split_ring/split_ring_housing.js?v=660fdc827f"></script>
 <script src="split_ring/split_ring_assembly.js?v=4e3a5566e5"></script>
 <script src="split_ring/split_ring_report.js?v=8f0794a489"></script>
-<script src="split_ring/split_ring_shaft.js?v=3f0f2d3530"></script>
+<script src="split_ring/split_ring_shaft.js?v=a4722eabce"></script>
 <script>
 {
 const TAU = Math.PI * 2, BL = 0.1;
@@ -1293,7 +1293,6 @@ function shaftOf(s, p, gearMat) {
   r.fit = Number.isFinite(fitIn) ? fitIn : (MAKE.method === "cnc" ? 0.01 : 0);
   r.most = most;
   if (depth > most + 1e-9) r.problems.push("Shaft hole " + fx(depth) + " mm deep reaches " + (pinned ? "the sun pin's hole" : "sun 1's top") + ": " + fx(most) + " mm max.");
-  if (!allowed.length) r.problems.push("No shaft profile allowed: tick one under Allowed shaft auto-profiles" + (printFlat ? " that prints flat side down" : "") + ".");
   soft("shp", r.kind); soft("shs", fx(r.size)); soft("shd", r.detailName ? fx(r.detail) : ""); soft("shz", fx(depth)); soft("shf", fx(r.fit));
   $("shdbox").hidden = !r.detailName; $("shdlab").textContent = (r.detailName || "Detail") + ", mm";
   return r;
