@@ -326,7 +326,20 @@ default), the needle design at a 25% bath picks 92.0%, OD 81 mm, module 0.80 mm,
 
 - Smallest module: both stages stay at or above it in sizing and in Max efficiency
   (module 1 at least the floor x (S2+P2)/(S1+P1) when stage 2 is the finer one). A
-  typed module under it is flagged. Default 0.8 mm (2 x a 0.4 mm nozzle; set your own).
+  typed module under it is flagged. Auto (open lock): the module "Min nozzle/bit" can
+  make on the design's own teeth and shifts; locked and empty, no floor. A locked shaft
+  size raises it so sun 1's root keeps a smallest wall around the shaft.
+- Max diameter and Min nozzle/bit (search box): set the auto tooth range. Fewest teeth:
+  where the tool limit per mm of module reaches 2/3 of a 40-tooth set's (12 printed, 9
+  CNC; fewer teeth need shifts against undercut, which sharpen the tips). Most teeth: the
+  ring whose root fits the diameter, less the sleeve and ear build, at the smallest
+  module the tool makes. Search keeps only gears whose module fits, and with a max
+  diameter Best shift picks the most efficient shift the tool can still make (the most
+  efficient ones, about 0.5 to 0.7, leave tips too sharp for small printed gears).
+- Screws: M1 to M12 (M1 to M1.4 cheese head DIN 84, M12 socket head). Auto picks the
+  smallest that reaches the target SF; a locked size that doesn't shows a red bar with
+  the screw boxes. Screw edge and the sleeve, groove and foot sizes scale with the screw,
+  and the carrier plate rim with the pin (1 mm and 1.2 mm pins added).
 - Speed-up min and max: a check that passes only when 0 to full speed takes between
   them (with the Motor, Rotor and Load inputs, or the power this design needs). Max is
   for fast response, min for momentum. Sizing and Max efficiency keep to it.

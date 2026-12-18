@@ -96,7 +96,11 @@
   /* Hertz half width of a pin (radius r1) in a bore (radius r2 > r1) under w N/m:
    * a = sqrt(4 w R / (pi E*)), R = r1 r2 / (r2 - r1), 1/E* = sum (1 - nu^2)/E. */
   const contactHalf = (w, r1, r2, E1, nu1, E2, nu2) => Math.sqrt(4 * Math.abs(w) * (r1 * r2 / (r2 - r1)) / (Math.PI / ((1 - nu1 * nu1) / E1 + (1 - nu2 * nu2) / E2)));
-  const PIN_SIZES = [1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30];
+  /* pin diameters, mm: ISO 2338 dowel pins from 1 mm, for small gearboxes */
+  const PIN_SIZES = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30];
+  /* plate rim beyond the pin hole (mm): CARRIER.rim, or the pin's diameter when that is
+   * smaller, so small gearboxes' plates fit inside their ring roots */
+  const plateRimOf = pin => (pin > 0 ? Math.min(CARRIER.rim, pin) : CARRIER.rim);
   /* drawn cup needle bearings (caged), one per stage in each planet: Fw (pin), D (bore
    * in the plastic), C (width) mm; Cr, C0r N; limiting speed with grease, oil (rpm).
    * Koyo product pages (jtekt.co.jp/products/bearing/en/p/detail/?pno=HKxxxx, Dec 2026).
@@ -180,8 +184,8 @@
     sh = sh || shiftSet(S1, P1, S2, P2);
     const m2 = m1 * (S1 + P1) / (S2 + P2), centerDistance = m1 * (S1 + P1) / 2 * sh.cdRatio;
     const axle = AXLE_OF_PLANET_ROOT * Math.min(m1 * (P1 / 2 - 1.25 + sh.x.p1), m2 * (P2 / 2 - 1.25 + sh.x.p2));
-    const hole = pin ? pin / 2 : axle + CARRIER.holeClear, w = hole + CARRIER.rim;
-    const out = {centerDistance, axle, hole, rIn: Math.max(0, centerDistance - w), rOut: centerDistance + w, t: CARRIER.t, z: CARRIER.clear};
+    const hole = pin ? pin / 2 : axle + CARRIER.holeClear, rim = plateRimOf(pin), w = hole + rim;
+    const out = {centerDistance, axle, hole, rim, rIn: Math.max(0, centerDistance - w), rOut: centerDistance + w, t: CARRIER.t, z: CARRIER.clear};
     if (pin) { out.pin = pin / 2; out.bore = pin / 2 + CARRIER.boreClear / 2; }
     return out;
   }
@@ -310,18 +314,37 @@
   /* shifts that give the best driven efficiency (then back-driven) with no undercut,
    * pointed tips or low contact ratio. Shifts 0..1 in steps of 0.1: positive shifts only,
    * so the unshifted Lewis and contact stress formulas stay on the safe side. With no
-   * friction given, ranks at mu = 0.1. Returns null when no shift in range is valid. */
-  function bestShifts(S1, P1, S2, P2, d, mu, sun2, N) {
+   * friction given, ranks at mu = 0.1. Returns null when no shift in range is valid.
+   * need (optional): x => the tool's need over what the size allows (1 or under fits).
+   * Big shifts sharpen the tips, and a nozzle can't make sharp tips on small teeth, so
+   * then the best shift that fits wins: the SHIFT_TRIES most efficient are tried, then
+   * the least shifted. None fits: the one with the smallest need, toolShort: true. */
+  const SHIFT_TRIES = 60;
+  function bestShifts(S1, P1, S2, P2, d, mu, sun2, N, need) {
     const k = kOf(S1, P1, S2, P2), m = mu > 0 ? mu : 0.1, back = {inp: d.out, out: d.inp, fix: d.fix};
     let best = null;
+    const all = [];
     for (let a = 0; a <= 10; a++) for (let b = 0; b <= 10; b++) for (let c = 0; c <= 10; c++) {
       const x = {s1: a / 10, p1: b / 10, p2: c / 10}, sh = shiftSet(S1, P1, S2, P2, x, sun2, N);
       if (sh.problems.length || (sun2 && sh.x.s2 < -1e-9)) continue;
       const eta = meshEtas(S1, P1, S2, P2, m, sh);
       const f = flow(k, d, eta).eff, bk = flow(k, back, eta).eff;
+      if (need) all.push({x, fw: f, bk, sum: a + b + c});
       if (!best || f > best.fw + 1e-12 || (Math.abs(f - best.fw) <= 1e-12 && bk > best.bk)) best = {x, fw: f, bk};
     }
-    return best;
+    if (!need || !best) return best;
+    const seen = new Set(), tries = [best].concat(all.slice().sort((u, v) => v.fw - u.fw || v.bk - u.bk).slice(0, SHIFT_TRIES),
+                                                    all.slice().sort((u, v) => u.sum - v.sum || v.fw - u.fw).slice(0, SHIFT_TRIES / 2));
+    let least = null;
+    for (const c of tries) {
+      const key = c.x.s1 + "," + c.x.p1 + "," + c.x.p2;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const n = need(c.x);
+      if (n <= 1 + 1e-9) return {x: c.x, fw: c.fw, bk: c.bk, need: n};
+      if (!least || n < least.need) least = {x: c.x, fw: c.fw, bk: c.bk, need: n, toolShort: true};
+    }
+    return least;
   }
   /* torques per unit input torque with mesh losses, and the efficiency, for drive d.
    * Tries each direction of power at the output and fixed meshes and keeps the
@@ -387,7 +410,10 @@
    * every contact ratio at least MIN_CONTACT. CNC: that, and no mating tip reaches a
    * filled root. Print, then CNC: the printed tooth must still exist (the mill trims the
    * extra the slicer adds on outside corners), the end mill as for CNC. */
-  function toolLimits(p) {
+  /* opts (optional): {kind: "nozzle" or "mill" to work out only that one, steps: halvings
+   * of the search, 40 by default; 14 is within 0.03% of the limit and much faster} */
+  function toolLimits(p, opts) {
+    const only = opts && opts.kind, steps = opts && opts.steps > 0 ? opts.steps : 40;
     const {S1, P1, S2, P2} = p, m1 = p.m1, m2 = m1 * (S1 + P1) / (S2 + P2), sh = shiftSet(S1, P1, S2, P2, p.shift, p.sun2);
     const keys = p.sun2 ? ["s1", "r1", "s2", "r2"] : ["s1", "r1", "r2"];
     const made = (method, tool) => madeMeshes({S1, P1, S2, P2, make: {method, tool}}, sh, m1, m2);
@@ -397,13 +423,113 @@
     const largest = (method, ok) => {
       let lo = 0, hi = 4 * Math.max(m1, m2);
       if (ok(made(method, hi))) return hi;
-      for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (ok(made(method, mid))) lo = mid; else hi = mid; }
+      for (let i = 0; i < steps; i++) { const mid = (lo + hi) / 2; if (ok(made(method, mid))) lo = mid; else hi = mid; }
       return lo;
     };
-    return {nozzle: largest("print", p.make && p.make.method === "print+cnc" ? whole : meshes), mill: largest("cnc", clear)};
+    return {nozzle: only === "mill" ? NaN : largest("print", p.make && p.make.method === "print+cnc" ? whole : meshes), mill: only === "nozzle" ? NaN : largest("cnc", clear)};
   }
   /* the largest standard size at least margin under the limit (mm), or 0 */
   const pickTool = (limit, sizes, margin) => sizes.filter(d => d <= limit * (1 - margin) + 1e-9).pop() || 0;
+
+  /* The tool that limits the teeth: the nozzle for print, the end mill for CNC and for
+   * print, then CNC (it cuts the final shape). */
+  const toolKind = method => method === "print" ? "nozzle" : "mill";
+  /* smallest module (mm, the smaller stage's) that a tool (mm) makes for these teeth (p:
+   * S1, P1, S2, P2, and shift and sun2 if any): the tool sits TOOL_MARGIN under its
+   * limit (toolLimits, which scales with the module).
+   * 0 when the teeth are too few for any tool. */
+  function smallestModule(p, method, tool) {
+    const {S1, P1, S2, P2} = p, kind = toolKind(method), ratio = (S1 + P1) / (S2 + P2);
+    const per = toolLimits(Object.assign({}, p, {m1: 1, make: {method}}), {kind, steps: 14})[kind];   /* at m1 = 1 */
+    if (!(per > 0) || !(tool > 0)) return 0;
+    return tool / ((1 - TOOL_MARGIN[kind]) * per) * Math.min(1, ratio);
+  }
+  /* tool limit per mm of module for a gear set whose smallest gear has z teeth (the
+   * smaller stage's module), from a typical set z, z + 4, z + 2, z + 3 at the least
+   * shift that is valid (few teeth need some shift against undercut, which sharpens
+   * the tips): the best of the 4 valid shifts with the smallest total */
+  const PER_MODULE = new Map();   /* method and z: the same every call, so kept */
+  const toolPerModule = (method, z) => {
+    const key = method + z;
+    if (!PER_MODULE.has(key)) PER_MODULE.set(key, toolPerModuleOf(method, z));
+    return PER_MODULE.get(key);
+  };
+  const toolPerModuleOf = (method, z) => {
+    const p = {S1: z, P1: z + 4, S2: z + 2, P2: z + 3}, ratio = (p.S1 + p.P1) / (p.S2 + p.P2);
+    let per = 0;
+    for (const x of leastShifts(p.S1, p.P1, p.S2, p.P2, false, 3, 4)) per = Math.max(per, toolLimits(Object.assign({}, p, {m1: 1, shift: x, make: {method}}), {kind: toolKind(method), steps: 14})[toolKind(method)]);
+    return per / Math.min(1, ratio);
+  };
+  /* the count valid shifts (no undercut, pointed tips or low contact) with the smallest
+   * totals, 0..1 in steps of 0.1 as bestShifts */
+  function leastShifts(S1, P1, S2, P2, sun2, N, count) {
+    const valid = [];
+    for (let sum = 0; sum <= 30 && valid.length < count; sum++)
+      for (let a = 0; a <= 10; a++) for (let b = 0; b <= 10; b++) {
+        const c = sum - a - b, x = {s1: a / 10, p1: b / 10, p2: c / 10};
+        if (c < 0 || c > 10 || valid.length >= count) continue;
+        const sh = shiftSet(S1, P1, S2, P2, x, sun2, N);
+        if (!sh.problems.length && !(sun2 && sh.x.s2 < -1e-9)) valid.push(x);
+      }
+    return valid;
+  }
+  /* smallest module (mm, the smaller stage's) a tool makes on these exact teeth at their
+   * least shifts: what the search checks its listed results with. Infinity: none valid.
+   * atMost (optional, mm): stops at the first shift that reaches it */
+  const toolModuleOf = (S1, P1, S2, P2, method, tool, sun2, N, atMost) => {
+    let best = Infinity;
+    for (const x of leastShifts(S1, P1, S2, P2, sun2, N, 4)) {
+      best = Math.min(best, smallestModule({S1, P1, S2, P2, shift: x, sun2}, method, tool) || Infinity);
+      if (best <= atMost) break;
+    }
+    return best;
+  };
+  /* Auto teeth range for the search, after freecad.actuators' planetary dialog (max ring
+   * teeth = max ring diameter / min module - addendum room; max sun = max ring - 2 x min
+   * planet). q: {method, tool (mm), maxDiameter (mm, 0 = none), build (mm: from the
+   * bigger ring root out to the body edge, each side)}.
+   *   lo: fewest teeth whose tool limit per module is 2/3 of a big gear's (fewer need
+   *       shifts against undercut that sharpen the tips past what a tool makes, so a
+   *       much bigger module: print 12, CNC 9)
+   *   mMin: smallest module the tool makes at lo teeth, mm
+   *   rootDiameter: room for the ring roots, mm; ringMax: most ring teeth at mMin
+   *   hi: most teeth on a sun or planet: ringMax - 2 x lo (a sun in the biggest ring with
+   *       the smallest planets). 40 with no diameter limit.
+   * problem: a sentence when nothing fits. */
+  function teethRange(q) {
+    const method = q.method || "print", tool = q.tool > 0 ? q.tool : 0, kind = toolKind(method);
+    const big = toolPerModule(method, 40);
+    let lo = 6;
+    while (lo < 30 && !(toolPerModule(method, lo) >= 2 / 3 * big)) lo++;
+    const per = toolPerModule(method, lo), mMin = tool > 0 ? tool / ((1 - TOOL_MARGIN[kind]) * per) : 0;
+    const out = {lo, hi: 40, mMin, per, rootDiameter: null, ringMax: null, problem: null};
+    if (q.maxDiameter > 0) {
+      const room = q.maxDiameter - 2 * (q.build || 0);
+      out.rootDiameter = room;
+      if (!(mMin > 0)) return out;
+      /* a ring's root diameter is m x (teeth + 2.5) with no shift */
+      out.ringMax = Math.floor(room / mMin - 2.5 + 1e-9);
+      out.hi = out.ringMax - 2 * lo;
+      if (out.hi < lo) out.problem = "Max diameter " + +q.maxDiameter.toFixed(2) + " mm is under the " + +(mMin * (3 * lo + 2.5) + 2 * (q.build || 0)).toFixed(2) +
+        " mm the smallest gears need: " + lo + " teeth at the " + +mMin.toFixed(3) + " mm module a " + tool + " mm " + (kind === "nozzle" ? "nozzle" : "end mill") +
+        " makes. Raise the diameter or use a smaller tool.";
+    }
+    return out;
+  }
+  /* smallest module (mm) a tool (mm) makes on a set whose smallest gear has z teeth; 0
+   * with no tool, Infinity when z is too few for any tool */
+  const moduleForTool = (method, tool, z) => {
+    if (!(tool > 0)) return 0;
+    const per = toolPerModule(method || "print", z);
+    return per > 0 ? tool / ((1 - TOOL_MARGIN[toolKind(method || "print")]) * per) : Infinity;
+  };
+  /* For the search: the largest module 1 that keeps both rings' roots within rootDiameter
+   * (mm), or Infinity with none. Its smaller stage must reach mMin. */
+  const fitModule1 = (S1, P1, S2, P2, rootDiameter) => {
+    if (!(rootDiameter > 0)) return rootDiameter === null || rootDiameter === undefined ? Infinity : 0;
+    const ratio = (S1 + P1) / (S2 + P2);
+    return rootDiameter / Math.max(2 * P1 + S1 + 2.5, ratio * (2 * P2 + S2 + 2.5));
+  };
 
   /* Planet sleeves (lib/sleeve.js has the contact law and its sources). p.sleeve:
    * {mat: resolved sleeve material, t: shell thickness (mm), preload: squeeze per flank
@@ -1035,7 +1161,7 @@
         const rp = car.d / 2 * mm, A = Math.PI * rp * rp, H = (2 * b + gap) * mm, e = car.aPin * mm - H / 2;
         const Rpin = (H / 8 + e / 2) / (kp * A);
         const cp = carrierPlate(S1, P1, S2, P2, m1, sh, car.d);
-        const Rcond = Math.log((cp.hole + CARRIER.rim) / cp.hole) / (2 * Math.PI * kPlate * cp.t * mm);
+        const Rcond = Math.log((cp.hole + cp.rim) / cp.hole) / (2 * Math.PI * kPlate * cp.t * mm);
         const Aconv = 2 * Math.PI * (cp.rOut * cp.rOut - cp.rIn * cp.rIn) * mm * mm / N, Rconv = 1 / (hIn * Aconv);
         const Ra = Rpin + (Rcond + Rconv) / 2;
         const lin = car.needle ? {mat: NEEDLE_CUP, t: car.rbo - car.rb} : liningOf(p), pm = p.pinMat || {}, Ep = pm.E || CARRIER.pinE, np = pm.nu || CARRIER.pinNu;
@@ -1357,7 +1483,7 @@
     return out;
   }
 
-  const api = {boreSpread, madeMeshes, toolLimits, pickTool, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
+  const api = {boreSpread, madeMeshes, toolLimits, pickTool, toolKind, smallestModule, teethRange, fitModule1, moduleForTool, toolModuleOf, leastShifts, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, plateRimOf, NEEDLES, NEEDLE_MU, LIFE_H,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;
