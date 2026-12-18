@@ -50,7 +50,10 @@ test("auto preload, per mesh, keeps both flanks touching at the working load", (
   for (const m in r.sleeve.meshes) { const q = r.sleeve.meshes[m]; assert.ok(q.lift >= q.Wd * (1 - 1e-6), m); }
   assert.ok(r.shock.Tzero >= Math.abs(r.T.r2) * (1 - 1e-6), "no backlash at the working torque");
   const M = r.sleeve.meshes;
-  assert.ok(M.s1.W < M.r1.W && M.s1.d0 < M.r1.d0, "each mesh gets its own squeeze: the light sun mesh needs less");
+  assert.ok(M.s1.W < M.r1.W && M.s1.need < M.r1.need, "the light sun mesh needs less squeeze");
+  /* one shell, one shape: both of a planet gear's meshes get the larger squeeze */
+  assert.ok(Math.abs(M.s1.d0 - M.r1.d0) < 1e-12 && Math.abs(M.s1.d0 - Math.max(M.s1.need, M.r1.need)) < 1e-12, "P1's meshes share its squeeze");
+  if (M.r2 && M.s2) assert.ok(Math.abs(M.r2.d0 - M.s2.d0) < 1e-12, "P2's meshes share its squeeze");
 });
 
 test("sleeve vs rigid: mate pressure down, planet bending up by the core factor, efficiency down", () => {
@@ -186,9 +189,10 @@ test("metal gears: bending limit is the smaller of 0.66 yield and fatigue, and a
 });
 
 test("sleeve side: one side keeps its full core, tip-load bending and Hertz contact", () => {
-  const both = withSleeve(), rigid = SR.analyse(base);
+  /* at one output torque, so the teeth carry the same load whatever the losses */
+  const out = {Tout: 14}, both = withSleeve({}, out), rigid = SR.analyse(Object.assign({}, base, out));
   for (const side of ["P1", "P2"]) {
-    const st = side === "P1" ? 1 : 2, other = 3 - st, r = withSleeve({side});
+    const st = side === "P1" ? 1 : 2, other = 3 - st, r = withSleeve({side}, out);
     assert.deepStrictEqual(r.sleeve.stages, [st]);
     assert.strictEqual(r.sleeve.pick, side);
     assert.ok(r.sleeve.core[other].none && r.sleeve.core[other].factor === 1 && r.sleeve.core[other].stiff === 1);

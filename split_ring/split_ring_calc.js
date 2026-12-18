@@ -410,10 +410,10 @@
    * (mm, 0 or missing = auto), tol: print tolerance (mm), nozzle: line width (mm)}.
    * c: what analyse already knows. Per planet mesh: the flank squeezes at the working
    * load, back-flank lift-off, the squeeze limit, mate flank pressure, the core left
-   * under the shell, hysteresis and preload drag. Auto preload, per mesh (each mate's
-   * size sets its own squeeze): the least that keeps both flanks touching at that mesh's
-   * working load (lift-off at W Kv). A fast, lightly loaded sun mesh then gets far less
-   * squeeze than the ring meshes, and far less preload rubbing. */
+   * under the shell, hysteresis and preload drag. Auto preload: per mesh, the least that
+   * keeps both flanks touching at its working load (lift-off at W Kv); but one shell
+   * meets both of a planet gear's mates and has one shape, so each planet gear takes the
+   * larger of its meshes' squeezes, and every mesh of it is worked out at that squeeze. */
   const SLEEVE_TOL_MM = 0.05;      /* printed pitch / profile error, estimate */
   const SLEEVE_NOZZLE_MM = 0.4;
   function sleeveOf(p, c) {
@@ -440,11 +440,17 @@
     };
     let hysW = 0, hys0W = 0, dragW = 0;
     const rate = st => Math.abs(c.qw) * (st === 1 ? p.P1 : p.P2) / (2 * Math.PI);  /* tooth passes per second */
+    /* each mesh's own need, then one squeeze per planet gear: the larger */
+    const need = {}, stageD0 = {};
     for (const [m, , st, internal] of used) {
-      const R = radius(m, st, internal), W = c.Ft[m] / Math.cos(c.aw), Wd = W * c.Kv[m], d0 = preloadOf(R, Wd), q = SL.mesh({h, mat, R, L, d0});
+      need[m] = preloadOf(radius(m, st, internal), c.Ft[m] / Math.cos(c.aw) * c.Kv[m]);
+      stageD0[st] = Math.max(stageD0[st] || 0, need[m]);
+    }
+    for (const [m, , st, internal] of used) {
+      const R = radius(m, st, internal), W = c.Ft[m] / Math.cos(c.aw), Wd = W * c.Kv[m], d0 = stageD0[st], q = SL.mesh({h, mat, R, L, d0});
       const at = q.at(Wd), at0 = q.at(W), loss = 1 - mat.rebound;
       const tight = SL.mesh({h, mat, R, L, d0: d0 + tol});
-      const one = {R, W, Wd, d0: d0 / mm, Fp: q.Fp, lift: q.lift, limit: q.limit, drive: at.drive, back: at.back,
+      const one = {R, W, Wd, d0: d0 / mm, need: need[m] / mm, Fp: q.Fp, lift: q.lift, limit: q.limit, drive: at.drive, back: at.back,
         strain: at.drive / h, peak: q.peak(at.drive), tightFp: tight.Fp, tightPeak: tight.peak(tight.at(Wd).drive)};
       Object.defineProperty(one, "q", {value: q, enumerable: false});
       one.hys = c.N * rate(st) * loss * (q.energy(at0.drive) + q.energy(at0.back));
@@ -463,7 +469,7 @@
     const d0min = d0s.length ? Math.min(...d0s) : 0, d0max = d0s.length ? Math.max(...d0s) : 0;
     for (const [st, z, mod, x] of [[1, p.P1, c.m1, c.sh.x.p1], [2, p.P2, c.m2, c.sh.x.p2]]) {
       if (!on[st]) { core[st] = {none: true, sc: 1, face: c.b, factor: 1, stiff: 1}; continue; }
-      /* the planet's shell is one surface; its least squeezed mesh leaves the thinnest core */
+      /* the planet gear's one squeeze sets its core */
       const own = Object.keys(meshes).filter(m => (m === "s1" || m === "r1") === (st === 1)).map(m => meshes[m].d0);
       const d0 = (own.length ? Math.min(...own) : 0) * mm;
       const a0 = PS.ALPHA, db = mod * z * Math.cos(a0), sb = db * ((Math.PI / 2 + 2 * x * Math.tan(a0)) / z + PS.inv(a0));
@@ -558,7 +564,37 @@
 
   /* full analysis at module m1 (mm), face width b (mm), wall t (mm) */
   const analyseOnce = p => analyse(p);
+  /* Input and output torque match the driven efficiency after every loss. The model puts
+   * mesh friction in the tooth torques and charges the other losses (bearings, holding,
+   * air, oil, sleeves) to the input, so the output torque is the teeth's and the input
+   * torque is powerIn / input speed. With the output torque given that is one pass. With
+   * the input torque given, the teeth get what is left after those losses: the tooth
+   * torque sc solves torqueIn(sc) = Tin by the secant method; the loss is almost linear in
+   * sc, so it lands in 2 to 4 passes. If the losses with no load already take the whole
+   * input torque, the drive cannot turn: that is a lock check. */
   function analyse(p) {
+    const r = analyseAt(p);
+    const given = p.Tout !== undefined && p.Tout !== null ? null : p.Tin;
+    if (!(given > 0) || !(r.torqueIn > given * (1 + 1e-9)) || r.eff.lockFw) return r;
+    let x0 = given, f0 = r.torqueIn - given, x1 = given * given / r.torqueIn, best = r;
+    for (let i = 0; i < 8; i++) {
+      const y = analyseAt(p, x1), f1 = y.torqueIn - given;
+      best = y;
+      if (Math.abs(f1) <= 1e-9 * given || y.eff.lockFw) break;
+      const x2 = f1 === f0 ? x1 : x1 - f1 * (x1 - x0) / (f1 - f0);
+      x0 = x1; f0 = f1; x1 = x2 > 0 ? x2 : x1 / 4;
+      if (x1 < 1e-6 * given) {
+        const z = analyseAt(p, 1e-6 * given);
+        z.flags.push("Stalls when driven: losses with no load take the whole input torque. Raise the input torque or cut drag.");
+        z.checks.push({name: "Locks: losses beat the input torque", kind: "lock", stress: z.torqueIn, allow: given, sf: given / z.torqueIn, exp: 1});
+        z.worst = z.checks[z.checks.length - 1];
+        z.eff.lockFw = true;
+        return z;
+      }
+    }
+    return best;
+  }
+  function analyseAt(p, toothTorqueIn) {
     const {S1, P1, S2, P2, N} = p, R1 = 2 * P1 + S1, R2 = 2 * P2 + S2;
     const m1 = p.m1, m2 = m1 * (S1 + P1) / (S2 + P2), b = p.b, t = p.t;
     const Ks = p.loadShare || 1, nearTip = p.nearTip !== false;
@@ -567,7 +603,7 @@
     const made = madeMeshes(p, sh, m1, m1 * (S1 + P1) / (S2 + P2));
     const mu = p.mu || 0, eta = meshEtas(S1, P1, S2, P2, mu, made ? {g: made.g} : sh);
     const fw = flow(k, d, eta), bk = flow(k, {inp: d.out, out: d.inp, fix: d.fix}, eta);
-    const sc = p.Tout !== undefined && p.Tout !== null ? (fw.T[d.out] !== 0 ? p.Tout / fw.T[d.out] : 0) : p.Tin;
+    const sc = toothTorqueIn !== undefined ? toothTorqueIn : p.Tout !== undefined && p.Tout !== null ? (fw.T[d.out] !== 0 ? p.Tout / fw.T[d.out] : 0) : p.Tin;
     const T = {}; for (const m of MEMBERS) T[m] = fw.T[m] * sc;
     /* the same torques with the input power positive, for losses and heat */
     const Tp = {}; for (const m of MEMBERS) Tp[m] = fw.T[m] * Math.abs(sc);
@@ -1050,7 +1086,9 @@
             eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), lockFw: mu > 0 && win > 0 && !(etaT > 0), torquePart: etaT, dragW: dragFw, windW, wind, churnW, churn: churnP, oil: {level: lvl, cSt: nu * 1e6, V0: oilV0}, meshForward: fw.eff, meshBack: bk.eff},
             support: {carrier: carrierHolds, R: Rp, holder, Fsup, lossW: lossSupFw, spinRpm: wc * 30 / Math.PI}, carrier: car, sunHold, v, Kv, loss, heat,
             inertia: {out: Jout, in: Jin, parts: Jp}, lossW: MESHED.reduce((acc, m) => acc + loss[m], 0) + car.lossFw + windW + churnW + (sl ? sl.hysW : 0) - (etaT > 0 ? 0 : dragFw),
-            sleeve: sl, shock, powerIn: etaT > 0 ? pInFw + lossTot : pInFw, housingRise, housingArea: areaM2};
+            sleeve: sl, shock, powerIn: etaT > 0 ? pInFw + lossTot : pInFw, housingRise, housingArea: areaM2,
+            /* the torques at the shafts: the input pays every loss, the output is the teeth's */
+            torqueIn: Math.abs(T[d.inp]) * (etaT > 0 && pInFw > 0 ? (pInFw + lossTot) / pInFw : 1), torqueOut: Math.abs(T[d.out])};
     speedLimits(res, p);
     return res;
   }

@@ -88,7 +88,8 @@
       step("Ear screws", "Screw " + H.ear.n + times + H.ear.name + (H.ear.length ? times + H.ear.length + "\u00a0mm" : "") + " pan heads through the feet into the ears" + (H.ear.insert ? "' inserts" : "") + ".");
     } else if (has("ring_1") || has("ring_2")) step("Rings", "Slide ring 1 and ring 2 over the planets, turning each till it meshes.", file("ring_1") + file("ring_2"));
     if (a.oiled) step("Oil", "Oil the teeth and pins.");
-    if (a.shaft) step("Input shaft", "Slide the " + esc(a.shaft.name) + " input shaft into sun 1 from below" + (H ? ", through ring 1's lip" : "") + ".");
+    if (a.shaft) step("Input shaft", (a.shaft.pressed ? "Press" : "Slide") + " the " + esc(a.shaft.name) + " input shaft into sun 1 from below" + (H ? ", through ring 1's lip" : "") +
+      (a.shaft.pressed ? "; the knurl cuts its own seat in the round hole, so press it straight, once." : "."));
     if (H) step("Load", "Bolt the load to ring 2's top: " + H.out.n + times + H.out.name + (H.out.insert ? " into the inserts" : "") +
       (H.out.through ? ". Screw tips at most " + mm(H.endPlay) + " past ring 2's top, or they rub the carrier." : ", no deeper than " + mm(H.out.depth) + " into ring 2."));
 

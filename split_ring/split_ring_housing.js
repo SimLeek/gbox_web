@@ -277,24 +277,28 @@
     const sizes = {ear: e.s, out: o.s};
     const r = trial(b, g.t, sizes, T, plasticYield, sp), P = r.P;
     const names = {ear: "Ring 1 ear screws", out: "Output screws"};
+    /* problems from the hole settings (XY, depth, through all, inserts): shown with them.
+     * Edge room and screw size problems come from screw edge and torque */
+    const holeProblems = [];
     if (r.fitOut.length) problems.push("Output holes (" + sizes.out.name + ") come within " + P.outHole.wall + " mm of ring 2's top " + r.fitOut.join(", ") + ".");
     if (r.fitEar.length) problems.push("Ring 1 ears (" + sizes.ear.name + "): " + r.fitEar.join(", ") + ".");
-    for (const k of r.noInsert) problems.push(names[k] + ": no " + sizes[k].name + " heat-set insert listed, so tapped holes.");
+    for (const k of r.noInsert) holeProblems.push(names[k] + ": no " + sizes[k].name + " heat-set insert listed, so tapped holes.");
     const n2 = v => +v.toFixed(2);
     for (const [k, h] of [["ear", P.earHole], ["out", P.outHole]]) {
       const need = n2(h.auto) + " mm or tick Through all";
-      if (!(h.d > 0)) problems.push(names[k] + ": hole " + n2(h.d) + " mm across; raise XY clearance.");
-      if (!(h.depth > 0)) problems.push(names[k] + ": holes " + n2(h.fromEntry) + " mm deep " +
+      if (!(h.d > 0)) holeProblems.push(names[k] + ": hole " + n2(h.d) + " mm across; raise XY clearance.");
+      if (!(h.depth > 0)) holeProblems.push(names[k] + ": holes " + n2(h.fromEntry) + " mm deep " +
         (h.entry > 0 ? "stop in the sleeve feet (" + n2(h.entry) + " mm) and miss ring 1's ears" : "hold nothing") + "; deepen to " + need + ".");
-      else if (h.kind === "insert" && h.depth < h.engage - 1e-9) problems.push(names[k] + ": inserts stand " + n2(h.engage - h.depth) + " mm proud; deepen to " + need + ".");
-      else if (h.thread < h.engage - 1e-9) problems.push(names[k] + ": " + n2(h.thread) + " of " + n2(h.engage) + " mm thread holds; deepen to " + need + ".");
+      else if (h.kind === "insert" && h.depth < h.engage - 1e-9) holeProblems.push(names[k] + ": inserts stand " + n2(h.engage - h.depth) + " mm proud; deepen to " + need + ".");
+      else if (h.thread < h.engage - 1e-9) holeProblems.push(names[k] + ": " + n2(h.thread) + " of " + n2(h.engage) + " mm thread holds; deepen to " + need + ".");
     }
-    if (!P.earScrewLength && P.earHole.depth > 0) problems.push(names.ear + ": no standard " + sizes.ear.name + " length fits the " + n2(P.earHole.fromEntry) +
+    if (!P.earScrewLength && P.earHole.depth > 0) holeProblems.push(names.ear + ": no standard " + sizes.ear.name + " length fits the " + n2(P.earHole.fromEntry) +
       " mm blind holes" + (P.earScrewShortest ? " (" + sizes.ear.name + " \u00d7 " + P.earScrewShortest + " mm bottoms out); deepen to " + n2(P.footThickness + P.earScrewShortest) + " mm" : "") + " or tick Through all.");
     for (const [k, f] of [["ear", e], ["out", o]]) if (!f.found) problems.push(names[k] + ": no size up to " + SCREWS[SCREWS.length - 1].name + " fits and reaches SF " + target + ".");
+    problems.push(...holeProblems);
     return {layout: P, screws: {ear: Object.assign({n: L.segments, s: sizes.ear, hole: P.earHole, length: P.earScrewLength}, r.ear),
                                 out: Object.assign({n: L.outputScrews, s: sizes.out, hole: P.outHole}, r.out)},
-            holes: sp, minWall: minWall(b), wallRaised: P.wall > g.t + 1e-9, problems, T};
+            holes: sp, minWall: minWall(b), wallRaised: P.wall > g.t + 1e-9, problems, holeProblems, T};
   }
 
   /* ring 2 stuck: ideal torques from the input torque, N*m. Null when ring 2 turns with

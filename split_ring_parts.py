@@ -75,6 +75,8 @@ CL = 0.5        # gear to plate and plate to lip, mm
 TP = 3.0        # carrier plate thickness, mm
 TL = 2.0        # ring lip thickness, mm
 PIN_CLR = 0.1   # pin to bore, radial, mm
+BEVEL = 0.3     # land round a pin on a face that meets a gear end, height, mm
+LAND = 1.0      # that land's width past the gear's bore, mm
 SLV_T = 3.0     # sleeve wall, mm
 SLV_CLR = 0.3   # ring 2 to sleeve, radial, mm
 GRV_D = 1.5     # sleeve lip depth into the groove past ring 2's outside, mm
@@ -475,7 +477,7 @@ def build(a):
     sb = sp + PIN_CLR                           # sun 2 bore
     rs1, rs2 = root_ext(S1, m1, "s1"), root_ext(S2, m2, "s2")
     cap_r = max(sb + 0.5, min(rs2 - 0.5, sp + 3.0))
-    hub_r = min(rs1, rs2) - 0.5                 # sun 1 hub across the stage gap, sun 2 sits on it
+    hub_r = min(rs1, rs2) - 0.5                 # sun 1 hub across the stage gap, under sun 2
 
     problems = []
     if bore >= axle_r:
@@ -644,9 +646,16 @@ def build(a):
     # ---- suns, sun 2 pin and cap
     hulls = ext_teeth_hulls(S1, m1, alpha, bl1, X["s1"], HA["s1"], 0.0, 0, 0, z0, z1)
     hulls += sector_hulls(0.0, rs1, z0, z1, 48)
-    hulls += sector_hulls(0.0, hub_r, z1 - 0.01, z2, 48)               # hub sun 2 sits on
+    # hub: top CL under sun 2, as the cap is over it, and a land round the pin
+    # BEVEL high (its 45 degree bevel left out) that sun 2 rests on when it drops
+    hub_top = max(z1, z2 - CL)
+    land_r = max(sp, min(sb + LAND, hub_r - BEVEL - 0.5))
+    hulls += sector_hulls(0.0, hub_r, z1 - 0.01, hub_top, 48)
     solid = (solid_gear(S1, m1, alpha, bl1, X["s1"], HA["s1"], 0.0, 0, 0, z0, z1)
-             + solid_tube(hub_r, 0.0, z1 - 0.01, z2, seg=96))
+             + solid_tube(hub_r, 0.0, z1 - 0.01, hub_top, seg=96))
+    if land_r > sp and hub_top > z1:
+        hulls += sector_hulls(0.0, land_r, hub_top - 0.01, hub_top + BEVEL, 24)
+        solid = solid + solid_tube(land_r, 0.0, hub_top - 0.01, hub_top + BEVEL, seg=96)
     solid = solid - solid_tube(sp, 0.0, z1 / 2.0, z2 + 1.0, seg=48)     # press fit hole
     parts["sun1"] = Part("sun1", "plastic", solid, hulls)
 

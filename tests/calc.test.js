@@ -220,7 +220,29 @@ test("carrier plate sits in a 4 mm gap with a hole on each axle", () => {
   assert.ok(c.hole > c.axle && c.rIn < c.centerDistance - c.hole && c.rOut > c.centerDistance + c.hole);
   /* the wider gap lengthens the twist arm: same forces, longer lever */
   const p = {S1: 12, P1: 8, S2: 22, P2: 14, N: 4, sun2: true, drive: {inp: "s1", fix: "r1", out: "r2"},
-    m1: 3.6, b: 38, t: 5, Tin: 0.19, rpm: 3000, mu: 0.04, ambient: 25, heatLimit: 76.2, gearMat: M.resolve("PETG")};
+    m1: 3.6, b: 38, t: 5, Tout: 10, rpm: 3000, mu: 0.04, ambient: 25, heatLimit: 76.2, gearMat: M.resolve("PETG")};
   const off = SR.analyse(p), on = SR.analyse(Object.assign({}, p, {carrier: true}));
   close(on.tilt.couple / off.tilt.couple, (38 + 4) / (38 + 1), 1e-9);
+});
+
+test("input and output torque match the driven efficiency after every loss, either one given", () => {
+  const p = {S1: 12, P1: 8, S2: 22, P2: 14, N: 4, sun2: true, carrier: "pin", pin: 3, drive: {inp: "s1", fix: "r1", out: "r2"},
+    m1: 2, b: 8, t: 3, rpm: 1000, mu: 0.04, ambient: 25, heatLimit: 76.2, oilLevel: 0.3, gearMat: M.resolve("PETG")};
+  const ratio = Math.abs(1 / SR.ratioOf(SR.kOf(12, 8, 22, 14), p.drive));
+  const a = SR.analyse(Object.assign({Tin: 0.2}, p));
+  /* the typed input torque is what goes in; the output is what the losses leave */
+  close(a.torqueIn, 0.2, 1e-7);
+  close(a.torqueOut, a.torqueIn * ratio * a.eff.forward, 1e-6);
+  assert.ok(a.eff.forward < a.eff.meshForward, "more than tooth friction is lost");
+  /* the other way round lands on the same design */
+  const b = SR.analyse(Object.assign({Tout: a.torqueOut}, p));
+  close(b.torqueOut, a.torqueOut, 1e-9);
+  close(b.torqueIn, 0.2, 1e-6);
+  close(b.torqueOut, b.torqueIn * ratio * b.eff.forward, 1e-6);
+  /* with no speed there is no loss to charge, so the input is the teeth's */
+  const s = SR.analyse(Object.assign({Tin: 0.2}, p, {rpm: 0}));
+  close(s.torqueIn, Math.abs(s.T.s1), 1e-12);
+  /* drag above the input torque: it cannot turn */
+  const z = SR.analyse(Object.assign({Tin: 1e-5}, p, {rpm: 20000}));
+  assert.ok(z.eff.lockFw && z.checks.some(c => c.kind === "lock" && c.sf < 1));
 });
