@@ -110,6 +110,46 @@ for (const [target, tin, rpm] of [[161.8, "0.00074 Nm", "9710 rpm"], [40.5, "0.0
   });
 }
 
+test("page: max diameter caps the auto size: too much torque for 25 mm sizes at 25 mm and shows what fails", () => {
+  const {els, S} = motor130(161.8, "0.05 Nm", "9710 rpm");
+  const body = 2 * S.housing.layout.sleeveOuterRadius;
+  assert.ok(Math.abs(body - 25) < 1e-3, "body " + body + " mm");
+  assert.strictEqual(els.odcap.hidden, false);
+  assert.match(els.odcap.textContent, /25 mm max diameter/);
+  assert.ok(S.result.worst.sf < 1.5, "a check fails at 25 mm: SF " + S.result.worst.sf);
+  assert.strictEqual(els.searcherr.textContent, "");
+});
+
+test("page: the 130 motor steps work from older locks (smallest module 0.8 mm, a trilobe shaft)", () => {
+  const {ctx, els} = load(PAGE);
+  const set = (id, v) => { els[id].value = v; els[id].fire("change"); };
+  set("make", "print+cnc"); set("mmin", "0.8"); set("swall", "0.8"); set("sedge", "2"); set("shp", "ptrilobe"); set("shs", "2"); set("tin", "0.01 Nm");
+  /* the steps: unlock what fits big gears, lock the motor's shaft, search in 25 mm */
+  for (const f of ["mmin", "swall", "sedge"]) { els[f].value = ""; els[f].fire("change"); }
+  set("make", "print"); set("shp", "d"); set("shs", "2");
+  els.tgt.value = "161.8"; els.sn.value = "2";
+  for (const i of ["hs1", "hs2", "hr2", "hcar"]) els[i].checked = false;
+  els.hr1.checked = true;
+  set("dmax", "25"); set("tool", "0.4"); set("tin", "0.74 mN*m"); set("rpm", "9710");
+  ctx.splitRing.search();
+  ctx.splitRing.loadResult(0);
+  const S = ctx.splitRing.strength(), shown = ctx.splitRing.designData().errors.filter(e => e);
+  assert.strictEqual(shown.length, 0, "red bars: " + shown.join(" | "));
+  assert.ok(2 * S.housing.layout.sleeveOuterRadius <= 25 + 1e-3);
+  assert.ok(S.result.worst.sf >= 1.5, "SF " + S.result.worst.sf);
+  assert.ok(Math.abs(1 / (S.result.ratio * 161.8) - 1) < 0.02);
+});
+
+test("page: Max efficiency keeps the body inside the max diameter", () => {
+  const {ctx, els} = motor130(161.8, "0.00074 Nm", "9710 rpm");
+  els.dmax.value = "40"; els.dmax.fire("change");
+  ctx.splitRing.loadResult(0);
+  ctx.splitRing.optimize();
+  const S = ctx.splitRing.strength(), body = 2 * S.housing.layout.sleeveOuterRadius;
+  assert.ok(body <= 40 + 1e-3, "body " + body + " mm");
+  assert.strictEqual(els.searcherr.textContent, "");
+});
+
 test("page: a 0.4 mm nozzle can't make gears for 25 mm: auto SLA/EDM switches to a resin spot", () => {
   const {ctx, els} = load(PAGE);
   const set = (id, v) => { els[id].value = v; els[id].fire("change"); };

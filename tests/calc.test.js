@@ -18,6 +18,9 @@ test("units: parse expressions to base units", () => {
   close(U.parse("5in", "length").value, 127, 1e-12);
   close(U.parse("2*pi mm", "length").value, 2 * Math.PI, 1e-12);
   close(U.parse("10 kg*cm", "torque").value, 0.980665, 1e-9);
+  close(U.parse("0.74 mNm", "torque").value, 0.00074, 1e-15);           /* FA-130 datasheet style */
+  close(U.parse("0.74 mN\u00b7m", "torque").value, 0.00074, 1e-15);
+  close(U.parse("5 N\u00b7m", "torque").value, 5, 1e-12);
   close(U.parse("2 kN + 5n", "force").value, 2005, 1e-12);
   close(U.parse("30", "pressure").value, 30e6, 1e-12);
   close(U.parse("(1+2) in", "length").value, 76.2, 1e-12);

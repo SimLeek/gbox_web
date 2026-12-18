@@ -1456,7 +1456,9 @@
     const base = size(p, lock, target), q0 = base.params;
     /* an unlocked wall is sized again at the end (size below), so it need not pass here;
      * a locked one stays as it is and must */
-    const ok = r => !r.eff.lockFw && r.checks.every(c => (c.kind === "wall" && !lock.t) || c.sf >= target);
+    /* p.maxOuterDiameter (mm, optional): sizes over it do not count, as for a max diameter */
+    const odMax = p.maxOuterDiameter > 0 ? p.maxOuterDiameter : Infinity;
+    const ok = r => !r.eff.lockFw && r.outerDiameter <= odMax + 1e-9 && r.checks.every(c => (c.kind === "wall" && !lock.t) || c.sf >= target);
     const m0 = Math.log(q0.m1), b0 = Math.log(q0.b);
     /* module within 5x of the sized one, face 2 to 80 mm */
     const floorModule = moduleFloor(q0), mf = floorModule > 0 ? Math.log(floorModule) : -Infinity;  /* smallest printable */

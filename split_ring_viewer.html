@@ -175,7 +175,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
       </div>
       <div class="row">
         <label><span class="tip" title="Tooth size, stage 1 (pitch diameter / teeth)">Module 1</span><span class="lk"><input id="m1" type="text" value="1 mm" inputmode="decimal"><button type="button" class="lock" data-f="m1" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
-        <label><span class="tip" title="Across the bigger ring, wall included">Outer diameter</span><span class="lk"><input id="od" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="od" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span></label>
+        <label><span class="tip" title="Across the bigger ring, wall included">Outer diameter</span><span class="lk"><input id="od" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="od" aria-pressed="false" aria-label="Auto" title="Auto: sized to target">&#x1F513;</button></span><span id="odcap" class="note" hidden></span></label>
       </div>
       <div class="row">
         <label><span class="tip" title="Gear thickness, each stage">Face width</span><span class="lk"><input id="h" type="text" value="8 mm" inputmode="decimal"><button type="button" class="lock" data-f="h" aria-pressed="true" aria-label="Locked" title="Locked">&#x1F512;</button></span></label>
@@ -318,7 +318,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
-<script src="lib/units.js?v=254ea87090"></script>
+<script src="lib/units.js?v=c7359b86cc"></script>
 <script src="lib/materials.js?v=1553c7698f"></script>
 <script src="lib/gear_strength.js?v=c085352e57"></script>
 <script src="lib/housing.js?v=b171bfb5e4"></script>
@@ -327,7 +327,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
 <script src="lib/stl.js?v=eab4ed65de"></script>
 <script src="lib/sleeve.js?v=62c928cf76"></script>
-<script src="split_ring/split_ring_calc.js?v=854f196038"></script>
+<script src="split_ring/split_ring_calc.js?v=5d802bfce6"></script>
 <script src="split_ring/split_ring_housing.js?v=0d85549307"></script>
 <script src="split_ring/split_ring_assembly.js?v=4e3a5566e5"></script>
 <script src="split_ring/split_ring_report.js?v=8f0794a489"></script>
@@ -488,7 +488,7 @@ function renderSearchErr() {
   if (TEETH && TEETH.problem) errs.push(TEETH.problem);
   if (!(dmax > 0) && $("dmax").value.trim()) errs.push("Max diameter must be above 0 mm, or empty for no limit.");
   const H = STR && STR.housing;
-  if (dmax > 0 && H && 2 * H.layout.sleeveOuterRadius > dmax + 1e-9)
+  if (dmax > 0 && H && 2 * H.layout.sleeveOuterRadius > dmax + 1e-3)
     errs.push("Body " + fx(2 * H.layout.sleeveOuterRadius) + " mm across, over the " + fx(dmax) + " mm max: pick a result searched with it, a stronger material, or a lower torque.");
   $("searcherr").hidden = !errs.length;
   $("searcherr").textContent = errs.join(" ");
@@ -1154,7 +1154,9 @@ function holeOpts() {
   HOLES = {ear: joint("e"), out: joint("o"), pin: off("phole"), lining: off("lhole"), bevel, notes};
   return HOLES;
 }
-function sizeDesign() {
+/* moduleHint (mm, optional): a module 1 the auto nozzle and end mill must suit, from a
+ * pass the max diameter capped */
+function sizeDesign(moduleHint) {
   holeOpts();
   const shown = STR;  /* what the page showed before this sizing */
   STR = null;
@@ -1228,6 +1230,7 @@ function sizeDesign() {
       if (!AUTO_M0 || AUTO_M0.key !== key) AUTO_M0 = {key, m1: SR.size(p, {m1: false, b: LOCK.h, t: LOCK.t}, target).params.m1};
       m0 = AUTO_M0.m1;
     }
+    if (moduleHint > 0) m0 = Math.min(m0, moduleHint);
     const lim = SR.toolLimits(Object.assign({}, p, {m1: m0 > 0 ? m0 : p.m1, make: {method}}));
     const nozzles = toolSizes("nozzle"), mills = toolSizes("mill");
     if (autoNozzle) nozzle = SR.pickTool(lim.nozzle, nozzles, SR.TOOL_MARGIN.nozzle) || nozzles[0];
@@ -1239,6 +1242,31 @@ function sizeDesign() {
   p.smallestWall = smallestWall;
   soft("swall", UN.fmt(SR.smallestWallOf({make: MAKE}), 3));
   let lock = {m1: LOCK.m1 || LOCK.od, b: LOCK.h, t: LOCK.t};
+  /* module 1 from an outer diameter (mm), the wall sized again until it settles */
+  const K = 2 * Math.max((2 * P1 + S1) / 2 + 1.25 + sh0.x.r1, (S1 + P1) / (S2 + P2) * ((2 * P2 + S2) / 2 + 1.25 + sh0.x.r2));
+  const sizeAtOd = (odTarget, lk) => {
+    let out = null;
+    for (let i = 0; i < 30; i++) {
+      p.m1 = (odTarget - 2 * p.t) / K;
+      if (!(p.m1 > 0)) return null;
+      out = SR.size(p, lk, target);
+      if (Math.abs(out.params.t - p.t) < 1e-6) break;
+      p.t = out.params.t;
+    }
+    return out;
+  };
+  /* sun 1 in, ring 1 held, ring 2 out: the housed layout, its screws, and a wall thick
+   * enough for the sleeve groove and the ring 2 top screws */
+  const housed = (q, lk) => {
+    q.housing = null; q.housingError = "";
+    if (SR.isSun1InRing1HeldRing2OutPinCarrier(p) && q.result.carrier && q.result.carrier.d > 0) {
+      let H = housingOf(q, p, gearMat);
+      if (H && H.minWall > q.params.t + 1e-9 && !(lk || lock).t && !LOCK.od) { p.housingMinWall = H.minWall; q = SR.size(p, lk || lock, target); H = housingOf(q, p, gearMat); q.housingError = ""; }
+      q.housing = H;
+    }
+    return q;
+  };
+  const bodyOf = q => (q.housing ? 2 * q.housing.layout.sleeveOuterRadius : q.result.outerDiameter);
   /* Max efficiency button, or a tap on its chart: fix module 1 and face width there */
   const fkey = lk => [S1, P1, S2, P2, N, d.inp, d.fix, d.out, sun2, rpm, mu, T, LOCK.tin, target, ks, $("gmat").value, p.bearing, p.carrier, p.oilLevel, p.oilCst, hc, p.minModule, MAKE.method, MAKE.nozzle, MAKE.mill, smallestWall, p.speedUp.min, p.speedUp.max, p.motor.powerW, p.motor.rotorJ, p.motor.loadJ, lk.m1, lk.b, JSON.stringify(p.sleeve || 0)].join();
   if (OPT) {
@@ -1251,6 +1279,12 @@ function sizeDesign() {
         const s0 = SR.size(p, lock, target);
         const H0 = s0.result.carrier && s0.result.carrier.d > 0 ? housingOf(s0, p, gearMat) : null;
         if (H0 && H0.minWall > s0.params.t + 1e-9) p.housingMinWall = H0.minWall;
+      }
+      /* max diameter: the search keeps the gear OD under it less what the body adds */
+      const dmaxNow = val("dmax");
+      if (dmaxNow > 0 && !LOCK.od) {
+        const s0 = housed(SR.size(p, lock, target));
+        p.maxOuterDiameter = dmaxNow - (bodyOf(s0) - s0.result.outerDiameter);
       }
       const o = SR.optimize(p, lock, target);
       if (!o) FRONT = {key: fkey(lock), pts: [], text: "Module and face width are both locked. Unlock one."};
@@ -1269,29 +1303,42 @@ function sizeDesign() {
   let s;
   if (LOCK.od) {
     if (!good(od)) { msg.textContent = "Enter the outer diameter, or unlock it."; return; }
-    const c = (S1 + P1) / (S2 + P2), K = 2 * Math.max((2 * P1 + S1) / 2 + 1.25 + sh0.x.r1, c * ((2 * P2 + S2) / 2 + 1.25 + sh0.x.r2));
-    for (let i = 0; i < 30; i++) {
-      p.m1 = (od - 2 * p.t) / K;
-      if (!(p.m1 > 0)) { msg.textContent = "Wall fills the whole diameter. Raise the diameter or lock a thinner wall."; return; }
-      s = SR.size(p, lock, target);
-      if (Math.abs(s.params.t - p.t) < 1e-6) break;
-      p.t = s.params.t;
-    }
+    s = sizeAtOd(od, lock);
+    if (!s) { msg.textContent = "Wall fills the whole diameter. Raise the diameter or lock a thinner wall."; return; }
   } else s = SR.size(p, lock, target);
-  /* sun 1 in, ring 1 held, ring 2 out: the housed layout, its screws, and a wall thick
-   * enough for the sleeve groove and the ring 2 top screws */
-  s.housing = null; s.housingError = "";
-  if (SR.isSun1InRing1HeldRing2OutPinCarrier(p) && s.result.carrier && s.result.carrier.d > 0) {
-    let H = housingOf(s, p, gearMat);
-    if (H && H.minWall > s.params.t + 1e-9 && !LOCK.t && !LOCK.od) { p.housingMinWall = H.minWall; s = SR.size(p, lock, target); H = housingOf(s, p, gearMat); }
-    s.housing = H;
+  s = housed(s);
+  /* max diameter (search box): an auto size stays inside it. Over it, size at the
+   * outer diameter that brings the body down to it (the body adds the sleeve and wall
+   * round the rings); the checks then show what fails at that size */
+  const dmax = val("dmax");
+  s.cappedAt = 0;
+  if (dmax > 0 && !LOCK.od && bodyOf(s) > dmax + 1e-6) {
+    /* first with the wall sized to its checks; if that wall leaves no room for teeth,
+     * with the thinnest wall the walls and housing allow (its check then shows red) */
+    const capped = lk => {
+      let q = s;
+      for (let i = 0; i < 8 && bodyOf(q) > dmax + 1e-5; i++) {
+        const next = sizeAtOd(q.result.outerDiameter - (bodyOf(q) - dmax), lk);
+        if (!next) return null;
+        q = housed(next, lk);
+      }
+      return bodyOf(q) <= dmax + 1e-3 ? q : null;
+    };
+    const t0 = p.t;
+    let q = LOCK.t ? null : capped({m1: true, b: lock.b, t: false});
+    if (!q) { p.t = LOCK.t ? t0 : Math.max(smallestWall, (s.housing && s.housing.minWall) || 0); q = capped({m1: true, b: lock.b, t: true}); }
+    if (q) { s = q; s.cappedAt = dmax; }
   }
+
   /* each tool against its limit at the module shown: past it the teeth fail, within the
    * margin under it a wider line or a wobbling cutter may */
   {
     const lim = SR.toolLimits(Object.assign({}, p, {m1: s.params.m1})), notes = [];
     const rows = [["nozzle", "Nozzle", usesNozzle, nozzle, autoNozzle, lim.nozzle, SR.TOOL_MARGIN.nozzle],
                   ["mill", "End mill", usesMill, mill, autoMill, lim.mill, SR.TOOL_MARGIN.mill]];
+    /* the max diameter shrank the module under an auto tool: pick again for it */
+    if (!(moduleHint > 0) && s.cappedAt && rows.some(([id, , used, size, auto, max, margin]) => used && auto && size > max * (1 - margin) + 1e-9 && SR.pickTool(max, toolSizes(id), margin)))
+      return sizeDesign(s.params.m1);
     for (const [id, name, used, size, auto, max, margin] of rows) {
       soft(id, used && auto ? UN.fmt(size, 3) : "");
       $(id + "label").title = (id === "nozzle" ? "Rounds outside corners to half of it. Resin (SLA/MSLA): lock its pixel or laser spot, about 0.02 to 0.085 mm." : "Fills inside corners to half of it.") +
@@ -1322,6 +1369,8 @@ function sizeDesign() {
   const q = s.params, a = s.result;
   if (!LOCK.m1) show("m1", q.m1);
   if (!LOCK.od) show("od", a.outerDiameter);
+  $("odcap").hidden = !s.cappedAt;
+  $("odcap").textContent = s.cappedAt ? "\u2264 " + fx(s.cappedAt) + " mm max diameter" : "";
   if (!LOCK.h) show("h", q.b);
   if (!LOCK.t) show("t", q.t);
   if (!LOCK.tin) show("tin", a.torqueIn);

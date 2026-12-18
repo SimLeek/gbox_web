@@ -341,6 +341,11 @@ default), the needle design at a 25% bath picks 92.0%, OD 81 mm, module 0.80 mm,
   "19 x 24 um pixel size" (a 12K MSLA), from
   https://formlabs.com/blog/sla-3d-printing-pixel-size/ (um is the micrometre sign
   there). Its smallest printed feature is still far larger than one pixel.
+- Max diameter also caps Size and strength: with the outer diameter on auto, a size whose
+  body is over it is sized again at the outer diameter that brings the body down to it
+  ("<= 25 mm max diameter" under the outer diameter), and the checks show what fails
+  there. Max efficiency only picks sizes inside it.
+- Torque takes mN*m (mNm) too, as small motor datasheets give it.
 - SLA/EDM (search box, with a lock): open = auto, on only when the typed nozzle or end
   mill leaves no room in the max diameter, or a search finds nothing with it. On, the
   search and the auto nozzle or end mill use the largest fine size that fits: resin
