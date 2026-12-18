@@ -229,7 +229,7 @@ test("carrier plate sits in a 4 mm gap with a hole on each axle", () => {
   const p = {S1: 12, P1: 8, S2: 22, P2: 14, N: 4, sun2: true, drive: {inp: "s1", fix: "r1", out: "r2"},
     m1: 3.6, b: 38, t: 5, Tout: 10, rpm: 3000, mu: 0.04, ambient: 25, heatLimit: 76.2, gearMat: M.resolve("PETG")};
   const off = SR.analyse(p), on = SR.analyse(Object.assign({}, p, {carrier: true}));
-  close(on.tilt.couple / off.tilt.couple, (38 + 4) / (38 + 1), 1e-9);
+  close(on.tilt.couple / off.tilt.couple, (38 + SR.gapOf({carrier: true, m1: 3.6})) / (38 + 1), 1e-9);   /* the plate goes with the module */
 });
 
 test("input and output torque match the driven efficiency after every loss, either one given", () => {

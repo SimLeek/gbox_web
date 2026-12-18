@@ -41,8 +41,13 @@
    * plate with end play rests on the carrier and never on a tooth end */
   const HOUSED_GAP_MM = 2;
   const isSun1InRing1HeldRing2OutPinCarrier = p => carrierType(p) === "pin" && !!p.drive && p.drive.inp === "s1" && p.drive.fix === "r1" && p.drive.out === "r2";
-  const gapOf = p => (carrierType(p) === "mid" ? CARRIER.t + 2 * CARRIER.clear : isSun1InRing1HeldRing2OutPinCarrier(p) ? HOUSED_GAP_MM : GAP_MM);
-  const endsOf = p => (carrierType(p) === "pin" ? 2 * (CARRIER.t + CARRIER.clear) : 0);
+  /* carrier plate thickness (mm): CARRIER.t at module 1, in step with the module (a
+   * 0.2 mm module gearbox does not need 3 mm plates, a 3 mm one needs more), at least
+   * the default smallest wall. The plates' pin bearing pressure is checked. */
+  const MODULE_REF_MM = 1;
+  const plateThicknessOf = m1 => Math.max(0.8, CARRIER.t * (m1 > 0 ? m1 : MODULE_REF_MM) / MODULE_REF_MM);
+  const gapOf = p => (carrierType(p) === "mid" ? plateThicknessOf(p.m1) + 2 * CARRIER.clear : isSun1InRing1HeldRing2OutPinCarrier(p) ? HOUSED_GAP_MM : GAP_MM);
+  const endsOf = p => (carrierType(p) === "pin" ? 2 * (plateThicknessOf(p.m1) + CARRIER.clear) : 0);
   /* bore lining: p.lining = {mat: {name, k, E, nu}, t: wall mm} or nothing. A metal
    * sleeve in each planet bore; the pin turns in it, the plastic holds its outside. */
   const liningOf = p => (p && p.lining && p.lining.t > 0 && p.lining.mat ? p.lining : null);
@@ -185,7 +190,7 @@
     const m2 = m1 * (S1 + P1) / (S2 + P2), centerDistance = m1 * (S1 + P1) / 2 * sh.cdRatio;
     const axle = AXLE_OF_PLANET_ROOT * Math.min(m1 * (P1 / 2 - 1.25 + sh.x.p1), m2 * (P2 / 2 - 1.25 + sh.x.p2));
     const hole = pin ? pin / 2 : axle + CARRIER.holeClear, rim = plateRimOf(pin), w = hole + rim;
-    const out = {centerDistance, axle, hole, rim, rIn: Math.max(0, centerDistance - w), rOut: centerDistance + w, t: CARRIER.t, z: CARRIER.clear};
+    const out = {centerDistance, axle, hole, rim, rIn: Math.max(0, centerDistance - w), rOut: centerDistance + w, t: plateThicknessOf(m1), z: CARRIER.clear};
     if (pin) { out.pin = pin / 2; out.bore = pin / 2 + CARRIER.boreClear / 2; }
     return out;
   }
@@ -965,8 +970,13 @@
        * stage's force acts, so each carries its own stage: load per bearing (N) */
       const nLoad = v => [Math.hypot(v[0][0], v[0][1]), Math.hypot(v[1][0], v[1][1])];
       const nrel = Math.abs(qw) * 30 / Math.PI, lifeH = p.lifeH > 0 ? p.lifeH : LIFE_H;
-      const g = gap * mm, bb = b * mm, aPin = (b + gap / 2 + CARRIER.clear + CARRIER.t / 2) * mm;
-      const Lb = ctype === "mid" ? CARRIER.t * mm : 2 * bb + g, zAx = g / 2;
+      const g = gap * mm, bb = b * mm, plateT = plateThicknessOf(m1);
+      /* the pin's support: the plate's middle, but no deeper than in a CARRIER.t plate: a
+       * stiff pin in a thick plate bears near the plate's inner face (as a beam on an
+       * elastic foundation, loaded at its end, whose reaction sits at that end), so a
+       * thicker plate does not lengthen the pin's lever */
+      const aPin = (b + gap / 2 + CARRIER.clear + Math.min(plateT, CARRIER.t) / 2) * mm;
+      const Lb = ctype === "mid" ? plateT * mm : 2 * bb + g, zAx = g / 2;
       /* torque through the planet between its stages */
       const Tax = Math.abs(m2 * P2 / 2 * cr * mm * (Fp.r2 - Fp.s2));
       const rootP1 = m1 * (P1 / 2 - 1.25 + sh.x.p1), rootP2 = m2 * (P2 / 2 - 1.25 + sh.x.p2);
@@ -1042,6 +1052,12 @@
           if (kb > 1) { c.stress *= kb; c.sf = c.allow / c.stress; c.kb = kb; c.mB = mB; }
         }
         checks.push({name: "Carrier pin bending (" + ((p.pinMat && p.pinMat.name) || CARRIER.pinName) + ")", kind: "pin", stress: ch.pinS, allow: pinYield, sf: ch.sf.pin, exp: 1});
+        /* each plate holds its pin end in a hole as deep as the plate: the pin's reaction
+         * over pin diameter x plate thickness (plates thin with the module) */
+        if (bl.R && ch.d > 0) {
+          const pm = p.plateMat, allowP = pm && pm.yield > 0 ? pm.yield : allowB, pressP = Math.max(bl.R[0], bl.R[1]) / (ch.d * mm * plateT * mm);
+          checks.push({name: "Carrier plate on pin: bearing pressure", kind: "bearing", stress: pressP, allow: allowP, sf: pressP > 0 ? allowP / pressP : Infinity, exp: 1, plateT});
+        }
       }
       checks.push({name: ch.needle ? "Planet on needle cup: bearing pressure" : ctype === "pin" ? "Planet on pin: bearing pressure" : "Planet axle in plate: bearing pressure", kind: "bearing", stress: ch.press, allow: allowB, sf: ch.sf.press, exp: 1});
       if (ch.needle) {
@@ -1056,7 +1072,7 @@
       checks.push({name: ctype === "pin" ? "Planet tube between stages" : "Planet axle between stages", kind: "axle", stress: ch.axleVm, allow: allowB, sf: ch.sf.axle, exp: 1, rim: ch.sb, tau: ch.tau});
       /* tilt the bearing play allows before it pushes back (rad): diametral play / length.
        * Play at the outer end of each face = tilt * (b + gap / 2). */
-      car.tilt = ctype === "mid" ? 2 * CARRIER.holeClear / CARRIER.t : CARRIER.boreClear / (2 * b + gap);
+      car.tilt = ctype === "mid" ? 2 * CARRIER.holeClear / plateThicknessOf(m1) : CARRIER.boreClear / (2 * b + gap);
       car.play = car.tilt * (b + gap / 2);
       if (car.play > 0.1) flags.push("The carrier's play lets each planet tilt " + (car.tilt * 180 / Math.PI).toFixed(1) + " deg, " +
         car.play.toFixed(2) + " mm at the face ends, before it holds: the teeth take the tilt at their ends first.");
@@ -1097,7 +1113,7 @@
       const okd = fit.filter(x => x.ok);
       const ch = okd.length ? okd[okd.length - 1] : fit.length ? fit[0] : at(PIN_SIZES[0]);
       const capR = Math.max(ch.rb + 0.5, Math.min(rootS2 - 0.5, ch.d / 2 + CARRIER.capRim));
-      sunHold = Object.assign({}, ch, {capR, capT: CARRIER.t, relRpm: (k.s2 - k.s1) * qw * 30 / Math.PI});
+      sunHold = Object.assign({}, ch, {capR, capT: plateThicknessOf(m1), relRpm: (k.s2 - k.s1) * qw * 30 / Math.PI});
       if (!fit.length || capR > rootS2 - 0.5) flags.push("Sun 2 is too small for a " + UN_mm(ch.d) + " pin and cap: hold it another way.");
       else if (!ch.ok) flags.push("A " + UN_mm(ch.d) + " pin bore drops the suns' teeth under the target: hold sun 2 another way, or widen the suns.");
       if (ctype === "pin") {
@@ -1571,7 +1587,7 @@
     return out;
   }
 
-  const api = {boreSpread, madeMeshes, toolLimits, pickTool, toolKind, smallestModule, teethRange, fitModule1, moduleForTool, toolModuleOf, leastShifts, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, TEETH_HI_MAX, sagOf, sagFactor, SLA_SPOTS_MM, EDM_WIRES_MM, EDM_CORNER, SLA_WALL_MM, fineTools, fineToolName, searchToolOf, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, plateRimOf, NEEDLES, NEEDLE_MU, LIFE_H,
+  const api = {boreSpread, madeMeshes, toolLimits, pickTool, toolKind, smallestModule, teethRange, fitModule1, moduleForTool, toolModuleOf, leastShifts, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, TEETH_HI_MAX, plateThicknessOf, MODULE_REF_MM, sagOf, sagFactor, SLA_SPOTS_MM, EDM_WIRES_MM, EDM_CORNER, SLA_WALL_MM, fineTools, fineToolName, searchToolOf, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, plateRimOf, NEEDLES, NEEDLE_MU, LIFE_H,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;

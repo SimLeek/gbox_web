@@ -86,6 +86,8 @@
   const limitsOf = g => {
     const lim = Object.assign({}, DEFAULTS);
     for (const k of Object.keys(DEFAULTS)) if (g && g.limits && g.limits[k] > 0) lim[k] = +g.limits[k];
+    /* g.scale: module / 1 mm, for the thicknesses that go with the gears */
+    if (g && g.scale > 0) lim.scale = +g.scale;
     return lim;
   };
 
@@ -157,11 +159,13 @@
   const earScrewOffset = s => Math.max(floor4(s), s.dk / 2 + earHeadClearance);   /* screw center past the sleeve */
   /* ear tip past the screw center: the head sits on the foot, and each hole keeps its wall */
   const earTipOffset = (s, lim, hole, spec) => Math.max(s.dk / 2, footHole(s, spec) / 2 + screwEdgeOf(s, lim), hole ? hole.d / 2 + hole.wall : 0);
-  /* sleeve wall and its groove in ring 2 (mm): 3 and 1.5 for M2 and up, smaller with a
-   * smaller ear screw (the foot on the ear is part of the sleeve), at least the smallest
-   * wall */
-  const sleeveThicknessOf = (s, lim) => Math.max(lim.smallestWall, Math.min(L.sleeveThickness, 1.5 * s.d));
-  const grooveDepthOf = (s, lim) => Math.max(lim.smallestWall, Math.min(L.grooveDepth, 0.75 * s.d));
+  /* sleeve wall and its groove in ring 2 (mm): 3 and 1.5 at module 1 (lim.scale: module /
+   * 1 mm; none known yet: as module 1), so thinner for small gears and thicker for big;
+   * at most 1.5 and 0.75 x the ear screw (the foot on the ear is part of the sleeve);
+   * at least the smallest wall */
+  const scaleOf = lim => (lim.scale > 0 ? lim.scale : 1);
+  const sleeveThicknessOf = (s, lim) => Math.max(lim.smallestWall, Math.min(L.sleeveThickness * scaleOf(lim), 1.5 * s.d));
+  const grooveDepthOf = (s, lim) => Math.max(lim.smallestWall, Math.min(L.grooveDepth * scaleOf(lim), 0.75 * s.d));
   const counterboreDiameter = s => s.dk + 0.5, counterboreDepth = s => s.k + 0.2;
   /* shortest standard screw that engages all of the thread through a part `through` mm
    * thick, and no longer than `most` mm (a blind hole's bottom) */
@@ -198,15 +202,20 @@
     const hubRaw = Math.min(sun1RootRadius, sun2RootRadius) - 0.5;
     if (!(hubRaw >= lim.smallestWall)) problems.push("Sun 1 hub radius " + (+hubRaw.toFixed(2)) + " mm is under the smallest wall, " + lim.smallestWall + " mm: the suns are too small.");
     const z0 = 0, z1 = g.h, z2 = g.h + L.stageGap, z3 = 2 * g.h + L.stageGap;
-    const zBandBottom = -(L.clearance + L.plateThickness + L.clearance), zRing1Bottom = zBandBottom - L.lipThickness;
-    const zBandTop = z3 + L.clearance + L.plateThickness + L.clearance;
+    /* carrier plates as the calc sizes them (g.plateThickness, in step with the module),
+     * and ring 1's lip scaled the same way (g.scale: module / 1 mm), at least the smallest
+     * wall; L's values are the module 1 ones */
+    const plateT = g.plateThickness > 0 ? g.plateThickness : L.plateThickness;
+    const lipT = g.scale > 0 ? Math.max(lim.smallestWall, L.lipThickness * g.scale) : L.lipThickness;
+    const zBandBottom = -(L.clearance + plateT + L.clearance), zRing1Bottom = zBandBottom - lipT;
+    const zBandTop = z3 + L.clearance + plateT + L.clearance;
     const pocketRadius = plateOuterRadius + L.pocketPlay;
     if (pocketRadius + lim.smallestWall > Math.min(ring1RootRadius, ring2RootRadius))
       problems.push("Carrier pocket leaves under " + lim.smallestWall + " mm (smallest wall) to the ring roots.");
     return {R1, R2, ring1RootRadius, ring2RootRadius, rootRadiusMax: Math.max(ring1RootRadius, ring2RootRadius), pinRadius,
             plateInnerRadius, plateOuterRadius, pocketRadius,
             ringLipInnerRadius: g.pinCircleRadius,   /* ring lips and ring 2's top cover the outer half of each plate */
-            hubRadius: Math.max(0, hubRaw), limits: lim, problems,
+            hubRadius: Math.max(0, hubRaw), limits: lim, problems, plateThickness: plateT, lipThickness: lipT,
             z0, z1, z2, z3, zBandBottom, zRing1Bottom, zBandTop,
             zPocketWall1Top: z0 - 2 * L.clearance - 0.5, zPocketWall2Bottom: z3 + 2 * L.clearance + 0.5,
             zGrooveBottom: z3 + L.grooveAboveTeeth, zGrooveTop: z3 + L.grooveAboveTeeth + L.grooveHeight};

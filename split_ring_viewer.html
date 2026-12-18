@@ -327,8 +327,8 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="lib/gear_losses.js?v=b8cdb085a5"></script>
 <script src="lib/stl.js?v=eab4ed65de"></script>
 <script src="lib/sleeve.js?v=62c928cf76"></script>
-<script src="split_ring/split_ring_calc.js?v=075ac2b78d"></script>
-<script src="split_ring/split_ring_housing.js?v=0d85549307"></script>
+<script src="split_ring/split_ring_calc.js?v=827f612a52"></script>
+<script src="split_ring/split_ring_housing.js?v=9d7650e3d7"></script>
 <script src="split_ring/split_ring_assembly.js?v=4e3a5566e5"></script>
 <script src="split_ring/split_ring_report.js?v=8f0794a489"></script>
 <script src="split_ring/split_ring_shaft.js?v=a4722eabce"></script>
@@ -536,7 +536,7 @@ function design() {
   const r1r = phis[0] - ext(p1r[0], P1, phis[0]) * TAU / R1;
   const p2r = phis.map(f => f - (intl(0, R2, f) + 0.5) * TAU / P2);
   const s2r = phis[0] - (0.5 - ext(p2r[0], P2, phis[0] + Math.PI)) * TAU / S2;
-  const carrier = ctype(), gap = SR.gapOf({carrier, drive: drive()}), pin = STR && STR.result.carrier && STR.result.carrier.d > 0 ? STR.result.carrier.d : 0;
+  const carrier = ctype(), gap = SR.gapOf({carrier, drive: drive(), m1: STR ? STR.params.m1 : val("m1")}), pin = STR && STR.result.carrier && STR.result.carrier.d > 0 ? STR.result.carrier.d : 0;
   const H = STR && STR.result.sunHold, sunPin = sun2 && H ? H.d : 0, sunCapR = H ? H.capR : 0, sunCapT = H ? H.capT : 0;
   const C = STR && STR.result.carrier, rb = pin > 0 && C ? C.rb : 0, rbo = pin > 0 && C ? C.rbo : 0, needle = pin > 0 && C && C.needle ? C.needle : null;
   const HZ = STR && STR.housing && SR.isSun1InRing1HeldRing2OutPinCarrier({carrier, drive: drive()}) ? STR.housing : null;
@@ -1080,7 +1080,7 @@ function plateMaterial(gearMat) {
   const n = $("cmat").value, base = n ? MA.resolvePin(n) : {name: "printed", k: gearMat.k};
   soft("cK", String(base.k));
   const k = softVal("cK");
-  return {name: base.name, k: k > 0 ? k : base.k};
+  return {name: base.name, k: k > 0 ? k : base.k, yield: base.yield};
 }
 function liningIn() {
   if ($("brg").value === "needle") return null;
@@ -1422,7 +1422,7 @@ function shaftOf(s, p, gearMat) {
 function housingOf(s, p, gearMat) {
   const q = s.params, a = s.result, sh = a.shift;
   const m2 = q.m1 * (p.S1 + p.P1) / (p.S2 + p.P2), pinCircleRadius = q.m1 * (p.S1 + p.P1) / 2 * sh.cdRatio;
-  const g = {S1: p.S1, P1: p.P1, S2: p.S2, P2: p.P2, N: p.N, m1: q.m1, m2, pinCircleRadius, x: sh.x, h: q.b, t: q.t, pin: a.carrier.d,
+  const g = {S1: p.S1, P1: p.P1, S2: p.S2, P2: p.P2, N: p.N, m1: q.m1, m2, pinCircleRadius, x: sh.x, h: q.b, t: q.t, pin: a.carrier.d, plateThickness: SR.plateThicknessOf(q.m1), scale: q.m1 / SR.MODULE_REF_MM,
              limits: {smallestWall: p.smallestWall, screwEdge: p.screwEdge}, holes: {ear: HOLES.ear, out: HOLES.out},
              screws: {ear: SOFT.escr ? $("escr").value : null, out: SOFT.oscr ? $("oscr").value : null}};
   const T = SH.stallTorques(SR.kOf(p.S1, p.P1, p.S2, p.P2), a.torqueIn);

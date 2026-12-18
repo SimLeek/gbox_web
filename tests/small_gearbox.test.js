@@ -171,6 +171,18 @@ test("page: every box with a unit takes units: 28, 28mm, 28 mm and 1.1 in", () =
   for (const id of ["tool", "tmin", "life", "mj", "ov", "ol"]) assert.ok(!els[id].classList.contains("badin"), id);
 });
 
+test("housing: carrier plates and ring 1's lip go with the module; the plates' pin pressure is checked", () => {
+  assert.strictEqual(SR.plateThicknessOf(1), SR.CARRIER.t);
+  assert.strictEqual(SR.plateThicknessOf(3), 3 * SR.CARRIER.t);
+  assert.strictEqual(SR.plateThicknessOf(0.17), 0.8);            /* at least the default smallest wall */
+  const {S} = motor130(161.8, "0.74 mN*m", "9710 rpm"), P = S.housing.layout;
+  assert.ok(Math.abs(P.plateThickness - SR.plateThicknessOf(S.params.m1)) < 1e-12);
+  assert.ok(P.lipThickness < 2 && P.lipThickness >= S.housing.layout.limits.smallestWall - 1e-12);
+  assert.ok(P.sleeveThickness < 1.5 && P.grooveDepth < 0.75, "sleeve " + P.sleeveThickness + ", groove " + P.grooveDepth);   /* under the M1 screw's own limits */
+  const plate = S.result.checks.find(c => c.name === "Carrier plate on pin: bearing pressure");
+  assert.ok(plate && plate.sf >= 1.5, "plate check " + (plate && plate.sf));
+});
+
 test("page: Max efficiency keeps the body inside the max diameter", () => {
   const {ctx, els} = motor130(161.8, "0.00074 Nm", "9710 rpm");
   els.dmax.value = "40"; els.dmax.fire("change");

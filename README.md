@@ -353,6 +353,14 @@ default), the needle design at a 25% bath picks 92.0%, OD 81 mm, module 0.80 mm,
   (1 + f / 2y while the whole face touches, sqrt(2 f / y) past that) on bending and on
   flank pressure. A long, thin gearbox then fails on its own sag; shown as "Own-weight
   sag" and as a "x K: own-weight sag" line on the checks it raises.
+- Housing thicknesses go with the module: the carrier plates (3 mm at module 1), ring 1's
+  bottom lip (2 mm), the sleeve (3 mm, at most 1.5 x the ear screw) and its groove
+  (1.5 mm, at most 0.75 x the screw), each at least the smallest wall (the plates 0.8
+  mm). Small gearboxes get thinner, big ones thicker; the 130 motor gearbox went from
+  33 to 27.4 mm tall and 24.4 to 22.6 mm across. A new check holds each plate's pin
+  bearing pressure (pin reaction over pin diameter x plate thickness). The pin's lever
+  stays as with a 3 mm plate: a stiff pin in a thick plate bears near its inner face.
+  The search's teeth range still uses the module 1 sleeve, so it is a little cautious.
 - Every box with a unit in its label takes units, through lib/units.js as before: any
   length (28, 28mm, 28 mm, 1.1 in, 2.8 cm) in every mm box, mN*m in torque, and s, min
   or h for times, W, kW or hp for power, kg*cm^2, g*cm^2 or kg*m^2 for inertia, cSt or
