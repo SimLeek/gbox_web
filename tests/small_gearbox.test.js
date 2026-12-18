@@ -140,6 +140,19 @@ test("page: the 130 motor steps work from older locks (smallest module 0.8 mm, a
   assert.ok(Math.abs(1 / (S.result.ratio * 161.8) - 1) < 0.02);
 });
 
+test("face width: auto stops at 2x the smallest gear's pitch diameter, even when no size passes", () => {
+  const {ctx, els} = motor130(161.8, "0.74 mN*m", "9710 rpm");
+  const set = (id, v) => { els[id].value = v; els[id].fire("change"); };
+  if (els["lock-h"].textContent === "\u{1F512}") els["lock-h"].onclick();
+  for (const [f, v] of [["m1", "0.3 mm"], ["od", "20 mm"]]) {
+    set(f, v); set("tin", "20 mN*m");
+    const S = ctx.splitRing.strength();
+    assert.ok(S.params.b <= SR.faceLimit(S.params) + 1e-6, f + ": face " + S.params.b + " mm over " + SR.faceLimit(S.params) + " mm");
+  }
+  const p = {S1: 16, P1: 21, S2: 16, P2: 19, m1: 0.3, sun2: true};
+  assert.ok(Math.abs(SR.faceLimit(p) - 2 * 0.3 * 16) < 1e-9);   /* sun 1, 4.8 mm across its pitch circle, is the smallest */
+});
+
 test("page: Max efficiency keeps the body inside the max diameter", () => {
   const {ctx, els} = motor130(161.8, "0.00074 Nm", "9710 rpm");
   els.dmax.value = "40"; els.dmax.fire("change");

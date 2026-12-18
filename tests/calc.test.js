@@ -97,8 +97,10 @@ test("hand case: sun 1 bending, Lewis tip load", () => {
 test("sizing lands on the target safety factor", () => {
   const mat = M.resolve("PETG (Ultimaker)"), d = {inp: "s1", fix: "r1", out: "r2"};
   const base = {S1: 12, P1: 18, S2: 10, P2: 20, N: 3, sun2: false, drive: d, Tin: 0.3, m1: 1, b: 8, t: 2, gearMat: mat};
+  /* module 3 mm when the face is sized: at module 1 the face would pass 2x sun 1's pitch
+   * diameter (faceLimit) long before the teeth reach SF 2 */
   for (const lock of [{m1: false, b: true, t: false}, {m1: true, b: false, t: false}]) {
-    const s = SR.size(base, lock, 2);
+    const s = SR.size(lock.m1 ? Object.assign({}, base, {m1: 3}) : base, lock, 2);
     const teeth = s.result.checks.filter(c => c.kind !== "wall"), walls = s.result.checks.filter(c => c.kind === "wall");
     close(Math.min(...teeth.map(c => c.sf)), 2, 1e-6, "teeth " + JSON.stringify(lock));
     close(Math.min(...walls.map(c => c.sf)), 2, 1e-3, "walls " + JSON.stringify(lock));
