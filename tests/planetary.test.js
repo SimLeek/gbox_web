@@ -117,3 +117,29 @@ test("STL files: every part a closed solid, planets three-fold alike, bought scr
   const design = JSON.parse(Buffer.from(out.files["design/design.json"]).toString());
   assert.equal(design.format, "gbox_web planetary design");
 });
+
+test("the reported page state (18-18-54, input 0.04239 N*m locked, rest auto) settles to a small efficient design", () => {
+  const {ctx, els} = load(path.join(__dirname, "..", "index.html"), null, null, {markup: "planetaryMarkup", page: "planetaryPage"});
+  const api = ctx.planetaryPage;
+  els.s.value = "18"; els.p.value = "18"; els.n.value = "3"; els.tin.value = "0.04239 Nm"; els.make.value = "print"; els.tool.value = "0.4";
+  els.gmat.value = "PETG (Ultimaker)"; els.xbest.checked = true;
+  api.setLock("tin", true); api.setLock("h", false); api.setLock("m", false); api.setLock("t", false);
+  api.refresh();
+  const S = api.strength(), q = S.params, a = S.result;
+  assert.ok(Math.abs(a.torqueIn - 0.04239) < 1e-6, "input stays as locked: " + a.torqueIn);
+  assert.ok(a.eff.forward > 0.98, "efficient: " + a.eff.forward);
+  assert.ok(Math.abs(a.torqueOut - 0.04239 * 4 * a.eff.forward) < 2e-3, "output = in x 4 x eff: " + a.torqueOut);
+  assert.ok(q.m < 1.5, "module " + q.m + " mm (was 14.98 mm)");
+  assert.ok(a.outerDiameter < 60, "OD " + a.outerDiameter + " mm");
+  assert.ok(S.ok, "passes every check");
+  assert.match(els.tout.value, /^0\.1[67]/);
+});
+
+test("auto design: big shifts that need a big module lose to smaller ones within 0.5% of the best efficiency", () => {
+  const p = Object.assign({}, base, {S: 18, P: 18, Tout: undefined, Tin: 0.04239, rpm: 1000, make: {method: "print", tool: 0.4}, autoShift: true});
+  const A = PL.autoDesign(p, {}, 1.5);
+  assert.ok(A.ok && A.tried > 3);
+  const big = PL.size(Object.assign({}, p, {shift: {s: 0.6, p: 0.5}, minModule: PL.toolFloor(p, {s: 0.6, p: 0.5})}), {}, 1.5);
+  assert.ok(big.params.m > 2 * A.params.m, "the most efficient shift needs a much bigger module");
+  assert.ok(A.result.eff.forward >= big.result.eff.forward - 0.005);
+});

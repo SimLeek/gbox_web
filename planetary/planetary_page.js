@@ -92,16 +92,14 @@ function inputs() {
 function sizeDesign() {
   const {p, ok} = inputs();
   if (!ok) { S = null; return; }
-  if ($("xbest").checked) {
-    const b = PL.bestShifts(p.S, p.P, p.drive, p.mu, p.N);
-    p.shift = b ? b.x : {s: 0, p: 0};
-    show("xs", p.shift.s); show("xp", p.shift.p);
-  } else p.shift = {s: val("xs") || 0, p: val("xp") || 0};
-  /* the tool's smallest module is the floor for an auto module */
-  const method = p.make.method === "print" ? "print" : "cnc";
-  p.minModule = p.make.tool > 0 ? PL.smallestModule(p, method, p.make.tool) : 0;
-  const s = PL.size(p, {m: LOCK.m, t: LOCK.t}, p.target);
+  /* unlocked module, wall, face and (with Best shift) shifts settle to the most efficient
+   * design that passes, within 0.5%, then the smallest (planetary_calc.js autoDesign) */
+  p.autoShift = $("xbest").checked;
+  p.shift = p.autoShift ? {s: 0, p: 0} : {s: val("xs") || 0, p: val("xp") || 0};
+  const s = PL.autoDesign(p, {m: LOCK.m, t: LOCK.t, b: LOCK.h}, p.target);
   const q = s.params, a = s.result;
+  show("xs", q.shift.s); show("xp", q.shift.p);
+  if (!LOCK.h) show("h", q.b);
   if (!LOCK.m) show("m", q.m);
   if (!LOCK.t) show("t", q.t);
   if (!LOCK.pin && a.carrier && a.carrier.d > 0) show("pin", a.carrier.d);
@@ -153,6 +151,9 @@ function renderStrength() {
   const sizeErrs = [], holeErrs = [];
   if (S) {
     const tg = S.params.target, bad = S.result.checks.filter(c => c.sf < tg * (1 - 1e-9)).sort((u, w) => u.sf - w.sf);
+    const e = S.result.eff;
+    if (e.lockFw) sizeErrs.push("Locks when driven: friction and drag take the whole input.");
+    else if (e.forward < 0.05) sizeErrs.push("Nearly locks: " + UN.fmt(100 * e.forward, 3) + "% driven efficiency, drag takes the rest of the input.");
     if (bad.length) sizeErrs.push("Fails at this size: " + bad[0].name + ", SF " + UN.fmt(bad[0].sf, 3) + " (target " + UN.fmt(tg, 3) + ")" + (bad.length > 1 ? ", and " + (bad.length - 1) + " more under target." : "."));
     if (S.housing) holeErrs.push(...S.housing.problems);
     if (S.shaft) holeErrs.push(...S.shaft.problems);

@@ -404,7 +404,7 @@
       if (lock.t) return p.t;
       let lo = wall0, hi = Math.max(wall0, 2 * mod);
       for (let i = 0; i < 40 && minSf(at(mod, hi), c => c.kind === "wall") < target; i++) hi *= 1.6;
-      for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (minSf(at(mod, mid), c => c.kind === "wall") >= target) hi = mid; else lo = mid; }
+      for (let i = 0; i < 18; i++) { const mid = (lo + hi) / 2; if (minSf(at(mod, mid), c => c.kind === "wall") >= target) hi = mid; else lo = mid; }
       return Math.ceil(hi * 100 - 1e-9) / 100;
     };
     let mod = p.m;
@@ -414,7 +414,7 @@
       if (ok(lo)) hi = lo;
       else {
         for (let i = 0; i < 40 && !ok(hi); i++) { lo = hi; hi *= 1.5; }
-        for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (ok(mid)) hi = mid; else lo = mid; }
+        for (let i = 0; i < 22 && hi - lo > 5e-4; i++) { const mid = (lo + hi) / 2; if (ok(mid)) hi = mid; else lo = mid; }
       }
       mod = Math.ceil(hi * 1000 - 1e-9) / 1000;
     }
@@ -422,7 +422,63 @@
     return {params, result, ok: minSf(result) >= target - 1e-9};
   }
 
-  const api = {MEMBERS, MESHED, NAMES, HOUSED_DRIVE, isHousedDrive, DRIVES, ringOf, kOf, inOverOut, shiftSet, meshEtas, bestShifts, assembles, tipsClear,
+  /* Auto design, as the split ring page settles its unlocked sizes: for the locked inputs,
+   * the most efficient design that passes every check. Shifts (when p.autoShift) are
+   * tried in order of mesh efficiency, and each one's tool floor (the smallest module the
+   * nozzle or end mill makes with those shifts: big shifts sharpen the tips, so they need
+   * a bigger module) bounds the auto module. A spread of shifts is sized, and they are
+   * compared on the sized design's driven efficiency (drag and bearing losses grow with
+   * the module): within EFF_BAND of the best, the smallest box. An unlocked face width is picked the same way from
+   * FACES_MM. lock: {m, t, b}. Returns size()'s result plus tried (shifts compared). */
+  const FACES_MM = [3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30];
+  const EFF_BAND = 0.005;   /* within 0.5% of the best driven efficiency, the smaller box wins */
+  const FLOORS = new Map();
+  function toolFloor(p, x) {
+    const mk = p.make || {}, method = mk.method === "print" ? "print" : "cnc";
+    if (!(mk.tool > 0) || (mk.method !== "print" && mk.method !== "cnc" && mk.method !== "print+cnc")) return 0;
+    const key = [p.S, p.P, p.N, x.s, x.p, mk.method, mk.tool].join();
+    if (!FLOORS.has(key)) FLOORS.set(key, smallestModule(Object.assign({}, p, {shift: x}), method, mk.tool));
+    return FLOORS.get(key);
+  }
+  const volumeOf = r => r.outerDiameter * r.outerDiameter * r.length;
+  /* of the sized candidates: those that pass, within EFF_BAND of the most efficient, the
+   * smallest box; none pass: the one closest to passing */
+  function pick(cands) {
+    const ok = cands.filter(c => c.ok);
+    if (!ok.length) return cands.reduce((u, w) => (minSf(w.result) > minSf(u.result) ? w : u));
+    const top = Math.max(...ok.map(c => c.result.eff.forward));
+    return ok.filter(c => c.result.eff.forward >= top - EFF_BAND).reduce((u, w) => (volumeOf(w.result) < volumeOf(u.result) ? w : u));
+  }
+  function autoDesign(p, lock, target) {
+    lock = lock || {}; target = target || p.target || 1.5;
+    const floorBy = x => Math.max(p.minModule > 0 ? p.minModule : 0, toolFloor(p, x));
+    const sizeAt = (x, b) => Object.assign(size(Object.assign({}, p, {shift: x, b, minModule: floorBy(x)}), lock, target), {shiftTried: x});
+    let shifts = [p.shift || {s: 0, p: 0}];
+    if (p.autoShift) {
+      const k = kOf(p.S, p.P), d = p.drive || HOUSED_DRIVE, mu = p.mu > 0 ? p.mu : 0.1, all = [];
+      for (let a = 0; a <= 10; a++) for (let c = 0; c <= 10; c++) {
+        const x = {s: a / 10, p: c / 10}, sh = shiftSet(p.S, p.P, x, p.N);
+        if (!sh.problems.length) all.push({x, fw: EP.flow(k, d, meshEtas(p.S, p.P, mu, sh), MESHED).eff, sum: a + c});
+      }
+      /* a spread of shifts: the most efficient meshes, the least shifted (smallest tool
+       * floor), and every few between, since bigger shifts buy mesh efficiency with a
+       * bigger module */
+      const byEff = all.slice().sort((u, w) => w.fw - u.fw), byLeast = all.slice().sort((u, w) => u.sum - w.sum || w.fw - u.fw);
+      const step = Math.max(1, Math.floor(byEff.length / 8)), pickd = byEff.slice(0, 4).concat(byLeast.slice(0, 3), byEff.filter((c, i) => i % step === 0));
+      const seen = new Set();
+      shifts = [];
+      for (const c of pickd) { const key = c.x.s + "," + c.x.p; if (!seen.has(key)) { seen.add(key); shifts.push(c.x); } }
+      if (!shifts.length) shifts = [{s: 0, p: 0}];
+    }
+    const cands = shifts.map(x => sizeAt(x, p.b));
+    let best = pick(cands);
+    if (!lock.b) best = pick([best].concat(FACES_MM.map(b => sizeAt(best.shiftTried, b))));
+    best.tried = cands.length;
+    best.effBand = EFF_BAND;
+    return best;
+  }
+
+  const api = {autoDesign, FACES_MM, toolFloor, MEMBERS, MESHED, NAMES, HOUSED_DRIVE, isHousedDrive, DRIVES, ringOf, kOf, inOverOut, shiftSet, meshEtas, bestShifts, assembles, tipsClear,
                search, madeMeshes, toolLimits, smallestModule, carrierPlate, analyse, stageOf, size, minSf};
   root.gbox = root.gbox || {};
   root.gbox.planetary = api;
