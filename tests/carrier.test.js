@@ -75,8 +75,10 @@ test("end plates + pins lose far less than the mid plate, both test designs", ()
     assert.ok(pin.eff.forward > mid.eff.forward && pin.eff.back > mid.eff.back);
     /* same gear train: the carrier changes neither the ratio nor the mesh efficiency */
     close(pin.ratio, mid.ratio, 1e-12); close(pin.eff.meshForward, mid.eff.meshForward, 1e-12);
-    /* the mid plate's 0.25 mm play over 3 mm lets the planet tilt; the pin's does not as much */
-    assert.ok(mid.carrier.tilt > 10 * pin.carrier.tilt);
+    /* the mid plate's 0.25 mm play over its thickness (3 mm per mm of module) lets the
+     * planet tilt; the pin's play over the whole planet does not as much */
+    close(mid.carrier.tilt, 2 * SR.CARRIER.holeClear / SR.plateThicknessOf(m1), 1e-12);
+    assert.ok(mid.carrier.tilt > 3 * pin.carrier.tilt);
     assert.ok(mid.flags.some(f => /tilt/.test(f)) && !pin.flags.some(f => /tilt/.test(f)));
   }
   /* 19-37-23-38, oiled, 1000 rpm, 5 Nm out: pin over 75% both ways, the mid plate locks */
@@ -128,7 +130,7 @@ test("page: carrier select, pin input, rows", () => {
   assert.equal(S.result.carrier.type, "mid");
   assert.match(els.strength.innerHTML, /mid plate/);
   assert.match(els.strength.innerHTML, /Planet axle in plate: bearing pressure/);
-  assert.equal(ctx.splitRing.design().gap, 4);
+  assert.equal(ctx.splitRing.design().gap, SR.gapOf({carrier: "mid", m1: S.params.m1}));
   els.carrier.value = "none"; els.carrier.fire("change");
   assert.equal(ctx.splitRing.strength().result.carrier.type, "none");
   /* an old saved checkbox comes back as the mid plate */

@@ -269,7 +269,8 @@
     const v = typeof x === "string" && x.trim() !== "" ? Number(x) : x;
     return typeof v === "number" && Number.isFinite(v) ? v : undefined;
   }
-  /* g: {Tin N*m, target, yield Pa, ratio, rpm, sunRoot mm, wall mm, depth mm, tool mm
+  /* g: {Tin N*m, target, yield Pa, ratio, rpm, sunRoot mm, wall mm, depth mm, fit mm (hole
+   * minus shaft), tool mm
    * (nozzle or end mill), allowed: [kinds], kind, size, detail (null = auto), printFlat (the shaft is
    * printed flat side down, in the gear material)}. Returns the pick,
    * its checks and problems. allowed left out = every profile; an empty list = none.
@@ -278,7 +279,7 @@
    * may come as strings; anything not a finite number counts as not given. */
   function design(input) {
     const g = Object.assign({}, input);
-    for (const k of ["Tin", "target", "yield", "ratio", "rpm", "sunRoot", "wall", "depth", "tool", "size", "detail"]) g[k] = numberOf(g[k]);
+    for (const k of ["Tin", "target", "yield", "ratio", "rpm", "sunRoot", "wall", "depth", "tool", "size", "detail", "fit"]) g[k] = numberOf(g[k]);
     const print = !!g.printFlat;
     const problems = [], allowed = (Array.isArray(g.allowed) ? g.allowed : Object.keys(PROFILES)).filter(k => PROFILES[k] && (!print || printable(k)));
     if (!allowed.length && !(g.kind && PROFILES[g.kind])) problems.push("No shaft profile allowed: tick one under Allowed shaft auto-profiles" + (print ? " that prints flat side down" : "") + ".");
@@ -286,7 +287,7 @@
     if (!(g.sunRoot > 0)) problems.push("Shaft check needs sun 1's root radius.");
     const slopFirst = Math.abs(g.ratio || 0) < SLOP_RATIO || (g.rpm || 0) >= FAST_RPM;
     const order = (slopFirst ? CENTERED_FIRST : SIMPLE_FIRST).filter(k => allowed.includes(k));
-    const rMax = g.sunRoot - (g.wall || 0), T = Math.abs(g.Tin || 0), target = g.target > 0 ? g.target : 1.5, L = g.depth;
+    const rMax = g.sunRoot - (g.wall || 0) - (g.fit > 0 ? g.fit / 2 : 0), T = Math.abs(g.Tin || 0), target = g.target > 0 ? g.target : 1.5, L = g.depth;
     const detailLocked = k => g.detail > 0 && k === g.kind;
     const det = (k, s) => (detailLocked(k) ? g.detail : autoDetail(k, s, g.tool));
     /* a printable trilobe's flats: 2 tool lines wide at least */
@@ -314,7 +315,7 @@
     const pts = outline(kind, size, detail), rOut = radiusOf(pts), rRoot = rootOf(pts);
     const C = checks(kind, size, detail), cap = C.capacity, SF = C.sf;
     if (!(L > 0)) problems.push("Shaft depth " + (+(+L).toFixed(2)) + " mm: sun 1 has no room under its pin hole.");
-    if (rOut > rMax + 1e-9) problems.push("Shaft " + P.name + " " + (+size.toFixed(2)) + " mm reaches " + (+(2 * rOut).toFixed(2)) + " mm across; sun 1 takes " + (+(2 * rMax).toFixed(2)) + " mm max with a " + g.wall + " mm wall.");
+    if (rOut > rMax + 1e-9) problems.push("Shaft " + P.name + " " + (+size.toFixed(2)) + " mm reaches " + (+(2 * rOut).toFixed(2)) + " mm across; sun 1 takes " + (+(2 * rMax).toFixed(2)) + " mm max with a " + (+(+g.wall).toFixed(2)) + " mm wall" + (g.fit > 0 ? " and a " + (+g.fit.toFixed(3)) + " mm fit" : "") + ".");
     if (print && !printable(kind)) problems.push(P.name + " shaft has no flat side to print it on: " + (kind === "trilobe" ? "pick Printable trilobe" : "make it on a lathe") + ", or untick 3DP, flat side down.");
     if (!flatOk(kind, size)) problems.push("Printable trilobe " + (+size.toFixed(2)) + " mm: its flats are " + (+(FLAT_OF_SIZE * size).toFixed(2)) + " mm wide, under 2 tool lines (" + (+(2 * g.tool).toFixed(2)) + " mm).");
     if (P.detail && !suits(kind, size, detail)) problems.push("Shaft " + DETAIL_NAMES[P.detail].toLowerCase() + " " + (+detail.toFixed(2)) + " mm doesn't suit a " + (+size.toFixed(2)) + " mm " + P.name.toLowerCase() + " shaft.");
@@ -351,7 +352,9 @@
     return lib.Clipper.Area(best) < 0 ? pts.reverse() : pts;   /* counter-clockwise, as the outline */
   }
 
-  const api = {PROFILES, SIZES, PRINTABLE, FLAT_OF_SIZE, printable, burst, twist, minDetail, suits, SIMPLE_FIRST, CENTERED_FIRST, SLOP_RATIO, FAST_RPM, outline, capacity, lever, design, hole, radiusOf, rootOf};
+  /* across a shaft at its widest, mm, with its auto detail for the tool */
+  const acrossOf = (kind, size, tool) => 2 * radiusOf(outline(kind, size, autoDetail(kind, size, tool)));
+  const api = {PROFILES, SIZES, acrossOf, PRINTABLE, FLAT_OF_SIZE, printable, burst, twist, minDetail, suits, SIMPLE_FIRST, CENTERED_FIRST, SLOP_RATIO, FAST_RPM, outline, capacity, lever, design, hole, radiusOf, rootOf};
   root.gbox = root.gbox || {};
   root.gbox.splitShaft = api;
   if (typeof module !== "undefined") module.exports = api;

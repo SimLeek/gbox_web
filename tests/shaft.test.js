@@ -247,3 +247,11 @@ test("shaft: hex and square with a coarse tool don't crash; bad numbers count as
   assert.match(SS.design(Object.assign({}, g, {yield: "abc"})).problems.join(" "), /yield strength/);
   assert.match(SS.design(Object.assign({}, g, {sunRoot: NaN})).problems.join(" "), /root radius/);
 });
+
+test("shaft room counts the fit, and across is the shaft at its widest", () => {
+  const g = {Tin: 0.001, target: 1.5, yield: 50e6, ratio: 100, rpm: 1000, sunRoot: 2.05, wall: 1, depth: 5, tool: 0.25, kind: "round", size: 2};   /* root radius, mm */
+  assert.deepStrictEqual(SS.design(g).problems, [], "2 mm in a 4.1 mm root with a 1 mm wall");
+  assert.match(SS.design(Object.assign({}, g, {fit: 0.2})).problems.join(" "), /takes 1\.9 mm max with a 1 mm wall and a 0\.2 mm fit/);
+  assert.ok(Math.abs(SS.acrossOf("round", 2, 0.25) - 2) < 1e-9);
+  assert.ok(SS.acrossOf("hex", 2, 0.25) > 2.3, "a hex across its corners");
+});

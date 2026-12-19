@@ -62,7 +62,7 @@ test("sun 2 holder: pin from sun 1, sun 2 speed on it, bore weakens the suns by 
   assert.ok(H && H.d <= 3 && SR.PIN_SIZES.includes(H.d));
   const k = SR.kOf(19, 37, 23, 38), qw = 1000 * Math.PI / 30 / (k.s1 - k.r1);
   close(H.relRpm, (k.s2 - k.s1) * qw * 30 / Math.PI, 1e-12);
-  assert.ok(H.capR > H.rb && H.capT === SR.CARRIER.t);
+  assert.ok(H.capR > H.rb && H.capT === SR.plateThicknessOf(1.17));
   /* K_B on sun bending where the bore leaves under 1.2 tooth depths */
   for (const [nm, kb] of [[": sun 1 bending", H.kb1], [": sun 2 bending", H.kb2]]) {
     const c = r.checks.find(q => q.name.indexOf(nm) >= 0);

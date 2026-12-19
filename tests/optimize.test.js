@@ -71,9 +71,10 @@ test("page: with module and face width both locked it changes nothing and says s
   assert.equal(els["lock-m1"].attrs["aria-pressed"], "true");
 });
 
-/* the design from the user's browser test: housed, 10,000 rpm, 0.01 Nm in, all sizes free */
+/* the design from the user's browser test: housed, 10,000 rpm, 0.01 Nm in, all sizes free.
+ * Its smallest module was the old 0.8 mm default, saved, so it stays locked */
 const USER = JSON.stringify({s1: "23", p1: "39", s2: "25", p2: "37", n: "4", xbest: false, xs1: "0.6", xp1: "0.7", xp2: "0.7",
-  tin: "0.01 Nm", rpm: "10000 rpm", mv: 2, locks: {tin: true, tout: false, m1: false, od: false, h: false, t: false}});
+  tin: "0.01 Nm", rpm: "10000 rpm", mmin: "0.8", mv: 2, locks: {tin: true, tout: false, m1: false, od: false, h: false, t: false}});
 
 test("page: Max efficiency line starts from the design shown and ends at the one shown, housing wall included", () => {
   const {ctx, els} = load(path.join(__dirname, "..", "split_ring_viewer.html"), USER);

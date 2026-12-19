@@ -14,7 +14,7 @@ test("ring 2 stuck: ring 1 and ring 2 torques balance the input", () => {
 });
 
 test("screw joint: shear and plastic bearing, SF is the lower", () => {
-  const s = SH.SCREWS.find(x => x.name === "M3") || SH.SCREWS[2];
+  const s = SH.SCREWS.find(x => x.name === "M3") || SH.SCREWS.find(x => x.name === "M3");
   const j = SH.joint(s, 6, 26.6, 5, 4.5, 46.2e6);   /* r and Lb in mm, T in N*m */
   assert.ok(Math.abs(j.F - 5 / (6 * 0.0266)) / j.F < 1e-9, "F " + j.F);
   assert.ok(Math.abs(j.sfShear - 0.577 * 640e6 / (j.F / (s.As * 1e-6))) / j.sfShear < 1e-3, "shear SF " + j.sfShear);
@@ -44,7 +44,7 @@ test("ring 2 turning with ring 1 gives no stall torques instead of dividing by 0
 });
 
 test("a joint with no thread holds nothing, unless there is no load", () => {
-  const s = SH.SCREWS[2];
+  const s = SH.SCREWS.find(x => x.name === "M3");
   assert.equal(SH.joint(s, 4, 30, 0, 0, 46.2e6).sfBear, Infinity);
   assert.equal(SH.joint(s, 4, 30, 1, 0, 46.2e6).sfBear, 0);
 });
@@ -66,7 +66,7 @@ test("smallest wall and screw edge come from the user, not a constant", () => {
   const thin = SH.base(Object.assign({}, G0, {limits: {smallestWall: 0.2}})), thick = SH.base(Object.assign({}, G0, {limits: {smallestWall: 1.6}}));
   assert.ok(Math.abs(SH.minWall(thick) - SH.minWall(thin) - 1.4) < 1e-12, "groove keeps the smallest wall under it");
   assert.equal(SH.base(G0).limits.smallestWall, SH.DEFAULTS.smallestWall);
-  const s = SH.SCREWS[3];
+  const s = SH.SCREWS.find(x => x.name === "M4");
   for (const edge of [1, 3]) {
     const b = SH.base(Object.assign({}, G0, {limits: {screwEdge: edge}})), P = SH.place(b, 3, s, s);
     assert.ok(Math.abs(P.earTipRadius - P.earScrewRadius - Math.max(s.dk / 2, s.clr / 2 + edge)) < 1e-12, "ear tip");
@@ -77,7 +77,7 @@ test("smallest wall and screw edge come from the user, not a constant", () => {
 });
 
 test("ears: too wide for the segment, hole in the sleeve wall, head on the sleeve", () => {
-  const s = SH.SCREWS[2], P = SH.place(SH.base(G0), 3, s, s);
+  const s = SH.SCREWS.find(x => x.name === "M3"), P = SH.place(SH.base(G0), 3, s, s);
   assert.deepEqual(SH.fitEar(P, s), []);
   assert.deepEqual(SH.fitEar(Object.assign({}, P, {earWidth: 1e3, earScrewRadius: P.sleeveOuterRadius}), s),
                    ["ear wider than its sleeve segment", "hole cuts into the sleeve wall", "head hits the sleeve"]);

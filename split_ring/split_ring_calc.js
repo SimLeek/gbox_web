@@ -41,8 +41,13 @@
    * plate with end play rests on the carrier and never on a tooth end */
   const HOUSED_GAP_MM = 2;
   const isSun1InRing1HeldRing2OutPinCarrier = p => carrierType(p) === "pin" && !!p.drive && p.drive.inp === "s1" && p.drive.fix === "r1" && p.drive.out === "r2";
-  const gapOf = p => (carrierType(p) === "mid" ? CARRIER.t + 2 * CARRIER.clear : isSun1InRing1HeldRing2OutPinCarrier(p) ? HOUSED_GAP_MM : GAP_MM);
-  const endsOf = p => (carrierType(p) === "pin" ? 2 * (CARRIER.t + CARRIER.clear) : 0);
+  /* carrier plate thickness (mm): CARRIER.t at module 1, in step with the module (a
+   * 0.2 mm module gearbox does not need 3 mm plates, a 3 mm one needs more), at least
+   * the default smallest wall. The plates' pin bearing pressure is checked. */
+  const MODULE_REF_MM = 1;
+  const plateThicknessOf = m1 => Math.max(0.8, CARRIER.t * (m1 > 0 ? m1 : MODULE_REF_MM) / MODULE_REF_MM);
+  const gapOf = p => (carrierType(p) === "mid" ? plateThicknessOf(p.m1) + 2 * CARRIER.clear : isSun1InRing1HeldRing2OutPinCarrier(p) ? HOUSED_GAP_MM : GAP_MM);
+  const endsOf = p => (carrierType(p) === "pin" ? 2 * (plateThicknessOf(p.m1) + CARRIER.clear) : 0);
   /* bore lining: p.lining = {mat: {name, k, E, nu}, t: wall mm} or nothing. A metal
    * sleeve in each planet bore; the pin turns in it, the plastic holds its outside. */
   const liningOf = p => (p && p.lining && p.lining.t > 0 && p.lining.mat ? p.lining : null);
@@ -96,7 +101,11 @@
   /* Hertz half width of a pin (radius r1) in a bore (radius r2 > r1) under w N/m:
    * a = sqrt(4 w R / (pi E*)), R = r1 r2 / (r2 - r1), 1/E* = sum (1 - nu^2)/E. */
   const contactHalf = (w, r1, r2, E1, nu1, E2, nu2) => Math.sqrt(4 * Math.abs(w) * (r1 * r2 / (r2 - r1)) / (Math.PI / ((1 - nu1 * nu1) / E1 + (1 - nu2 * nu2) / E2)));
-  const PIN_SIZES = [1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30];
+  /* pin diameters, mm: ISO 2338 dowel pins from 1 mm, for small gearboxes */
+  const PIN_SIZES = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30];
+  /* plate rim beyond the pin hole (mm): CARRIER.rim, or the pin's diameter when that is
+   * smaller, so small gearboxes' plates fit inside their ring roots */
+  const plateRimOf = pin => (pin > 0 ? Math.min(CARRIER.rim, pin) : CARRIER.rim);
   /* drawn cup needle bearings (caged), one per stage in each planet: Fw (pin), D (bore
    * in the plastic), C (width) mm; Cr, C0r N; limiting speed with grease, oil (rpm).
    * Koyo product pages (jtekt.co.jp/products/bearing/en/p/detail/?pno=HKxxxx, Dec 2026).
@@ -180,8 +189,8 @@
     sh = sh || shiftSet(S1, P1, S2, P2);
     const m2 = m1 * (S1 + P1) / (S2 + P2), centerDistance = m1 * (S1 + P1) / 2 * sh.cdRatio;
     const axle = AXLE_OF_PLANET_ROOT * Math.min(m1 * (P1 / 2 - 1.25 + sh.x.p1), m2 * (P2 / 2 - 1.25 + sh.x.p2));
-    const hole = pin ? pin / 2 : axle + CARRIER.holeClear, w = hole + CARRIER.rim;
-    const out = {centerDistance, axle, hole, rIn: Math.max(0, centerDistance - w), rOut: centerDistance + w, t: CARRIER.t, z: CARRIER.clear};
+    const hole = pin ? pin / 2 : axle + CARRIER.holeClear, rim = plateRimOf(pin), w = hole + rim;
+    const out = {centerDistance, axle, hole, rim, rIn: Math.max(0, centerDistance - w), rOut: centerDistance + w, t: plateThicknessOf(m1), z: CARRIER.clear};
     if (pin) { out.pin = pin / 2; out.bore = pin / 2 + CARRIER.boreClear / 2; }
     return out;
   }
@@ -226,11 +235,13 @@
   const REVERSED_BEND = 0.7;   /* teeth bent both ways each turn (idler-like planets) */
   /* smallest wall when the page gives none (params.smallestWall, mm): two printed lines of
    * the nozzle in p.make, or two 0.4 mm lines */
-  const DEFAULT_SMALLEST_WALL_MM = 0.8;
+  const DEFAULT_SMALLEST_WALL_MM = 0.8, SLA_WALL_MM = 0.4;
   const smallestWallOf = p => {
     if (p.smallestWall > 0) return p.smallestWall;
     const mk = p.make || {}, nozzle = mk.nozzle > 0 ? mk.nozzle : mk.method === "print" && mk.tool > 0 ? mk.tool : 0;
-    return mk.method === "cnc" || !(nozzle > 0) ? DEFAULT_SMALLEST_WALL_MM : MS.smallestWall("print", nozzle);
+    if (mk.method === "cnc" || !(nozzle > 0)) return DEFAULT_SMALLEST_WALL_MM;
+    /* resin: Formlabs' supported and unsupported walls, "Recommended: 0.4 mm/400 microns" */
+    return Math.max(MS.smallestWall("print", nozzle), nozzle < NOZZLES_MM[0] ? SLA_WALL_MM : 0);
   };
 
   function kOf(S1, P1, S2, P2) {
@@ -310,18 +321,37 @@
   /* shifts that give the best driven efficiency (then back-driven) with no undercut,
    * pointed tips or low contact ratio. Shifts 0..1 in steps of 0.1: positive shifts only,
    * so the unshifted Lewis and contact stress formulas stay on the safe side. With no
-   * friction given, ranks at mu = 0.1. Returns null when no shift in range is valid. */
-  function bestShifts(S1, P1, S2, P2, d, mu, sun2, N) {
+   * friction given, ranks at mu = 0.1. Returns null when no shift in range is valid.
+   * need (optional): x => the tool's need over what the size allows (1 or under fits).
+   * Big shifts sharpen the tips, and a nozzle can't make sharp tips on small teeth, so
+   * then the best shift that fits wins: the SHIFT_TRIES most efficient are tried, then
+   * the least shifted. None fits: the one with the smallest need, toolShort: true. */
+  const SHIFT_TRIES = 60;
+  function bestShifts(S1, P1, S2, P2, d, mu, sun2, N, need) {
     const k = kOf(S1, P1, S2, P2), m = mu > 0 ? mu : 0.1, back = {inp: d.out, out: d.inp, fix: d.fix};
     let best = null;
+    const all = [];
     for (let a = 0; a <= 10; a++) for (let b = 0; b <= 10; b++) for (let c = 0; c <= 10; c++) {
       const x = {s1: a / 10, p1: b / 10, p2: c / 10}, sh = shiftSet(S1, P1, S2, P2, x, sun2, N);
       if (sh.problems.length || (sun2 && sh.x.s2 < -1e-9)) continue;
       const eta = meshEtas(S1, P1, S2, P2, m, sh);
       const f = flow(k, d, eta).eff, bk = flow(k, back, eta).eff;
+      if (need) all.push({x, fw: f, bk, sum: a + b + c});
       if (!best || f > best.fw + 1e-12 || (Math.abs(f - best.fw) <= 1e-12 && bk > best.bk)) best = {x, fw: f, bk};
     }
-    return best;
+    if (!need || !best) return best;
+    const seen = new Set(), tries = [best].concat(all.slice().sort((u, v) => v.fw - u.fw || v.bk - u.bk).slice(0, SHIFT_TRIES),
+                                                    all.slice().sort((u, v) => u.sum - v.sum || v.fw - u.fw).slice(0, SHIFT_TRIES / 2));
+    let least = null;
+    for (const c of tries) {
+      const key = c.x.s1 + "," + c.x.p1 + "," + c.x.p2;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const n = need(c.x);
+      if (n <= 1 + 1e-9) return {x: c.x, fw: c.fw, bk: c.bk, need: n};
+      if (!least || n < least.need) least = {x: c.x, fw: c.fw, bk: c.bk, need: n, toolShort: true};
+    }
+    return least;
   }
   /* torques per unit input torque with mesh losses, and the efficiency, for drive d.
    * Tries each direction of power at the output and fixed meshes and keeps the
@@ -383,11 +413,46 @@
   const NOZZLES_MM = [0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.2];
   const END_MILLS_MM = [0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12];
   const TOOL_MARGIN = {nozzle: 0.2, mill: 0.1};
+  /* fine tools, for gears too small for any nozzle or end mill above.
+   * Resin (SLA/MSLA): the pixel or laser spot rounds tips like a nozzle. Formlabs gives
+   * "19 x 24 um pixel size" (12K MSLA), "28 um pixel size" (8K), "50 um pixel size"
+   * (Form 4) and "laser-powered SLA with 85 um spot size" (Form 3+).
+   * Wire EDM: "EDM wire ranges in diameter from 0.0008 to 0.013 inch" (0.02 to 0.33 mm)
+   * and a 0.0008 inch wire leaves a "0.00044-inch radius in a corner", 0.55 x the wire,
+   * so it fills roots like an end mill 1.1 x the wire (mmsonline.com). */
+  const SLA_SPOTS_MM = [0.024, 0.028, 0.035, 0.05, 0.085];
+  const EDM_WIRES_MM = [0.02, 0.03, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.33];
+  const EDM_CORNER = 1.1;
+  /* fine sizes as the tool they act as (mm), smallest first: SLA spots for print, EDM
+   * wires (x EDM_CORNER) for CNC and print, then CNC */
+  const fineTools = method => (toolKind(method || "print") === "nozzle" ? SLA_SPOTS_MM.slice() : EDM_WIRES_MM.map(w => +(w * EDM_CORNER).toFixed(4)));
+  /* a fine tool's name: "SLA 0.05 mm" or "EDM wire 0.25 mm" */
+  const fineToolName = (method, tool) => (toolKind(method || "print") === "nozzle" ? "SLA " + +tool.toFixed(3) : "EDM wire " + +(tool / EDM_CORNER).toFixed(3)) + " mm";
+  /* the search box's tool (q: method, tool, maxDiameter, buildOf(tool) = body build mm,
+   * fine: true (use fine sizes), false (never) or "auto" (only when the teeth range of
+   * the coarse tool has no room), below: only fine sizes under this (mm), for a search
+   * that found nothing with a bigger one). Fine: the largest fine size whose range fits, else
+   * the smallest with its problem. {tool, fine, name, range} */
+  function searchToolOf(q) {
+    const method = q.method || "print", buildOf = q.buildOf || (() => 0);
+    const rangeOf = (tool, name) => teethRange({method, tool, maxDiameter: q.maxDiameter, build: buildOf(tool), toolName: name});
+    const coarse = rangeOf(q.tool, null);
+    if (q.fine === false || (q.fine !== true && !coarse.problem)) return {tool: q.tool > 0 ? q.tool : 0, fine: false, name: null, range: coarse};
+    const all = fineTools(method), under = all.filter(t => !(q.below > 0) || t < q.below - 1e-9), tools = under.length ? under : all.slice(0, 1);
+    for (let i = tools.length - 1; i >= 0; i--) {
+      const name = fineToolName(method, tools[i]), range = rangeOf(tools[i], name);
+      if (!range.problem || i === 0) return {tool: tools[i], fine: true, name, range};
+    }
+    return null;
+  }
   /* largest nozzle and end mill (mm) the teeth at p.m1 allow. Print: no tooth lost and
    * every contact ratio at least MIN_CONTACT. CNC: that, and no mating tip reaches a
    * filled root. Print, then CNC: the printed tooth must still exist (the mill trims the
    * extra the slicer adds on outside corners), the end mill as for CNC. */
-  function toolLimits(p) {
+  /* opts (optional): {kind: "nozzle" or "mill" to work out only that one, steps: halvings
+   * of the search, 40 by default; 14 is within 0.03% of the limit and much faster} */
+  function toolLimits(p, opts) {
+    const only = opts && opts.kind, steps = opts && opts.steps > 0 ? opts.steps : 40;
     const {S1, P1, S2, P2} = p, m1 = p.m1, m2 = m1 * (S1 + P1) / (S2 + P2), sh = shiftSet(S1, P1, S2, P2, p.shift, p.sun2);
     const keys = p.sun2 ? ["s1", "r1", "s2", "r2"] : ["s1", "r1", "r2"];
     const made = (method, tool) => madeMeshes({S1, P1, S2, P2, make: {method, tool}}, sh, m1, m2);
@@ -397,13 +462,116 @@
     const largest = (method, ok) => {
       let lo = 0, hi = 4 * Math.max(m1, m2);
       if (ok(made(method, hi))) return hi;
-      for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (ok(made(method, mid))) lo = mid; else hi = mid; }
+      for (let i = 0; i < steps; i++) { const mid = (lo + hi) / 2; if (ok(made(method, mid))) lo = mid; else hi = mid; }
       return lo;
     };
-    return {nozzle: largest("print", p.make && p.make.method === "print+cnc" ? whole : meshes), mill: largest("cnc", clear)};
+    return {nozzle: only === "mill" ? NaN : largest("print", p.make && p.make.method === "print+cnc" ? whole : meshes), mill: only === "nozzle" ? NaN : largest("cnc", clear)};
   }
   /* the largest standard size at least margin under the limit (mm), or 0 */
   const pickTool = (limit, sizes, margin) => sizes.filter(d => d <= limit * (1 - margin) + 1e-9).pop() || 0;
+
+  /* The tool that limits the teeth: the nozzle for print, the end mill for CNC and for
+   * print, then CNC (it cuts the final shape). */
+  const toolKind = method => method === "print" ? "nozzle" : "mill";
+  /* smallest module (mm, the smaller stage's) that a tool (mm) makes for these teeth (p:
+   * S1, P1, S2, P2, and shift and sun2 if any): the tool sits TOOL_MARGIN under its
+   * limit (toolLimits, which scales with the module).
+   * 0 when the teeth are too few for any tool. */
+  function smallestModule(p, method, tool) {
+    const {S1, P1, S2, P2} = p, kind = toolKind(method), ratio = (S1 + P1) / (S2 + P2);
+    const per = toolLimits(Object.assign({}, p, {m1: 1, make: {method}}), {kind, steps: 14})[kind];   /* at m1 = 1 */
+    if (!(per > 0) || !(tool > 0)) return 0;
+    return tool / ((1 - TOOL_MARGIN[kind]) * per) * Math.min(1, ratio);
+  }
+  /* tool limit per mm of module for a gear set whose smallest gear has z teeth (the
+   * smaller stage's module), from a typical set z, z + 4, z + 2, z + 3 at the least
+   * shift that is valid (few teeth need some shift against undercut, which sharpens
+   * the tips): the best of the 4 valid shifts with the smallest total */
+  const PER_MODULE = new Map();   /* method and z: the same every call, so kept */
+  const toolPerModule = (method, z) => {
+    const key = method + z;
+    if (!PER_MODULE.has(key)) PER_MODULE.set(key, toolPerModuleOf(method, z));
+    return PER_MODULE.get(key);
+  };
+  const toolPerModuleOf = (method, z) => {
+    const p = {S1: z, P1: z + 4, S2: z + 2, P2: z + 3}, ratio = (p.S1 + p.P1) / (p.S2 + p.P2);
+    let per = 0;
+    for (const x of leastShifts(p.S1, p.P1, p.S2, p.P2, false, 3, 4)) per = Math.max(per, toolLimits(Object.assign({}, p, {m1: 1, shift: x, make: {method}}), {kind: toolKind(method), steps: 14})[toolKind(method)]);
+    return per / Math.min(1, ratio);
+  };
+  /* the count valid shifts (no undercut, pointed tips or low contact) with the smallest
+   * totals, 0..1 in steps of 0.1 as bestShifts */
+  function leastShifts(S1, P1, S2, P2, sun2, N, count) {
+    const valid = [];
+    for (let sum = 0; sum <= 30 && valid.length < count; sum++)
+      for (let a = 0; a <= 10; a++) for (let b = 0; b <= 10; b++) {
+        const c = sum - a - b, x = {s1: a / 10, p1: b / 10, p2: c / 10};
+        if (c < 0 || c > 10 || valid.length >= count) continue;
+        const sh = shiftSet(S1, P1, S2, P2, x, sun2, N);
+        if (!sh.problems.length && !(sun2 && sh.x.s2 < -1e-9)) valid.push(x);
+      }
+    return valid;
+  }
+  /* smallest module (mm, the smaller stage's) a tool makes on these exact teeth at their
+   * least shifts: what the search checks its listed results with. Infinity: none valid.
+   * atMost (optional, mm): stops at the first shift that reaches it */
+  const toolModuleOf = (S1, P1, S2, P2, method, tool, sun2, N, atMost) => {
+    let best = Infinity;
+    for (const x of leastShifts(S1, P1, S2, P2, sun2, N, 4)) {
+      best = Math.min(best, smallestModule({S1, P1, S2, P2, shift: x, sun2}, method, tool) || Infinity);
+      if (best <= atMost) break;
+    }
+    return best;
+  };
+  /* Auto teeth range for the search, after freecad.actuators' planetary dialog (max ring
+   * teeth = max ring diameter / min module - addendum room; max sun = max ring - 2 x min
+   * planet). q: {method, tool (mm), maxDiameter (mm, 0 = none), build (mm: from the
+   * bigger ring root out to the body edge, each side)}.
+   *   lo: fewest teeth whose tool limit per module is 2/3 of a big gear's (fewer need
+   *       shifts against undercut that sharpen the tips past what a tool makes, so a
+   *       much bigger module: print 12, CNC 9)
+   *   mMin: smallest module the tool makes at lo teeth, mm
+   *   rootDiameter: room for the ring roots, mm; ringMax: most ring teeth at mMin
+   *   hi: most teeth on a sun or planet: ringMax - 2 x lo (a sun in the biggest ring with
+   *       the smallest planets), at most TEETH_HI_MAX (40), as with no diameter limit.
+   * problem: a sentence when nothing fits. */
+  /* most auto teeth on a sun or planet, as with no diameter limit: 40 searches in about
+   * 4 s, 60 in 16 s (a fine tool in a roomy body allows 100 or more); lock Teeth to for more */
+  const TEETH_HI_MAX = 40;
+  function teethRange(q) {
+    const method = q.method || "print", tool = q.tool > 0 ? q.tool : 0, kind = toolKind(method);
+    const big = toolPerModule(method, 40);
+    let lo = 6;
+    while (lo < 30 && !(toolPerModule(method, lo) >= 2 / 3 * big)) lo++;
+    const per = toolPerModule(method, lo), mMin = tool > 0 ? tool / ((1 - TOOL_MARGIN[kind]) * per) : 0;
+    const out = {lo, hi: 40, mMin, per, rootDiameter: null, ringMax: null, problem: null};
+    if (q.maxDiameter > 0) {
+      const room = q.maxDiameter - 2 * (q.build || 0);
+      out.rootDiameter = room;
+      if (!(mMin > 0)) return out;
+      /* a ring's root diameter is m x (teeth + 2.5) with no shift */
+      out.ringMax = Math.floor(room / mMin - 2.5 + 1e-9);
+      out.hi = Math.min(TEETH_HI_MAX, out.ringMax - 2 * lo);
+      if (out.hi < lo) out.problem = "Max diameter " + +q.maxDiameter.toFixed(2) + " mm is under the " + +(mMin * (3 * lo + 2.5) + 2 * (q.build || 0)).toFixed(2) +
+        " mm the smallest gears need: " + lo + " teeth at the " + +mMin.toFixed(3) + " mm module " + (q.toolName ? "an " + q.toolName : "a " + tool + " mm " + (kind === "nozzle" ? "nozzle" : "end mill")) +
+        " makes. Raise the diameter or use a smaller tool.";
+    }
+    return out;
+  }
+  /* smallest module (mm) a tool (mm) makes on a set whose smallest gear has z teeth; 0
+   * with no tool, Infinity when z is too few for any tool */
+  const moduleForTool = (method, tool, z) => {
+    if (!(tool > 0)) return 0;
+    const per = toolPerModule(method || "print", z);
+    return per > 0 ? tool / ((1 - TOOL_MARGIN[toolKind(method || "print")]) * per) : Infinity;
+  };
+  /* For the search: the largest module 1 that keeps both rings' roots within rootDiameter
+   * (mm), or Infinity with none. Its smaller stage must reach mMin. */
+  const fitModule1 = (S1, P1, S2, P2, rootDiameter) => {
+    if (!(rootDiameter > 0)) return rootDiameter === null || rootDiameter === undefined ? Infinity : 0;
+    const ratio = (S1 + P1) / (S2 + P2);
+    return rootDiameter / Math.max(2 * P1 + S1 + 2.5, ratio * (2 * P2 + S2 + 2.5));
+  };
 
   /* Planet sleeves (lib/sleeve.js has the contact law and its sources). p.sleeve:
    * {mat: resolved sleeve material, t: shell thickness (mm), preload: squeeze per flank
@@ -507,6 +675,49 @@
    * tooth (a cantilever, compliance ~ 1 / thickness^3, so a thinner core is softer).
    * The sleeve adds its squeeze work. sleeveShare: the sleeves' part of that energy. */
   const MESH_STIFF_STEEL = 2e10, E_STEEL = 206e9;
+  /* Own-weight sag, by beam formulas (no FEA). Two ways to hold it:
+   *   sideways (axis level): the body is a tube fixed at ring 1's ears (one end), with the
+   *     gear stack's whole weight on it (a solid cylinder of gear material, more than it
+   *     weighs, so a high sag). Its deflection, w x^2 (6 L^2 - 4 L x + x^2) / (24 E I),
+   *     differs across each stage's face; the planets, held by the carrier and the sun by
+   *     the motor shaft, stay straight, so that difference is the mesh's tilt. Each planet
+   *     also sags between its two carrier plates (simply supported, w x (L^3 - 2 L x^2 + x^3)
+   *     / (24 E I)), adding its own tilt across each face.
+   *   upright (axis plumb): each sun and planet is held at its middle (shaft or pin), and
+   *     its rim sags. A radial strip of face width b, fixed at the middle, out to the pitch
+   *     radius, slopes 2 rho g L^3 / (E b^2) at its end (a strip ignores the hoop that
+   *     stiffens a disc, so again a high sag); times the face is the tilt there.
+   * Each mesh takes the worse of the two. Returns tilts in m across the face. */
+  function sagOf(o) {
+    const mm = 1e-3, g = 9.81, gear = o.gear || {}, E = gear.E, rho = gear.rho;
+    const none = {mesh: {s1: 0, r1: 0, s2: 0, r2: 0}, sideways: 0, upright: 0, ok: false};
+    if (!(E > 0) || !(rho > 0)) return none;
+    const b = o.b * mm, L = (2 * o.b + o.gap) * mm;
+    const root = Math.max(o.m1 * (o.R1 / 2 + 1.25 + o.sh.x.r1), o.m2 * (o.R2 / 2 + 1.25 + o.sh.x.r2)) * mm, Ro = root + o.t * mm;
+    const w = rho * g * Math.PI * Ro * Ro, I = Math.PI * (Math.pow(Ro, 4) - Math.pow(root, 4)) / 4;
+    const tube = x => w * x * x * (6 * L * L - 4 * L * x + x * x) / (24 * E * I);
+    /* a planet: solid at its root circle, the larger stage's */
+    const rP = Math.min(o.m1 * (o.P1 / 2 - 1.25 + o.sh.x.p1), o.m2 * (o.P2 / 2 - 1.25 + o.sh.x.p2)) * mm;
+    const wP = rho * g * Math.PI * rP * rP, IP = Math.PI * Math.pow(rP, 4) / 4;
+    const beam = x => wP * x * (Math.pow(L, 3) - 2 * L * x * x + Math.pow(x, 3)) / (24 * E * IP);
+    const side = {1: Math.abs(tube(b) - tube(0)) + Math.abs(beam(b) - beam(0)), 2: Math.abs(tube(L) - tube(L - b)) + Math.abs(beam(L) - beam(L - b))};
+    const rim = rad => 2 * rho * g * Math.pow(rad, 3) / (E * b * b) * b;
+    const pitch = {s1: o.m1 * o.S1 / 2 * mm, p1: o.m1 * o.P1 / 2 * mm, s2: o.m2 * o.S2 / 2 * mm, p2: o.m2 * o.P2 / 2 * mm};
+    const up = {s1: rim(pitch.s1) + rim(pitch.p1), r1: rim(pitch.p1), s2: rim(pitch.s2) + rim(pitch.p2), r2: rim(pitch.p2)};
+    const mesh = {s1: Math.max(side[1], up.s1), r1: Math.max(side[1], up.r1), s2: Math.max(side[2], up.s2), r2: Math.max(side[2], up.r2)};
+    const how = {}; for (const m in mesh) how[m] = mesh[m] === up[m] ? "upright" : "sideways";
+    return {mesh, how, sideways: Math.max(side[1], side[2]), upright: Math.max(up.s1, up.s2, up.r1, up.r2), tipSideways: tube(L), ok: true};
+  }
+  /* Face load factor from a tilt f (m) across the face, for a load w per face width
+   * (N/m): the teeth give y = w / c under it (c: ISO 6336's rough mean mesh stiffness as
+   * above, scaled by E). Springs along the face: while f <= 2 y the whole face touches and
+   * the peak load is 1 + f / (2 y) x the mean; past that only part touches and it is
+   * sqrt(2 f / y). The same linear-spring result ISO 6336 uses for its face load factor. */
+  function sagFactor(f, w, gear) {
+    if (!(f > 0) || !(w > 0) || !gear || !(gear.E > 0)) return {K: 1, f: f || 0};
+    const y = w / (MESH_STIFF_STEEL * gear.E / E_STEEL), r = f / y;
+    return {K: r <= 2 ? 1 + r / 2 : Math.sqrt(2 * r), f, y};
+  }
   function shockOf(o) {
     const pre = {s1: "Sun 1 / P1 mesh:", r1: "P1 / ring 1 mesh:", r2: "P2 / ring 2 mesh:", s2: "Sun 2 / P2 mesh:"};
     const stage = {s1: 1, r1: 1, r2: 2, s2: 2};
@@ -620,6 +831,7 @@
     const v = {}, Kv = {}; for (const m of MESHED) { v[m] = Math.abs(rp[m] * k[m] * qw); Kv[m] = GL.speedFactor(v[m]); }
     const gear = p.gearMat, bm = b * mm;
     const checks = [], flags = [];
+    const sag = sagOf({S1, P1, S2, P2, R1, R2, m1, m2, b, t, gap: gapOf(p), sh, gear});
     if (gear && gear.cnc && p.make && p.make.method && p.make.method !== "cnc") flags.push(gear.name + " gears are milled, not printed: set Made by to CNC.");
     /* radial balance of one planet, per stage, outward positive (N): the sun mesh pushes
      * it out, the ring mesh pushes it in (Ft tan a each), and spin throws it out
@@ -654,15 +866,24 @@
     }
     let sl = null, tipLoad = nearTip;
     const UN_mm = dd => +(dd >= 0.1 ? dd.toFixed(2) : dd.toPrecision(2)) + " mm";
+    /* face load factor from own-weight sag: the mesh's tilt across the face against the
+     * teeth's own give under the load (sagFactor) */
+    const Kb = {}; for (const m of MESHED) Kb[m] = Object.assign(sagFactor(sag.mesh[m], (Ft[m] + Fsup[m] * Ks) * Kv[m] / bm, gear), {how: sag.ok ? sag.how[m] : null});
+    /* sag as geometry, whatever the load: past the tip clearance (0.25 module) across the
+     * face, one end of the teeth runs tip into root while the other loses contact */
+    if (sag.ok) for (const [st, mod, ms] of [[1, m1, ["s1", "r1"]], [2, m2, ["s2", "r2"]]]) {
+      const f = Math.max(...ms.map(m => sag.mesh[m])) / mm, c = 0.25 * mod, how = sag.how[ms[0]] === "upright" && sag.how[ms[1]] === "upright" ? "upright" : "sideways";
+      checks.push({name: "Stage " + st + ": own-weight sag across the face", kind: "sag", stress: f, allow: c, sf: f > 0 ? c / f : Infinity, exp: 1, sagHow: how});
+    }
     function bend(name, mem, z, mod, internal, mat, reversed) {
-      const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem];
+      const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem] * Kb[mem].K;
       if (!(Ftm > 0)) return;
       const y = GS.lewisY(z, internal, tipLoad && !(sl && sl.shared && sl.meshes[mem]));
       if (y.extrapolated) flags.push(name.replace(/ bending$/, "") + " (" + z + "-tooth gear): below the Lewis table, bending is extrapolated");
       /* a sleeved planet bends on its thinner core */
       const core = sl && /: P[12] bending$/.test(name) ? sl.core[name.indexOf("P1 bending") >= 0 ? 1 : 2].factor : 1;
       const s = GS.bendingStress(Ftm, bm, mod * mm, y.Y) * core, allow = mat.bendAllow * (reversed ? REVERSED_BEND : 1);
-      checks.push({name, kind: "bend", stress: s, allow, sf: allow / s, exp: 1, Y: y.Y, reversed: !!reversed, fullAllow: mat.bendAllow, Kv: Kv[mem], v: v[mem], core});
+      checks.push({name, kind: "bend", stress: s, allow, sf: allow / s, exp: 1, Y: y.Y, reversed: !!reversed, fullAllow: mat.bendAllow, Kv: Kv[mem], v: v[mem], core, Ksag: Kb[mem].K, sagHow: Kb[mem].how});
     }
     function contact(name, mem, z1, z2, mod, internal, mat1, mat2) {
       const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem];
@@ -673,8 +894,10 @@
         checks.push({name: name + " on the sleeve", kind: "contact", stress: q.peak, allow, sf: allow / q.peak, exp: 1.25, Kv: Kv[mem], v: v[mem], sleeve: true});
         return;
       }
-      const s = GS.contactStress(Ftm, bm, mod * mm, z1, z2, internal, mat1, mat2), allow = Math.min(mat1.contactAllow, mat2.contactAllow);
-      checks.push({name, kind: "contact", stress: s, allow, sf: allow / s, exp: 2, Kv: Kv[mem], v: v[mem]});
+      /* Hertz pressure goes as the square root of the load: the peak load per face width
+       * is K x the mean (the sleeve, soft, follows the tilt, so it is left out above) */
+      const s = GS.contactStress(Ftm * Kb[mem].K, bm, mod * mm, z1, z2, internal, mat1, mat2), allow = Math.min(mat1.contactAllow, mat2.contactAllow);
+      checks.push({name, kind: "contact", stress: s, allow, sf: allow / s, exp: 2, Kv: Kv[mem], v: v[mem], Ksag: Kb[mem].K, sagHow: Kb[mem].how});
     }
     /* back-drive carrying the same output torque */
     const Tb = {}; for (const m of MEMBERS) Tb[m] = bk.T[m] * Math.abs(T[d.out]);
@@ -753,8 +976,13 @@
        * stage's force acts, so each carries its own stage: load per bearing (N) */
       const nLoad = v => [Math.hypot(v[0][0], v[0][1]), Math.hypot(v[1][0], v[1][1])];
       const nrel = Math.abs(qw) * 30 / Math.PI, lifeH = p.lifeH > 0 ? p.lifeH : LIFE_H;
-      const g = gap * mm, bb = b * mm, aPin = (b + gap / 2 + CARRIER.clear + CARRIER.t / 2) * mm;
-      const Lb = ctype === "mid" ? CARRIER.t * mm : 2 * bb + g, zAx = g / 2;
+      const g = gap * mm, bb = b * mm, plateT = plateThicknessOf(m1);
+      /* the pin's support: the plate's middle, but no deeper than in a CARRIER.t plate: a
+       * stiff pin in a thick plate bears near the plate's inner face (as a beam on an
+       * elastic foundation, loaded at its end, whose reaction sits at that end), so a
+       * thicker plate does not lengthen the pin's lever */
+      const aPin = (b + gap / 2 + CARRIER.clear + Math.min(plateT, CARRIER.t) / 2) * mm;
+      const Lb = ctype === "mid" ? plateT * mm : 2 * bb + g, zAx = g / 2;
       /* torque through the planet between its stages */
       const Tax = Math.abs(m2 * P2 / 2 * cr * mm * (Fp.r2 - Fp.s2));
       const rootP1 = m1 * (P1 / 2 - 1.25 + sh.x.p1), rootP2 = m2 * (P2 / 2 - 1.25 + sh.x.p2);
@@ -830,6 +1058,12 @@
           if (kb > 1) { c.stress *= kb; c.sf = c.allow / c.stress; c.kb = kb; c.mB = mB; }
         }
         checks.push({name: "Carrier pin bending (" + ((p.pinMat && p.pinMat.name) || CARRIER.pinName) + ")", kind: "pin", stress: ch.pinS, allow: pinYield, sf: ch.sf.pin, exp: 1});
+        /* each plate holds its pin end in a hole as deep as the plate: the pin's reaction
+         * over pin diameter x plate thickness (plates thin with the module) */
+        if (bl.R && ch.d > 0) {
+          const pm = p.plateMat, allowP = pm && pm.yield > 0 ? pm.yield : allowB, pressP = Math.max(bl.R[0], bl.R[1]) / (ch.d * mm * plateT * mm);
+          checks.push({name: "Carrier plate on pin: bearing pressure", kind: "bearing", stress: pressP, allow: allowP, sf: pressP > 0 ? allowP / pressP : Infinity, exp: 1, plateT});
+        }
       }
       checks.push({name: ch.needle ? "Planet on needle cup: bearing pressure" : ctype === "pin" ? "Planet on pin: bearing pressure" : "Planet axle in plate: bearing pressure", kind: "bearing", stress: ch.press, allow: allowB, sf: ch.sf.press, exp: 1});
       if (ch.needle) {
@@ -844,7 +1078,7 @@
       checks.push({name: ctype === "pin" ? "Planet tube between stages" : "Planet axle between stages", kind: "axle", stress: ch.axleVm, allow: allowB, sf: ch.sf.axle, exp: 1, rim: ch.sb, tau: ch.tau});
       /* tilt the bearing play allows before it pushes back (rad): diametral play / length.
        * Play at the outer end of each face = tilt * (b + gap / 2). */
-      car.tilt = ctype === "mid" ? 2 * CARRIER.holeClear / CARRIER.t : CARRIER.boreClear / (2 * b + gap);
+      car.tilt = ctype === "mid" ? 2 * CARRIER.holeClear / plateThicknessOf(m1) : CARRIER.boreClear / (2 * b + gap);
       car.play = car.tilt * (b + gap / 2);
       if (car.play > 0.1) flags.push("The carrier's play lets each planet tilt " + (car.tilt * 180 / Math.PI).toFixed(1) + " deg, " +
         car.play.toFixed(2) + " mm at the face ends, before it holds: the teeth take the tilt at their ends first.");
@@ -885,7 +1119,7 @@
       const okd = fit.filter(x => x.ok);
       const ch = okd.length ? okd[okd.length - 1] : fit.length ? fit[0] : at(PIN_SIZES[0]);
       const capR = Math.max(ch.rb + 0.5, Math.min(rootS2 - 0.5, ch.d / 2 + CARRIER.capRim));
-      sunHold = Object.assign({}, ch, {capR, capT: CARRIER.t, relRpm: (k.s2 - k.s1) * qw * 30 / Math.PI});
+      sunHold = Object.assign({}, ch, {capR, capT: plateThicknessOf(m1), relRpm: (k.s2 - k.s1) * qw * 30 / Math.PI});
       if (!fit.length || capR > rootS2 - 0.5) flags.push("Sun 2 is too small for a " + UN_mm(ch.d) + " pin and cap: hold it another way.");
       else if (!ch.ok) flags.push("A " + UN_mm(ch.d) + " pin bore drops the suns' teeth under the target: hold sun 2 another way, or widen the suns.");
       if (ctype === "pin") {
@@ -1035,7 +1269,7 @@
         const rp = car.d / 2 * mm, A = Math.PI * rp * rp, H = (2 * b + gap) * mm, e = car.aPin * mm - H / 2;
         const Rpin = (H / 8 + e / 2) / (kp * A);
         const cp = carrierPlate(S1, P1, S2, P2, m1, sh, car.d);
-        const Rcond = Math.log((cp.hole + CARRIER.rim) / cp.hole) / (2 * Math.PI * kPlate * cp.t * mm);
+        const Rcond = Math.log((cp.hole + cp.rim) / cp.hole) / (2 * Math.PI * kPlate * cp.t * mm);
         const Aconv = 2 * Math.PI * (cp.rOut * cp.rOut - cp.rIn * cp.rIn) * mm * mm / N, Rconv = 1 / (hIn * Aconv);
         const Ra = Rpin + (Rcond + Rconv) / 2;
         const lin = car.needle ? {mat: NEEDLE_CUP, t: car.rbo - car.rb} : liningOf(p), pm = p.pinMat || {}, Ep = pm.E || CARRIER.pinE, np = pm.nu || CARRIER.pinNu;
@@ -1081,7 +1315,7 @@
     const shock = shockOf({sl, checks, Ft, Kv, aw, N, gear, b, Tout: Math.abs(T[d.out]), sun2: p.sun2});
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
     const lockC = checks.find(c => c.kind === "lock"); if (lockC) worst = lockC;  /* nothing else matters if it cannot turn */
-    const res = {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst,
+    const res = {R1, R2, m1, m2, b, t, ratio, T, Ft, Fp, rev1, rev2, checks, walls, tilt, flags, worst, sag, sagK: Kb,
             housingTorque: T[d.fix], ringLoad: {Ft: Ft.r1, Fr: Ft.r1 * Math.tan(aw)}, outerDiameter: 2 * rOut, shift: sh, made,
             eta, eff: {forward: effFw, back: effBk, locks: !(effBk > 0), lockFw: mu > 0 && win > 0 && !(etaT > 0), torquePart: etaT, dragW: dragFw, windW, wind, churnW, churn: churnP, oil: {level: lvl, cSt: nu * 1e6, V0: oilV0}, meshForward: fw.eff, meshBack: bk.eff},
             support: {carrier: carrierHolds, R: Rp, holder, Fsup, lossW: lossSupFw, spinRpm: wc * 30 / Math.PI}, carrier: car, sunHold, v, Kv, loss, heat,
@@ -1293,7 +1527,9 @@
     const base = size(p, lock, target), q0 = base.params;
     /* an unlocked wall is sized again at the end (size below), so it need not pass here;
      * a locked one stays as it is and must */
-    const ok = r => !r.eff.lockFw && r.checks.every(c => (c.kind === "wall" && !lock.t) || c.sf >= target);
+    /* p.maxOuterDiameter (mm, optional): sizes over it do not count, as for a max diameter */
+    const odMax = p.maxOuterDiameter > 0 ? p.maxOuterDiameter : Infinity;
+    const ok = r => !r.eff.lockFw && r.outerDiameter <= odMax + 1e-9 && r.checks.every(c => (c.kind === "wall" && !lock.t) || c.sf >= target);
     const m0 = Math.log(q0.m1), b0 = Math.log(q0.b);
     /* module within 5x of the sized one, face 2 to 80 mm */
     const floorModule = moduleFloor(q0), mf = floorModule > 0 ? Math.log(floorModule) : -Infinity;  /* smallest printable */
@@ -1357,7 +1593,7 @@
     return out;
   }
 
-  const api = {boreSpread, madeMeshes, toolLimits, pickTool, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H,
+  const api = {boreSpread, madeMeshes, toolLimits, pickTool, toolKind, smallestModule, teethRange, fitModule1, moduleForTool, toolModuleOf, leastShifts, NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, TEETH_HI_MAX, plateThicknessOf, MODULE_REF_MM, sagOf, sagFactor, SLA_SPOTS_MM, EDM_WIRES_MM, EDM_CORNER, SLA_WALL_MM, fineTools, fineToolName, searchToolOf, optimize, motion, windage, churn, moduleFloor, contactHalf, liningOf, kOf, ratioOf, torques, flow, meshEtas, meshLosses, analyse, size, MEMBERS, REVERSED_BEND, DEFAULT_SMALLEST_WALL_MM, AXLE_OF_PLANET_ROOT, smallestWallOf, GAP_MM, HOUSED_GAP_MM, CARRIER, gapOf, isSun1InRing1HeldRing2OutPinCarrier, endsOf, carrierType, carrierPlate, bearingLoads, rimFactor, PIN_SIZES, plateRimOf, NEEDLES, NEEDLE_MU, LIFE_H,
     shiftSet, bestShifts, MIN_CONTACT, MIN_TIP, MAX_SHIFT};
   root.gbox = root.gbox || {};
   root.gbox.splitRing = api;
