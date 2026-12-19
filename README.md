@@ -326,7 +326,74 @@ default), the needle design at a 25% bath picks 92.0%, OD 81 mm, module 0.80 mm,
 
 - Smallest module: both stages stay at or above it in sizing and in Max efficiency
   (module 1 at least the floor x (S2+P2)/(S1+P1) when stage 2 is the finer one). A
-  typed module under it is flagged. Default 0.8 mm (2 x a 0.4 mm nozzle; set your own).
+  typed module under it is flagged. Auto (open lock): the module "Min nozzle/bit" can
+  make on the design's own teeth and shifts; locked and empty, no floor. A locked shaft
+  size raises it so sun 1's root keeps a smallest wall around the shaft.
+- Max diameter and Min nozzle/bit (search box): set the auto tooth range. Fewest teeth:
+  where the tool limit per mm of module reaches 2/3 of a 40-tooth set's (12 printed, 9
+  CNC; fewer teeth need shifts against undercut, which sharpen the tips). Most teeth: the
+  ring whose root fits the diameter, less the sleeve and ear build, at the smallest
+  module the tool makes. Search keeps only gears whose module fits, and with a max
+  diameter Best shift picks the most efficient shift the tool can still make (the most
+  efficient ones, about 0.5 to 0.7, leave tips too sharp for small printed gears).
+  A resin printer's "nozzle" is its pixel or laser spot: Formlabs gives "desktop MSLA,
+  50 um pixel size" (Form 4), "laser-powered SLA with 85 um spot size" (Form 3+) and
+  "19 x 24 um pixel size" (a 12K MSLA), from
+  https://formlabs.com/blog/sla-3d-printing-pixel-size/ (um is the micrometre sign
+  there). Its smallest printed feature is still far larger than one pixel.
+- Max diameter also caps Size and strength: with the outer diameter on auto, a size whose
+  body is over it is sized again at the outer diameter that brings the body down to it
+  ("<= 25 mm max diameter" under the outer diameter), and the checks show what fails
+  there. Max efficiency only picks sizes inside it.
+- Own-weight sag, by beam formulas (no FEA). Held sideways, the body is a tube fixed at
+  ring 1's ears carrying the gear stack's weight, and each planet a beam between its
+  carrier plates; held upright, each sun and planet rim is a strip fixed at its shaft or
+  pin. The tilt across each face, against the teeth's own give under the load (ISO 6336's
+  rough mesh stiffness, 20 N/(mm um) for steel, scaled by E), gives a face load factor
+  (1 + f / 2y while the whole face touches, sqrt(2 f / y) past that) on bending and on
+  flank pressure. A long, thin gearbox then fails on its own sag; shown as "Own-weight
+  sag" and as a "x K: own-weight sag" line on the checks it raises.
+  Sag is also a check of its own per stage, whatever the load: the tilt across the face
+  against the tip clearance (0.25 module), past which one end of the teeth runs tip into
+  root and the other loses contact.
+- The Size and strength red bar names the worst failing check of the size shown
+  ("Fails at this size: ..."), not only its red row, and says when the driven
+  efficiency is under 5% ("Nearly locks").
+- Housing thicknesses go with the module: the carrier plates (3 mm at module 1), ring 1's
+  bottom lip (2 mm), the sleeve (3 mm, at most 1.5 x the ear screw) and its groove
+  (1.5 mm, at most 0.75 x the screw), each at least the smallest wall (the plates 0.8
+  mm). Small gearboxes get thinner, big ones thicker; the 130 motor gearbox went from
+  33 to 27.4 mm tall and 24.4 to 22.6 mm across. A new check holds each plate's pin
+  bearing pressure (pin reaction over pin diameter x plate thickness). The pin's lever
+  stays as with a 3 mm plate: a stiff pin in a thick plate bears near its inner face.
+  The search's teeth range still uses the module 1 sleeve, so it is a little cautious.
+- Every box with a unit in its label takes units, through lib/units.js as before: any
+  length (28, 28mm, 28 mm, 1.1 in, 2.8 cm) in every mm box, mN*m in torque, and s, min
+  or h for times, W, kW or hp for power, kg*cm^2, g*cm^2 or kg*m^2 for inertia, cSt or
+  mm^2/s for oil, and % for the oil bath. Max diameter, Min nozzle/bit, the pin and the
+  lining had skipped it.
+- SLA/EDM (search box, with a lock): open = auto, on only when the typed nozzle or end
+  mill leaves no room in the max diameter, or a search finds nothing with it. On, the
+  search and the auto nozzle or end mill use the largest fine size that fits: resin
+  spots of 0.024 to 0.085 mm for print, wire EDM for CNC. EDM wire "ranges in diameter
+  from 0.0008 to 0.013 inch" (0.02 to 0.33 mm), and "A wire with a diameter of 0.0008
+  inch will produce a 0.00044-inch radius in a corner", so a wire fills roots like an end
+  mill 1.1 times its size
+  (https://www.mmsonline.com/articles/buying-a-wire-edm-wire-considerations). Resin walls
+  stay at least 0.4 mm, Formlabs' "Recommended: 0.4 mm/400 microns"
+  (https://formlabs.com/support/Design-Specs/). Auto Teeth to stays at most 40, since a
+  fine tool in a roomy body allows 100 or more and 60 already takes about 16 s to search.
+- Shaft and Sun 1 root min (search box, with locks): the search leaves out gearboxes
+  whose sun 1, at the largest module that fits the max diameter, can't hold the motor
+  shaft. Root min = shaft at its widest + shaft fit + 2 walls of 2 smallest walls each,
+  the wall the shaft check already asked for; the shaft check now counts the fit too.
+  The search box's Shaft is the input shaft's size (typing or locking either sets
+  both); open = auto, 2 mm, the smallest standard size. Sizing keeps sun 1's root at the
+  root min whenever sun 1 is the input.
+- Screws: M1 to M12 (M1 to M1.4 cheese head DIN 84, M12 socket head). Auto picks the
+  smallest that reaches the target SF; a locked size that doesn't shows a red bar with
+  the screw boxes. Screw edge and the sleeve, groove and foot sizes scale with the screw,
+  and the carrier plate rim with the pin (1 mm and 1.2 mm pins added).
 - Speed-up min and max: a check that passes only when 0 to full speed takes between
   them (with the Motor, Rotor and Load inputs, or the power this design needs). Max is
   for fast response, min for momentum. Sizing and Max efficiency keep to it.
