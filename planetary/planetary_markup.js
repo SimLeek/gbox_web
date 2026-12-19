@@ -51,17 +51,18 @@ const html = `<div id="pageerr" class="err" hidden></div>
       <form id="sform" class="search">
         <label><span class="tip" title="Input turns : output turns. Start with - for backwards only">Target</span><input id="tgt" type="text" value="4" inputmode="decimal"></label>
         <label>Planets<select id="sn"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select></label>
+        <label><span class="tip" title="Round body across the ring; the ears stick out past it. Results that cannot fit at the module the nozzle or bit makes are left out, and the sizing stays within it. Empty = no limit">Max diameter, mm</span><input id="dmax" type="text" value="" inputmode="decimal"></label>
         <label><span class="tip" title="Fewest teeth on a sun or planet">Teeth from</span><input id="lo" type="number" min="3" step="1" value="9"></label>
         <label><span class="tip" title="Most teeth on a sun or planet">Teeth to</span><input id="hi" type="number" min="3" step="1" value="40"></label>
         <label>Sun =<input id="fs" type="number" min="3" step="1" placeholder="any"></label>
         <label><span class="tip" title="How many closest designs to list">Show</span><input id="cnt" type="number" min="1" max="200" step="1" value="10"></label>
         <label class="chk"><input id="neg" type="checkbox"><span class="tip" title="Also list outputs that turn backwards">Negatives OK</span></label>
         <div class="hold"><span class="tip" title="Parts the housing can hold still">Can hold</span><label class="chk"><input id="hs" type="checkbox">Sun</label><label class="chk"><input id="hr" type="checkbox" checked>Ring</label><label class="chk"><input id="hc" type="checkbox">Carrier</label></div>
-        <label class="wt"><span class="tip" title="Left: closest ratio. Right: best eff%. Between: ranks by (1 - w) x % off + w x % lost">Rank by</span><span class="wtrow">Ratio<input id="wt" type="range" min="0" max="1" step="0.05" value="0.2">Eff</span></label>
+        <label class="wt"><span class="tip" title="Left: closest ratio. Right: best eff% within 2%; eff% within 0.5% of the best count the same, so the smaller box wins. Between: ranks by (1 - w) x % off + w x % lost">Rank by</span><span class="wtrow">Ratio<input id="wt" type="range" min="0" max="1" step="0.05" value="0.2">Eff</span></label>
         <button class="go" type="submit">Search</button>
       </form>
       <div id="msg" class="note"></div>
-      <label class="wide"><span class="tip" title="Ratio, error, teeth sun-planet-ring, drive in/fixed/out, efficiency at zero shift">Results</span><select id="res"></select></label>
+      <label class="wide"><span class="tip" title="Ratio, error, teeth sun-planet-ring, drive in/fixed/out, efficiency at the best shift, and the smallest body the nozzle or bit makes (sizing may need more)">Results</span><select id="res"></select></label>
     </fieldset>
     <fieldset><legend>Size and strength</legend>
       <div id="sizeerr" class="err" hidden></div>

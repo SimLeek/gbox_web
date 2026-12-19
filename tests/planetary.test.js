@@ -143,3 +143,47 @@ test("auto design: big shifts that need a big module lose to smaller ones within
   assert.ok(big.params.m > 2 * A.params.m, "the most efficient shift needs a much bigger module");
   assert.ok(A.result.eff.forward >= big.result.eff.forward - 0.005);
 });
+
+test("search with a max diameter: only sets the nozzle makes inside it, and a fraction of a percent of efficiency does not buy a bigger box", () => {
+  const q = {target: 4, N: 3, lo: 9, hi: 40, drives: [PL.HOUSED_DRIVE], w: 1, mu: 0.04, count: 10, make: {method: "print", tool: 0.4}, build: 0.81, sunRootMin: 2 + 4 * 0.81};
+  const open = PL.search(q);
+  /* 38-40-118 (99.5%) beat 18-18-54 before; within 0.5% the smaller box wins now */
+  assert.equal(open[0].S + "-" + open[0].P + "-" + open[0].R, "18-18-54");
+  for (const b of open) assert.ok(b.off <= PL.WITHIN + 1e-12);
+  const fit = PL.search(Object.assign({}, q, {maxDiameter: 30}));
+  assert.ok(fit.length);
+  for (const b of fit) assert.ok(b.diameter <= 30 + 1e-9 && b.module >= PL.teethFloor(b.S, b.P, 3, q.make) - 1e-9, b.S + "-" + b.P);
+  const none = PL.search(Object.assign({}, q, {maxDiameter: 25}));
+  assert.equal(none.length, 0);
+  assert.ok(none.smallest && none.smallest.diameter > 25 && none.smallest.diameter < 27, "smallest " + JSON.stringify(none.smallest));
+});
+
+test("auto design keeps the body inside the max diameter", () => {
+  const p = Object.assign({}, base, {S: 18, P: 18, Tout: undefined, Tin: 0.0008, rpm: 10000, make: {method: "print", tool: 0.4}, autoShift: true, maxDiameter: 26.5});
+  const A = PL.autoDesign(p, {}, 1.5);
+  assert.ok(A.ok && A.result.outerDiameter <= 26.5 + 1e-6, "OD " + A.result.outerDiameter);
+});
+
+test("the reported 130 motor state: max diameter search, a turning carrier, output holes that fit the hub", () => {
+  const {ctx, els} = load(path.join(__dirname, "..", "index.html"), null, null, {markup: "planetaryMarkup", page: "planetaryPage", libraries: true});
+  const api = ctx.planetaryPage;
+  els.s.value = "38"; els.p.value = "40"; els.n.value = "3"; els.tin.value = "0.8 mNm"; els.make.value = "print"; els.tool.value = "0.4"; els.rpm.value = "10000 rpm";
+  els.gmat.value = "PETG (Ultimaker)"; els.xbest.checked = true; els.oins.checked = true;
+  api.setLock("tin", true); api.setLock("h", false); api.setLock("m", false); api.setLock("t", false);
+  api.refresh(); api.refresh();
+  /* each rebuild used to leave the last carrier in the scene, still */
+  const a = api.pose(0), b = api.pose(90);
+  assert.equal(b.carriers, 1);
+  assert.ok(Math.abs(b.carrier - a.carrier - (b.planet - a.planet)) < 1e-9 && Math.abs(b.carrier - a.carrier) > 0.1, "carrier turns with the planets");
+  els.dmax.value = "30"; els.tgt.value = "4"; els.wt.value = "1"; els.hr.checked = true; els.lo.value = "9"; els.hi.value = "40";
+  const res = api.search();
+  assert.equal(res[0].S + "-" + res[0].P, "18-18");
+  api.loadResult(0);
+  const S = api.strength();
+  assert.ok(S.ok && S.result.outerDiameter <= 30, "OD " + S.result.outerDiameter);
+  assert.equal(els.sizeerr.textContent || "", "");
+  assert.ok(!S.housing.problems.some(t => /deeper|do not fit/.test(t)), S.housing.problems.join(" "));
+  els.dmax.value = "25";
+  assert.equal(api.search().length, 0);
+  assert.match(els.msg.textContent, /Smallest: 18-18-54 at 26\.\d+ mm/);
+});

@@ -10,7 +10,7 @@
 (function (root) {
 function mount(page) {
 const TAU = Math.PI * 2, BL = 0.1;
-const G = window.gbox, UN = G.units, MA = G.materials, PL = G.planetary, PH = G.planetaryHousing, SO = G.solids, K = G.designerKit, IS = G.inputShaft, SC = G.screws;
+const G = window.gbox, UN = G.units, MA = G.materials, PL = G.planetary, PH = G.planetaryHousing, SO = G.solids, K = G.designerKit, IS = G.inputShaft, SC = G.screws, MT = G.makeTools;
 const $ = id => page.getElementById(id);
 const showPageError = text => { const bar = $("pageerr"); bar.hidden = false; bar.textContent = "Page error: " + text + ". The numbers below may be stale."; };
 if (typeof window.addEventListener === "function") window.addEventListener("error", e => showPageError(e.message || String(e.error)));
@@ -18,7 +18,7 @@ const NAMES = {s: "sun", r: "ring", c: "carrier"}, SHORT = {s: "sun", r: "ring",
 const fx = v => String(+v.toFixed(2));
 
 /* ---------- fields: units, locks ---------- */
-const KIND = {tin: "torque", tout: "torque", m: "length", h: "length", t: "length", tsf: "plain", ks: "plain", tool: "length", rpm: "speed", mu: "plain",
+const KIND = {dmax: "length", tin: "torque", tout: "torque", m: "length", h: "length", t: "length", tsf: "plain", ks: "plain", tool: "length", rpm: "speed", mu: "plain",
               ol: "percent", ov: "viscosity", amb: "temp", hcool: "plain", xs: "plain", xp: "plain", pin: "length", life: "hours", shs: "length"};
 const UNIT = {};
 const LOCK = {tin: false, tout: true, m: false, h: true, t: false, pin: false, shp: false, shs: false};
@@ -85,7 +85,20 @@ function inputs() {
              housingH: val("hcool") > 0 ? val("hcool") : 0, oilLevel: val("ol") > 0 ? val("ol") / 100 : 0, oilCst: val("ov") > 0 ? val("ov") : 32,
              make: {method, tool: tool > 0 ? tool : 0}, smallestWall: 0};
   if (LOCK.tout) p.Tout = val("tout", true); else p.Tin = val("tin", true);
+  const dmax = val("dmax");
+  p.maxDiameter = dmax > 0 ? dmax : 0;
+  p.sunRootMin = sunRootMin(method, tool);
   return {p, ok: !errs.length && !driveErr(d) && (p.Tout > 0 || p.Tin > 0)};
+}
+
+/* the sun's smallest root diameter round the motor shaft (mm), as the split ring's sun 1:
+ * the shaft at its widest (locked profile, else the narrowest printable one), and 2
+ * smallest walls each side */
+function sunRootMin(method, tool) {
+  const size = LOCK.shs && val("shs") > 0 ? val("shs") : IS.SIZES[0];
+  const kinds = LOCK.shp ? [$("shp").value] : Object.keys(IS.PROFILES).filter(k => method !== "print" || IS.printable(k));
+  const across = kinds.length ? Math.min(...kinds.map(k => IS.acrossOf(k, size, tool))) : size;
+  return across + 4 * MT.smallestWallOf({make: {method, tool}});
 }
 
 /* ---------- size, shift, housing, shaft ---------- */
@@ -154,6 +167,9 @@ function renderStrength() {
     const e = S.result.eff;
     if (e.lockFw) sizeErrs.push("Locks when driven: friction and drag take the whole input.");
     else if (e.forward < 0.05) sizeErrs.push("Nearly locks: " + UN.fmt(100 * e.forward, 3) + "% driven efficiency, drag takes the rest of the input.");
+    const dmax = S.params.maxDiameter;
+    if (dmax > 0 && S.result.outerDiameter > dmax + 1e-3)
+      sizeErrs.push("Body " + fx(S.result.outerDiameter) + " mm across, over the " + fx(dmax) + " mm max: pick a result searched with it, lock a wider face, a stronger material or a lower torque.");
     if (bad.length) sizeErrs.push("Fails at this size: " + bad[0].name + ", SF " + UN.fmt(bad[0].sf, 3) + " (target " + UN.fmt(tg, 3) + ")" + (bad.length > 1 ? ", and " + (bad.length - 1) + " more under target." : "."));
     if (S.housing) holeErrs.push(...S.housing.problems);
     if (S.shaft) holeErrs.push(...S.shaft.problems);
@@ -262,7 +278,7 @@ function carrierPart(q, a, sh, H) {
   if (H) {
     const P = H.layout, s = new THREE.Shape(); s.absarc(0, 0, P.hubR, 0, TAU, false);
     const hr = P.outHole.d / 2;
-    for (let i = 0; i < PH.L.outputScrews; i++) { const t = TAU * (i + 0.5) / PH.L.outputScrews; s.holes.push(circlePath(hr, P.outR * Math.cos(t), P.outR * Math.sin(t))); }
+    for (let i = 0; i < P.outN; i++) { const t = TAU * (i + 0.5) / P.outN; s.holes.push(circlePath(hr, P.outR * Math.cos(t), P.outR * Math.sin(t))); }
     hub.add(extrude(s, zt1 - 0.01, P.hubTop, mats.carrier, 48));
   }
   for (let i = 0; i < q.N; i++) {
@@ -279,7 +295,8 @@ function planetPhase(Sz, Pz, f) { return f + Math.PI - TAU / Pz * (0.5 - Sz * f 
 function ringPhase(Pz, Rz, beta0) { return beta0 * Pz / Rz; }
 function build() {
   if (!scene || !S) return;
-  for (const k in parts) if (parts[k] && parts[k].removeFromParent) parts[k].removeFromParent();
+  /* the carrier is {grp, ...}: its group leaves too, or each rebuild left a still copy */
+  for (const k in parts) { const o = parts[k] && (parts[k].removeFromParent ? parts[k] : parts[k].grp); if (o && o.removeFromParent) o.removeFromParent(); }
   parts = {};
   const q = S.params, a = S.result, sh = a.shift, H = S.housing;
   const shaftHole = S.shaft ? IS.hole(S.shaft, 0) : 0;
@@ -361,11 +378,18 @@ function search(ev) {
   if (!held.length) { bar("searcherr", ["Tick a part the housing can hold."]); return []; }
   bar("searcherr", []);
   const drives = PL.DRIVES.filter(d => held.includes(d.fix));
-  LAST = PL.search({target: tgt, N, lo: intOf("lo"), hi: intOf("hi"), sun: intOf("fs") || 0, drives, negatives: $("neg").checked, w: +$("wt").value, mu: val("mu") || 0.04, count: intOf("cnt") || 10});
+  const method = $("make").value, tool = val("tool") > 0 ? val("tool") : 0, dmax = val("dmax");
+  if (!(dmax > 0) && $("dmax").value.trim()) { bar("searcherr", ["Max diameter must be above 0 mm, or empty for no limit."]); return []; }
+  /* the ring's wall: at least the smallest wall the tool makes (sizing may thicken it) */
+  const build = MT.smallestWallOf({make: {method, tool}});
+  LAST = PL.search({target: tgt, N, lo: intOf("lo"), hi: intOf("hi"), sun: intOf("fs") || 0, drives, negatives: $("neg").checked, w: +$("wt").value, mu: val("mu") || 0.04, count: intOf("cnt") || 10,
+                    make: {method, tool}, maxDiameter: dmax > 0 ? dmax : 0, build, sunRootMin: sunRootMin(method, tool)});
   $("res").innerHTML = '<option value="">' + (LAST.length ? "Pick 1 of " + LAST.length : "None") + "</option>" +
     LAST.map((b, i) => '<option value="' + i + '">' + K.fmtRatio(1 / b.ratio, 7) + ", " + UN.fmt(100 * b.off, 3) + "% off, " + b.S + "-" + b.P + "-" + b.R + ", " +
-      SHORT[b.d.inp] + "/" + SHORT[b.d.fix] + "/" + SHORT[b.d.out] + ", " + (100 * b.eff).toFixed(1) + "% eff</option>").join("");
-  $("msg").textContent = LAST.length ? "" : "Nothing found: widen the teeth range or change the planets.";
+      SHORT[b.d.inp] + "/" + SHORT[b.d.fix] + "/" + SHORT[b.d.out] + ", " + (100 * b.eff).toFixed(1) + "% eff" + (b.diameter > 0 ? ", &ge;" + fx(b.diameter) + " mm" : "") + "</option>").join("");
+  const sm = LAST.smallest, toolName = fx(tool) + " mm " + (method === "print" ? "nozzle" : "end mill");
+  $("msg").textContent = LAST.length ? "" : dmax > 0 && sm ? "None fit in " + fx(dmax) + " mm with a " + toolName + ". Smallest: " + sm.S + "-" + sm.P + "-" + sm.R + " at " + fx(sm.diameter) + " mm. Raise the max diameter or use a smaller tool." :
+    dmax > 0 && (LAST.tooBig || LAST.sunShort) ? "None fit in " + fx(dmax) + " mm. Raise the max diameter, use a smaller tool, or change the target." : "Nothing found: widen the teeth range or change the planets.";
   return LAST;
 }
 function loadResult(i) {
@@ -441,7 +465,7 @@ function exportStl() {
 }
 
 /* ---------- save, restore, refresh ---------- */
-const INPUTS = ["tgt", "sn", "lo", "hi", "fs", "cnt", "neg", "hs", "hr", "hc", "wt", "tin", "tout", "m", "h", "t", "tsf", "ks", "make", "tool", "rpm", "mu", "oil", "ol", "ov", "amb", "hcool",
+const INPUTS = ["tgt", "sn", "dmax", "lo", "hi", "fs", "cnt", "neg", "hs", "hr", "hc", "wt", "tin", "tout", "m", "h", "t", "tsf", "ks", "make", "tool", "rpm", "mu", "oil", "ol", "ov", "amb", "hcool",
                 "gmat", "tip", "pmat", "s", "p", "n", "xs", "xp", "xbest", "pin", "brg", "life", "min", "mfix", "mout", "escr", "oscr", "eins", "oins", "shp", "shs", "spd"];
 function savedState() { const o = {}; for (const i of INPUTS) o[i] = $(i).type === "checkbox" ? $(i).checked : $(i).value; o.locks = LOCK; o.units = UNIT; return o; }
 function save() { try { localStorage.setItem("planetary", JSON.stringify(savedState())); } catch (e) { /* storage off */ } }
@@ -470,6 +494,7 @@ for (const id of INPUTS) if ($(id) && !["tgt", "sn", "lo", "hi", "fs", "cnt", "n
   if (id === "xs" || id === "xp") $("xbest").checked = false;
   refresh();
 });
+$("dmax").addEventListener("change", () => search());
 $("sform").addEventListener("submit", search);
 $("res").addEventListener("change", () => { if ($("res").value !== "") loadResult(+$("res").value); });
 $("play").addEventListener("click", () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; });
@@ -478,7 +503,15 @@ $("ang").addEventListener("input", () => { theta = +$("ang").value * Math.PI / 1
 $("expl").addEventListener("input", update); $("fade").addEventListener("input", update);
 $("stl").addEventListener("click", exportStl);
 refresh();
-const api = window.planetaryPage = {refresh, search, loadResult, strength: () => S, stlParts, exportStl, designData, drive, setLock};
+/* for tests: the 3D parts' turns at an input angle (degrees), and how many carriers the
+ * scene holds */
+function pose(deg) {
+  theta = deg * Math.PI / 180; update();
+  const h = parts.planetList[0].holder.position;
+  return {carrier: parts.carrier.grp.rotation.z, planet: Math.atan2(h.y, h.x), sun: parts.sun.rotation.z,
+          carriers: scene.children.filter(o => o === parts.carrier.grp || (o.children && o.children.length === parts.carrier.grp.children.length && o.type === "Group" && o.children[0] && o.children[0].material === mats.carrier)).length};
+}
+const api = window.planetaryPage = {refresh, search, loadResult, strength: () => S, stlParts, exportStl, designData, drive, setLock, pose};
 try {
   if (!(window.THREE && THREE.OrbitControls)) throw new Error("no library");
   initModel(); initScene(); build(); resize(); requestAnimationFrame(t => { last = t; loop(t); });

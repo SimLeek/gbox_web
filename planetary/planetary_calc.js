@@ -92,29 +92,110 @@
 
   /* Search: much simpler than the split ring's. Every sun and planet in lo..hi (sun fixed
    * when q.sun > 0), ring = S + 2P, kept when the planets assemble and their tips clear.
-   * Each allowed drive gives a ratio (input turns : output turns). Ranked by
-   * (1 - w) x % off + w x % lost, as the split ring's Rank by slider; eff% at zero shift.
-   * q: {target, N, lo, hi, sun, drives: [{inp, fix, out}], negatives, w, mu, count} */
+   * Each allowed drive gives a ratio (input turns : output turns).
+   * q: {target, N, lo, hi, sun, drives: [{inp, fix, out}], negatives, w, mu, count,
+   *     make: {method, tool}, maxDiameter (mm, 0 = none), build (mm: ring root to the
+   *     body's edge, each side), sunRootMin (mm: the sun's root round the motor shaft)}
+   * With a tool, each set's smallest module is the one the tool makes (estimated from its
+   * smaller gear, then checked on the exact teeth for what is listed); with a max
+   * diameter, sets whose ring cannot fit at that module are left out, and a sun driven by
+   * the motor shaft must reach its root min there. Ranked as the split ring's Rank by
+   * slider: (1 - w) x % off + w x % lost, with eff% at the best shift; with w > 0 only
+   * ratios within 2% are kept, and efficiencies within EFF_BAND of the best count as
+   * the same, so the smaller box wins over a fraction of a percent. Ties: closest ratio,
+   * then the smallest box. The list carries checked, tooBig and sunShort counts, and smallest:
+   * the smallest estimated body (mm) of the sets left out for size within 2% of the target. */
+  const WITHIN = 0.02;
   function search(q) {
     const N = q.N || 3, lo = Math.max(3, q.lo || 8), hi = Math.max(lo, q.hi || 40), w = q.w > 0 ? Math.min(1, q.w) : 0;
     const drives = q.drives && q.drives.length ? q.drives : [HOUSED_DRIVE], mu = q.mu > 0 ? q.mu : 0.04, target = q.target;
-    const out = [];
+    const mk = q.make || {}, tool = mk.tool > 0 ? mk.tool : 0, method = mk.method || "print";
+    const dmax = q.maxDiameter > 0 ? q.maxDiameter : 0, build = q.build > 0 ? q.build : 0, rootMin = q.sunRootMin > 0 ? q.sunRootMin : 0;
+    let out = [], checked = 0, tooBig = 0, sunShort = 0, smallest = null;
     for (let S = lo; S <= hi; S++) {
       if (q.sun > 0 && S !== q.sun) continue;
       for (let P = lo; P <= hi; P++) {
         if (!assembles(S, P, N) || !tipsClear(S, P, N)) continue;
-        const k = kOf(S, P), eta = meshEtas(S, P, mu);
+        const R = ringOf(S, P), floor = tool ? floorOfTeeth(method, tool, Math.min(S, P)) : 0;
+        if (!isFinite(floor)) continue;
+        const mFit = dmax ? (dmax - 2 * build) / (R + 2.5) : Infinity;
+        const k = kOf(S, P);
+        let eta = null;
         for (const d of drives) {
           const r = inOverOut(k, d);
           if (!isFinite(r) || r === 0) continue;
+          checked++;
           if (!q.negatives && (r < 0) !== (target < 0)) continue;
-          const off = Math.abs(r - target) / Math.abs(target), eff = EP.flow(k, d, eta, MESHED).eff;
-          out.push({S, P, R: ringOf(S, P), N, d, ratio: r, off, eff, rank: (1 - w) * off + w * (1 - eff)});
+          const off = Math.abs(r - target) / Math.abs(target);
+          if (w > 0 && off > WITHIN) continue;
+          /* the sun on the motor shaft: its root (m x (S - 2.5) unshifted) holds the shaft */
+          const mLow = Math.ceil(1000 * Math.max(floor, d.inp === "s" && rootMin ? rootMin / Math.max(0.5, S - 2.5) : 0) - 1e-9) / 1000;   /* as size() rounds */
+          const diameter = mLow > 0 ? mLow * (R + 2.5) + 2 * build : 0;
+          if (mLow > mFit) {
+            if (floor > mFit) tooBig++; else sunShort++;
+            if (off <= WITHIN && (!smallest || diameter < smallest.diameter)) smallest = {S, P, R, diameter};
+            continue;
+          }
+          eta = eta || meshEtas(S, P, mu);
+          out.push({S, P, R, N, d, ratio: r, off, eff: EP.flow(k, d, eta, MESHED).eff, module: mLow, diameter, mFit});
         }
       }
     }
-    out.sort((a, b) => a.rank - b.rank || a.S + a.P - (b.S + b.P));
-    return out.slice(0, q.count > 0 ? q.count : 10);
+    const order = list => {
+      const top = Math.max(...list.map(b => b.eff));
+      for (const b of list) b.rank = (1 - w) * b.off + w * Math.max(0, top - b.eff - EFF_BAND);
+      return list.sort((a, b) => a.rank - b.rank || a.off - b.off || a.diameter - b.diameter || a.R - b.R || a.S - b.S);
+    };
+    const count = q.count > 0 ? q.count : 10;
+    out = order(out).slice(0, 3 * count);
+    /* exact teeth at their least shifts: the estimate is per smaller gear (at most 60) */
+    if (tool) {
+      const kept = [];
+      let n = 0;
+      for (const b of out) {
+        if (kept.length >= 2 * count || n++ >= 60) break;
+        const m = teethFloor(b.S, b.P, N, {method, tool});
+        b.module = Math.max(b.module, Math.ceil(1000 * m - 1e-9) / 1000); b.diameter = b.module * (b.R + 2.5) + 2 * build;
+        if (b.module > b.mFit + 1e-9) {
+          if (m > b.mFit) tooBig++; else sunShort++;
+          if (b.off <= WITHIN && (!smallest || b.diameter < smallest.diameter)) smallest = {S: b.S, P: b.P, R: b.R, diameter: b.diameter};
+          continue;
+        }
+        kept.push(b);
+      }
+      out = kept;
+    }
+    /* efficiency at the best shift, as the split ring lists it */
+    for (const b of out) { const bs = bestShifts(b.S, b.P, b.d, mu, N); if (bs) b.eff = bs.fw; }
+    out = order(out).slice(0, count);
+    return Object.assign(out, {checked, tooBig, sunShort, smallest});
+  }
+  /* planetary only: its two shifts */
+  /* up to count valid shifts (no undercut, pointed tips or low contact) with the smallest
+   * totals, 0..1 in steps of 0.1 */
+  function leastShifts(S, P, N, count) {
+    const valid = [];
+    for (let sum = 0; sum <= 20 && valid.length < count; sum++)
+      for (let a = 0; a <= Math.min(10, sum) && valid.length < count; a++) {
+        const c = sum - a, x = {s: a / 10, p: c / 10};
+        if (c <= 10 && !shiftSet(S, P, x, N).problems.length) valid.push(x);
+      }
+    return valid;
+  }
+  /* smallest module (mm) a tool makes on these exact teeth at their least shifts;
+   * Infinity when none is valid */
+  function teethFloor(S, P, N, make) {
+    let best = Infinity;
+    for (const x of leastShifts(S, P, N, 3)) best = Math.min(best, toolFloor({S, P, N, make}, x) || Infinity);
+    return best;
+  }
+  /* the search's estimate: the floor of a sun and planet of z teeth each (one planet, so
+   * no tip clearance), the smaller gear being what limits the tool */
+  const PER_TEETH = new Map();
+  function floorOfTeeth(method, tool, z) {
+    const key = method + "," + z;
+    if (!PER_TEETH.has(key)) PER_TEETH.set(key, teethFloor(z, z, 1, {method, tool: 1}));
+    return PER_TEETH.get(key) * tool;   /* tool limits scale with the module */
   }
 
   /* planetary only: its gears as made (lib/made_shape.js makes each one) */
@@ -441,17 +522,24 @@
     return FLOORS.get(key);
   }
   const volumeOf = r => r.outerDiameter * r.outerDiameter * r.length;
-  /* of the sized candidates: those that pass, within EFF_BAND of the most efficient, the
-   * smallest box; none pass: the one closest to passing */
-  function pick(cands) {
-    const ok = cands.filter(c => c.ok);
-    if (!ok.length) return cands.reduce((u, w) => (minSf(w.result) > minSf(u.result) ? w : u));
+  /* of the sized candidates: those that pass and fit p.maxDiameter (mm, 0 = none),
+   * within EFF_BAND of the most efficient, the smallest box. None: of those that fit, the
+   * one closest to passing; none fit: the smallest */
+  function pick(cands, maxDiameter) {
+    const fits = c => !(maxDiameter > 0) || c.result.outerDiameter <= maxDiameter + 1e-6;
+    const ok = cands.filter(c => c.ok && fits(c)), room = cands.filter(fits);
+    if (!ok.length && room.length) return room.reduce((u, w) => (minSf(w.result) > minSf(u.result) ? w : u));
+    if (!ok.length) return cands.reduce((u, w) => (w.result.outerDiameter < u.result.outerDiameter ? w : u));
     const top = Math.max(...ok.map(c => c.result.eff.forward));
     return ok.filter(c => c.result.eff.forward >= top - EFF_BAND).reduce((u, w) => (volumeOf(w.result) < volumeOf(u.result) ? w : u));
   }
+  /* p.maxDiameter (mm): the round body across the ring, ears aside. p.sunRootMin (mm):
+   * with the sun as input, its root round the motor shaft, a module floor */
   function autoDesign(p, lock, target) {
     lock = lock || {}; target = target || p.target || 1.5;
-    const floorBy = x => Math.max(p.minModule > 0 ? p.minModule : 0, toolFloor(p, x));
+    const d0 = p.drive || HOUSED_DRIVE, rootMin = d0.inp === "s" && p.sunRootMin > 0 ? p.sunRootMin : 0;
+    const rootFloor = x => (rootMin ? 1.01 * rootMin / Math.max(1e-9, p.S - 2.5 + 2 * x.s) : 0);
+    const floorBy = x => Math.max(p.minModule > 0 ? p.minModule : 0, toolFloor(p, x), rootFloor(x));
     const sizeAt = (x, b) => Object.assign(size(Object.assign({}, p, {shift: x, b, minModule: floorBy(x)}), lock, target), {shiftTried: x});
     let shifts = [p.shift || {s: 0, p: 0}];
     if (p.autoShift) {
@@ -470,15 +558,15 @@
       for (const c of pickd) { const key = c.x.s + "," + c.x.p; if (!seen.has(key)) { seen.add(key); shifts.push(c.x); } }
       if (!shifts.length) shifts = [{s: 0, p: 0}];
     }
-    const cands = shifts.map(x => sizeAt(x, p.b));
-    let best = pick(cands);
-    if (!lock.b) best = pick([best].concat(FACES_MM.map(b => sizeAt(best.shiftTried, b))));
+    const cands = shifts.map(x => sizeAt(x, p.b)), dmax = p.maxDiameter > 0 ? p.maxDiameter : 0;
+    let best = pick(cands, dmax);
+    if (!lock.b) best = pick([best].concat(FACES_MM.map(b => sizeAt(best.shiftTried, b))), dmax);
     best.tried = cands.length;
     best.effBand = EFF_BAND;
     return best;
   }
 
-  const api = {autoDesign, FACES_MM, toolFloor, MEMBERS, MESHED, NAMES, HOUSED_DRIVE, isHousedDrive, DRIVES, ringOf, kOf, inOverOut, shiftSet, meshEtas, bestShifts, assembles, tipsClear,
+  const api = {autoDesign, FACES_MM, EFF_BAND, WITHIN, toolFloor, leastShifts, teethFloor, floorOfTeeth, MEMBERS, MESHED, NAMES, HOUSED_DRIVE, isHousedDrive, DRIVES, ringOf, kOf, inOverOut, shiftSet, meshEtas, bestShifts, assembles, tipsClear,
                search, madeMeshes, toolLimits, smallestModule, carrierPlate, analyse, stageOf, size, minSf};
   root.gbox = root.gbox || {};
   root.gbox.planetary = api;

@@ -25,6 +25,8 @@
   const {SCREWS, screwNamed, screwEdgeOf, PLASTIC_YIELD, holeOf, joint, screwLength} = SC;
   /* clearances, mm (as the split ring's where they mean the same) */
   const L = {pocketPlay: 0.3, axialPlay: 0.2, hubClear: 0.2, ears: 4, outputScrews: 6, hubProud: 1};
+  /* output screw counts to try, most first: a small hub takes fewer */
+  const OUT_COUNTS = [6, 4, 3];
   const DEFAULTS = {smallestWall: 0.8, screwEdge: null};
   const HOLE_DEFAULTS = {ear: {insert: false, xy: 0, through: true, depth: null}, out: {insert: false, xy: 0, through: false, depth: null}};
 
@@ -63,8 +65,11 @@
     const se = sizes.ear, so = sizes.out;
     P.earHole = holeOf(se, specs.ear, lim, Math.max(Math.min(4, 2 * se.d), 1.5 * se.d), b.baseT);
     P.outHole = holeOf(so, specs.out, lim, 1.5 * so.d, 0);
-    /* the hub and top plate under its face: the deepest an output hole can go, less a floor */
-    P.outRoom = b.hubTop - (b.zTop1 - g0(b)) - 1;
+    /* the hub and top plate under its face: the deepest an output hole can go, less a
+     * floor. A small gearbox's hub grows up out of the lip until the hole fits */
+    const floorZ = b.zTop1 - g0(b) + 1;
+    if (P.outHole) P.hubTop = Math.max(b.hubTop, floorZ + P.outHole.depth);
+    P.outRoom = P.hubTop - floorZ;
     if (!P.earHole || !P.outHole) return P;
     P.earT = Math.max(P.earHole.part, se.d * 1.5);
     P.earWidth = Math.max(3 * se.d, se.dk, se.clr + 2 * screwEdgeOf(se, lim));
@@ -72,7 +77,9 @@
     P.earTip = P.earScrewR + Math.max(se.dk / 2, P.earHole.d / 2 + P.earHole.wall);
     /* output holes in the hub, each keeping its wall to the hub edge */
     P.outR = b.hubR - (P.outHole.d / 2 + P.outHole.wall);
-    P.outFits = P.outR > P.outHole.d / 2 + P.outHole.wall / 2 && 2 * P.outR * Math.sin(Math.PI / L.outputScrews) > P.outHole.d + P.outHole.wall;
+    const spaced = n => 2 * P.outR * Math.sin(Math.PI / n) > P.outHole.d + P.outHole.wall;
+    P.outN = OUT_COUNTS.find(spaced) || L.outputScrews;
+    P.outFits = P.outR > P.outHole.d / 2 + P.outHole.wall / 2 && spaced(P.outN);
     P.earScrewLength = screwLength(b.baseT, P.earHole.thread, b.baseT + P.earHole.depth);
     return P;
   }
@@ -86,7 +93,7 @@
       const sizes = {ear: k === "ear" ? s : SCREWS[4], out: k === "out" ? s : SCREWS[4]}, P = place(b, sizes, specs);
       if (!P.earHole || !P.outHole) return null;
       const j = k === "ear" ? joint(s, L.ears, P.earScrewR, T.ring, P.earHole.thread, plasticYield, P.earHole.bearD)
-                            : joint(s, L.outputScrews, P.outR, T.carrier, P.outHole.thread, plasticYield, P.outHole.bearD);
+                            : joint(s, P.outN, P.outR, T.carrier, P.outHole.thread, plasticYield, P.outHole.bearD);
       return {P, j, fits: k === "ear" || P.outFits};
     };
     const pick = k => {
@@ -100,8 +107,8 @@
     else {
       screws.ear = Object.assign({n: L.ears, s: sizes.ear, hole: P.earHole, length: P.earScrewLength, locked: !!e.locked},
                                  joint(sizes.ear, L.ears, P.earScrewR, T.ring, P.earHole.thread, plasticYield, P.earHole.bearD));
-      screws.out = Object.assign({n: L.outputScrews, s: sizes.out, hole: P.outHole, locked: !!o.locked},
-                                 joint(sizes.out, L.outputScrews, P.outR, T.carrier, P.outHole.thread, plasticYield, P.outHole.bearD));
+      screws.out = Object.assign({n: P.outN, s: sizes.out, hole: P.outHole, locked: !!o.locked},
+                                 joint(sizes.out, P.outN, P.outR, T.carrier, P.outHole.thread, plasticYield, P.outHole.bearD));
       if (P.outHole.depth > P.outRoom + 1e-9) problems.push(names.out + ": " + (+P.outHole.depth.toFixed(2)) + " mm holes go deeper than the " + (+P.outRoom.toFixed(2)) + " mm of hub and plate.");
       if (!P.outFits) problems.push(names.out + " (" + sizes.out.name + ") do not fit the " + (+(2 * b.hubR).toFixed(2)) + " mm hub: a smaller screw or a bigger module.");
       for (const [k, f] of [["ear", e], ["out", o]]) {
@@ -112,7 +119,7 @@
     return {layout: P, screws, holes: specs, problems, T};
   }
 
-  const api = {L, DEFAULTS, HOLE_DEFAULTS, stallTorques, base, place, design, PLASTIC_YIELD, plateRimOf: CP.plateRimOf};
+  const api = {L, OUT_COUNTS, DEFAULTS, HOLE_DEFAULTS, stallTorques, base, place, design, PLASTIC_YIELD, plateRimOf: CP.plateRimOf};
   root.gbox = root.gbox || {};
   root.gbox.planetaryHousing = api;
   if (typeof module !== "undefined") module.exports = api;
