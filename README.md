@@ -353,6 +353,12 @@ default), the needle design at a 25% bath picks 92.0%, OD 81 mm, module 0.80 mm,
   (1 + f / 2y while the whole face touches, sqrt(2 f / y) past that) on bending and on
   flank pressure. A long, thin gearbox then fails on its own sag; shown as "Own-weight
   sag" and as a "x K: own-weight sag" line on the checks it raises.
+  Sag is also a check of its own per stage, whatever the load: the tilt across the face
+  against the tip clearance (0.25 module), past which one end of the teeth runs tip into
+  root and the other loses contact.
+- The Size and strength red bar names the worst failing check of the size shown
+  ("Fails at this size: ..."), not only its red row, and says when the driven
+  efficiency is under 5% ("Nearly locks").
 - Housing thicknesses go with the module: the carrier plates (3 mm at module 1), ring 1's
   bottom lip (2 mm), the sleeve (3 mm, at most 1.5 x the ear screw) and its groove
   (1.5 mm, at most 0.75 x the screw), each at least the smallest wall (the plates 0.8

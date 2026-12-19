@@ -869,6 +869,12 @@
     /* face load factor from own-weight sag: the mesh's tilt across the face against the
      * teeth's own give under the load (sagFactor) */
     const Kb = {}; for (const m of MESHED) Kb[m] = Object.assign(sagFactor(sag.mesh[m], (Ft[m] + Fsup[m] * Ks) * Kv[m] / bm, gear), {how: sag.ok ? sag.how[m] : null});
+    /* sag as geometry, whatever the load: past the tip clearance (0.25 module) across the
+     * face, one end of the teeth runs tip into root while the other loses contact */
+    if (sag.ok) for (const [st, mod, ms] of [[1, m1, ["s1", "r1"]], [2, m2, ["s2", "r2"]]]) {
+      const f = Math.max(...ms.map(m => sag.mesh[m])) / mm, c = 0.25 * mod, how = sag.how[ms[0]] === "upright" && sag.how[ms[1]] === "upright" ? "upright" : "sideways";
+      checks.push({name: "Stage " + st + ": own-weight sag across the face", kind: "sag", stress: f, allow: c, sf: f > 0 ? c / f : Infinity, exp: 1, sagHow: how});
+    }
     function bend(name, mem, z, mod, internal, mat, reversed) {
       const Ftm = (Ft[mem] + Fsup[mem] * Ks) * Kv[mem] * Kb[mem].K;
       if (!(Ftm > 0)) return;

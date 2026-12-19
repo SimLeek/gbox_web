@@ -183,6 +183,19 @@ test("housing: carrier plates and ring 1's lip go with the module; the plates' p
   assert.ok(plate && plate.sf >= 1.5, "plate check " + (plate && plate.sf));
 });
 
+test("page: a locked 200 mm face on a 0.2 mm module fails its sag, and the red bar says so", () => {
+  const {ctx, els, S: S0} = motor130(161.8, "0.74 mN*m", "9710 rpm");
+  const ok = S0.result.checks.filter(c => c.kind === "sag");
+  assert.strictEqual(ok.length, 2);
+  assert.ok(ok.every(c => c.sf > 10), "8 mm face: sag far under the tip clearance");
+  els.h.value = "200"; els.h.fire("change");
+  const S = ctx.splitRing.strength(), sag = S.result.checks.filter(c => c.kind === "sag");
+  assert.ok(sag.some(c => c.sf < 0.1), "sag SF " + sag.map(c => c.sf).join(", "));
+  assert.strictEqual(els.sizeerr.hidden, false);
+  assert.match(els.sizeerr.textContent, /^Fails at this size: .+, SF [0-9.]+ \(target 1\.5\)/);
+  assert.match(els.strength.innerHTML, /own-weight sag across the face/);
+});
+
 test("page: Max efficiency keeps the body inside the max diameter", () => {
   const {ctx, els} = motor130(161.8, "0.00074 Nm", "9710 rpm");
   els.dmax.value = "40"; els.dmax.fire("change");
