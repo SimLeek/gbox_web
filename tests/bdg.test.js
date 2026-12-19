@@ -2,7 +2,7 @@
  * as the split ring with no sun 2: sun 1 in, ring 1 fixed, ring 2 out.
  * Matsuki, Nagano, Fujimoto, "Bilateral Drive Gear - A Highly Backdrivable Reduction
  * Gearbox for Robotic Actuators", IEEE/ASME Trans. Mechatronics 24(6), 2019,
- * doi 10.1109/TMECH.2019.2946403. Equations are quoted in README.md. */
+ * doi 10.1109/TMECH.2019.2946403. Equations are quoted in docs/gear_math.md. */
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");

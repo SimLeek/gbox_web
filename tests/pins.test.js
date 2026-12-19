@@ -2,7 +2,6 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const fs = require("fs");
 const path = require("path");
 const M = require("../lib/materials.js");
 const SR = require("../split_ring/split_ring_calc.js");
@@ -80,7 +79,7 @@ test("sun 2 holder: pin from sun 1, sun 2 speed on it, bore weakens the suns by 
 });
 
 test("page: trimmed text, gear and pin materials, actual torque out", () => {
-  const html = fs.readFileSync(path.join(__dirname, "..", "split_ring_viewer.html"), "utf8");
+  const html = require("../split_ring/split_ring_markup.js").html;  /* the designer's markup */
   assert.ok(!/Units OK/.test(html) && !/kept, &#x1F513; sized/.test(html));
   assert.ok(!/designs x drives/.test(html) && !/% eff, within 2%/.test(html));
   assert.match(html, />Gear material<select id="gmat">/);

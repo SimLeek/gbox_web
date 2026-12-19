@@ -1,5 +1,7 @@
-/* Runs the viewer's script in node with a tiny stand-in for the page, so the size
- * and strength wiring can be tested without a browser. With {libraries: true}, the
+/* Mounts the designer (split_ring/split_ring_page.js) in node on a tiny stand-in for its
+ * shadow root, so the size
+ * and strength wiring can be tested without a browser. file is a page that loads the
+ * designer's scripts: split_ring_viewer.html, or index.html (its pop up's script list). With {libraries: true}, the
  * page's CDN scripts (three.js and its STL exporter, fflate, Clipper) load from node_modules
  * at the same version, so the 3D parts and the STL zip can be tested too (no WebGL:
  * nothing is drawn). */
@@ -27,10 +29,6 @@ function el(id) {
     fire(t) { for (const f of this.listeners[t] || []) f({preventDefault() {}}); }, scrollIntoView() {}, remove() {}, prepend() {}, querySelectorAll: () => [],
     get clientWidth() { return 800; }, get clientHeight() { return 600; }};
 }
-for (const m of html.matchAll(/<input id="([^"]+)"([^>]*)>/g)) {
-  const e = el(m[1]), v = /value="([^"]*)"/.exec(m[2]), t = /type="([^"]+)"/.exec(m[2]);
-  if (v) e.value = v[1]; if (t) e.type = t[1]; if (/ checked/.test(m[2])) e.checked = true;
-}
 const ctx = {console, Math, Number, String, Object, Array, JSON, BigInt, isFinite, Error, Set, Map, performance,
   document: {getElementById: el, querySelector: sel => { const m = /data-f="([^"]+)"/.exec(sel); return el("lock-" + m[1]); }},
   localStorage: {getItem: () => saved || null, setItem: (k, v) => { ctx.saved = v; }},
@@ -42,9 +40,15 @@ for (const m of html.matchAll(/<script src="([^"?]+)(?:\?v=[0-9a-f]*)?"><\/scrip
   if (/^(lib|split_ring)\//.test(m[1])) vm.runInContext(fs.readFileSync(path.join(dir, m[1]), "utf8"), ctx, {filename: m[1]});
   else if (libraries) vm.runInContext(fs.readFileSync(npmFile(m[1]), "utf8"), ctx, {filename: m[1]});
 }
+const markup = ctx.gbox.splitRingMarkup.html;
+for (const m of markup.matchAll(/<input id="([^"]+)"([^>]*)>/g)) {
+  const e = el(m[1]), v = /value="([^"]*)"/.exec(m[2]), t = /type="([^"]+)"/.exec(m[2]);
+  if (v) e.value = v[1]; if (t) e.type = t[1]; if (/ checked/.test(m[2])) e.checked = true;
+}
 if (beforeMain) beforeMain(ctx);  /* e.g. take a function out, as an old cached script would lack it */
-const main = html.split("<script>")[1].split("</script>")[0];
-vm.runInContext(main, ctx, {filename: "main"});
+const page = {getElementById: el, querySelector: ctx.document.querySelector};
+const api = ctx.gbox.splitRingPage.mount(page);
+Object.assign(ctx, api.helpers);  /* inner functions some tests check directly */
 return {ctx, el, els};
 }
 module.exports = {load, npmFile};

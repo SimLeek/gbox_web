@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>gbox: gearbox designer</title>
+<meta name="description" content="Design 3D printable gearboxes in the browser: tooth counts, strength, heat and STL files.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--soft:light-dark(#5b6570,#a3adb8);--line:light-dark(#dfe3e7,#2a3138);--panel:light-dark(#f4f6f8,#171d23);--yel:#ffd84a;--bad:light-dark(#c62f35,#ff6b70)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif}
+body:has(dialog[open]){overflow:hidden}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;margin:0 0 6px;font-weight:700}
+h2{font-size:22px;line-height:1.15;margin:0}
+p{margin:0}
+.sub{color:var(--soft)}
+a{color:inherit}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.card{display:grid;grid-template-columns:72px 1fr;gap:6px 16px;align-items:center;padding:16px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.card svg{grid-row:span 2}
+.card button{grid-column:1/-1}
+button{font:inherit;font-weight:600;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;min-height:44px;padding:6px 16px;cursor:pointer}
+button.go{background:var(--yel);color:#101418;border-color:#e0b800}
+:focus-visible{outline:3px solid #c99a00;outline-offset:2px}
+.err{padding:8px 10px;border-radius:4px;background:color-mix(in srgb,var(--bad) 16%,var(--bg));color:var(--ink);font-size:14px}
+.err[hidden]{display:none}
+dialog{width:calc(100vw - 24px);height:calc(100dvh - 24px);max-width:1440px;max-height:none;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+dialog[open]{display:flex;flex-direction:column}
+dialog::backdrop{background:rgb(0 0 0 / .55)}
+.dlgbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 6px 6px 16px;border-bottom:1px solid var(--line)}
+.dlgbar button{min-width:44px;padding:0;font-size:24px;line-height:1}
+.dlgbody{flex:1;overflow:auto}
+.dlgbody>p{padding:20px}
+</style>
+</head>
+<body>
+<div id="pageerr" class="err" hidden></div>
+<header class="band" style="padding-bottom:0"><div class="wrap">
+  <h1>gbox</h1>
+  <p class="sub">Gearboxes you can print. Strength, heat, STL.</p>
+</div></header>
+
+<main class="band"><div class="wrap cards">
+  <article class="card">
+    <!-- Planetary icon, kept for the planetary gearbox card:
+    <svg viewBox="0 0 72 72" width="72" height="72" aria-hidden="true">
+      <circle cx="36" cy="36" r="32" fill="none" stroke="currentColor" stroke-width="5"/>
+      <circle cx="36" cy="36" r="9" fill="#ffd84a" stroke="currentColor" stroke-width="2"/>
+      <circle cx="36" cy="16" r="9" fill="none" stroke="currentColor" stroke-width="2"/>
+      <circle cx="53.3" cy="46" r="9" fill="none" stroke="currentColor" stroke-width="2"/>
+      <circle cx="18.7" cy="46" r="9" fill="none" stroke="currentColor" stroke-width="2"/>
+    </svg>
+    -->
+    <!-- Split ring: two stacked cylinders (ring 1 under ring 2) seen from 45 degrees up, so a
+         round face shows as an ellipse 0.707 as tall; the planetary drawing is squashed the
+         same way onto the top face. -->
+    <svg viewBox="0 0 72 72" width="72" height="72" aria-hidden="true">
+      <path d="M8 23 V49 A28 19.8 0 0 0 64 49 V23 Z" fill="currentColor" fill-opacity=".14" stroke="currentColor" stroke-width="2"/>
+      <path d="M8 36 A28 19.8 0 0 0 64 36" fill="none" stroke="currentColor" stroke-width="2"/>
+      <ellipse cx="36" cy="23" rx="28" ry="19.8" style="fill:var(--panel)"/>
+      <g transform="translate(36 23) scale(0.875 0.6187) translate(-36 -36)">
+        <circle cx="36" cy="36" r="32" fill="none" stroke="currentColor" stroke-width="5"/>
+        <circle cx="36" cy="36" r="9" fill="#ffd84a" stroke="currentColor" stroke-width="2"/>
+        <circle cx="36" cy="16" r="9" fill="none" stroke="currentColor" stroke-width="2"/>
+        <circle cx="53.3" cy="46" r="9" fill="none" stroke="currentColor" stroke-width="2"/>
+        <circle cx="18.7" cy="46" r="9" fill="none" stroke="currentColor" stroke-width="2"/>
+      </g>
+    </svg>
+    <h2>Split ring</h2>
+    <p class="sub">Compound planetary. High ratio, one box.</p>
+    <button type="button" class="go" data-open="split-ring">Open designer</button>
+  </article>
+</div></main>
+
+<footer class="band sub" style="padding-top:0"><div class="wrap" style="display:flex;gap:20px">
+  <a href="https://github.com/SimLeek/gbox_web/tree/main/docs">Docs</a>
+  <a href="https://github.com/SimLeek/gbox_web">Code</a>
+</div></footer>
+
+<dialog id="split-ring" aria-label="Split ring gearbox designer">
+  <div class="dlgbar"><b>Split ring gearbox</b><button type="button" data-close aria-label="Close" title="Close (Esc)">&times;</button></div>
+  <div id="split-ring-err" class="err" hidden></div>
+  <div id="split-ring-host" class="dlgbody"><p class="sub">Loading</p></div>
+</dialog>
+
+<!-- Loaded on first open, in this order (later scripts use earlier ones). The same list
+     as split_ring_viewer.html; npm run stamp keeps the ?v= hashes current. -->
+<template id="split-ring-scripts">
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/exporters/STLExporter.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
+<script src="lib/units.js?v=e47b57ce5c"></script>
+<script src="lib/materials.js?v=1553c7698f"></script>
+<script src="lib/gear_strength.js?v=c085352e57"></script>
+<script src="lib/housing.js?v=b171bfb5e4"></script>
+<script src="lib/profile_shift.js?v=81f560a79a"></script>
+<script src="lib/made_shape.js?v=532fe64a57"></script>
+<script src="lib/gear_losses.js?v=b8cdb085a5"></script>
+<script src="lib/stl.js?v=eab4ed65de"></script>
+<script src="lib/sleeve.js?v=62c928cf76"></script>
+<script src="split_ring/split_ring_calc.js?v=b77ae21d00"></script>
+<script src="split_ring/split_ring_housing.js?v=9d7650e3d7"></script>
+<script src="split_ring/split_ring_assembly.js?v=4e3a5566e5"></script>
+<script src="split_ring/split_ring_report.js?v=8f0794a489"></script>
+<script src="split_ring/split_ring_shaft.js?v=ff3b8c0205"></script>
+<script src="split_ring/split_ring_markup.js?v=7400a0fc0c"></script>
+<script src="split_ring/split_ring_page.js?v=ad37e6d98e"></script>
+</template>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const showError = (bar, text) => { bar.hidden = false; bar.textContent = text; };
+window.addEventListener("error", e => showError($("pageerr"), "Page error: " + (e.message || String(e.error))));
+
+/* Each designer: its dialog, script list and how it mounts. mount returns the designer's
+ * API (for split ring, the same object as window.splitRing), kept in designers[name].api
+ * so this page can drive it later, e.g. from a clicked part. */
+const designers = {
+  "split-ring": {scripts: "split-ring-scripts", mount: host => window.gbox.splitRingPage.mountIn(host)}
+};
+
+/* Adds the template's scripts to the page. async = false runs them in list order while
+ * they still download side by side. */
+function loadScripts(template) {
+  const sources = Array.from(template.content.querySelectorAll("script"), s => s.getAttribute("src"));
+  return Promise.all(sources.map(src => new Promise((resolve, reject) => {
+    const tag = document.createElement("script");
+    tag.src = src; tag.async = false;
+    tag.onload = resolve;
+    tag.onerror = () => reject(new Error("could not load " + src));
+    document.head.appendChild(tag);
+  })));
+}
+
+/* the address shows the open designer, so it can be linked; a browser that refuses (some
+ * file:// pages) just keeps the old address */
+function setHash(hash) {
+  try { history.replaceState(null, "", hash || location.pathname + location.search); } catch (e) { /* address only */ }
+}
+
+function openDesigner(name) {
+  const designer = designers[name], dialog = $(name), err = $(name + "-err"), host = $(name + "-host");
+  if (!dialog.open) dialog.showModal();
+  setHash("#" + name);
+  if (designer.loading) return designer.loading;
+  err.hidden = true;
+  designer.loading = loadScripts($(designer.scripts))
+    .then(() => { host.textContent = ""; designer.api = designer.mount(host); return designer.api; })
+    .catch(e => { designer.loading = null; showError(err, "Designer did not load: " + e.message + ". Check the connection, then close and open it again."); });
+  return designer.loading;
+}
+
+for (const button of document.querySelectorAll("[data-open]")) button.addEventListener("click", () => openDesigner(button.dataset.open));
+for (const name of Object.keys(designers)) {
+  const dialog = $(name);
+  dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => { if (location.hash === "#" + name) setHash(""); });
+}
+/* a link to index.html#split-ring opens with the designer up */
+const linked = location.hash.slice(1);
+if (designers[linked]) openDesigner(linked);
+window.gboxSite = {designers, open: openDesigner};
+}
+</script>
+</body>
+</html>
