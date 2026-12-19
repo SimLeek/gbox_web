@@ -1,13 +1,16 @@
 # gbox_web
 
 Designs 3D printable gearboxes in the browser: tooth counts, strength, heat, and STL
-files for every part. The first type is the split ring (compound planetary): sun 1
-drives planet P1 inside a fixed ring 1, and each P1 is joined to a planet P2 that
-drives ring 2.
+files for every part. Two types so far:
+
+- Split ring (compound planetary): sun 1 drives planet P1 inside a fixed ring 1, and each
+  P1 is joined to a planet P2 that drives ring 2. High ratios in one box.
+- Planetary: one stage of sun, planets and ring, about 3:1 to 10:1. Housing and STL files
+  for sun in, ring held, carrier out for now.
 
 ## Use it
 
-Open `index.html` and press Open designer. The designer opens in a pop up over the
+Open `index.html` and press Open designer on a card. The designer opens in a pop up over the
 page. On GitHub Pages: https://simleek.github.io/gbox_web/
 
 ## Develop

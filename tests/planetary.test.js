@@ -1,0 +1,119 @@
+/* node --test tests/ : the planetary gearbox (planetary/): ratio, search, checks, sizing,
+ * housing, and its page mounted without a browser */
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const path = require("path");
+const PL = require("../planetary/planetary_calc.js");
+const PH = require("../planetary/planetary_housing.js");
+const MA = require("../lib/materials.js");
+const GS = require("../lib/gear_strength.js");
+const {load} = require("./page_shim.js");
+
+const petg = MA.resolve("PETG (Ultimaker)");
+const base = Object.assign({S: 12, P: 12, N: 3, m: 1.5, b: 8, t: 3, drive: PL.HOUSED_DRIVE, Tout: 2, rpm: 200, mu: 0.04, gearMat: petg, target: 1.5,
+                            ambient: 25, heatLimit: petg.heat, housingH: 10, shift: {s: 0.4, p: 0.5}});
+
+test("sun in, ring held, carrier out is 1 + R/S; every drive follows the speed equations", () => {
+  for (const [S, P] of [[12, 12], [12, 18], [9, 30]]) {
+    const R = PL.ringOf(S, P), k = PL.kOf(S, P);
+    assert.ok(Math.abs(PL.inOverOut(k, PL.HOUSED_DRIVE) - (1 + R / S)) < 1e-12);
+    assert.ok(Math.abs(PL.inOverOut(k, {inp: "s", fix: "c", out: "r"}) + R / S) < 1e-12, "star: -R/S");
+    assert.ok(Math.abs(PL.inOverOut(k, {inp: "r", fix: "s", out: "c"}) - (1 + S / R)) < 1e-12, "ring in, sun held: 1 + S/R");
+  }
+  assert.equal(PL.DRIVES.length, 6);
+});
+
+test("search lists only planets that assemble and clear, closest first", () => {
+  const out = PL.search({target: 5, N: 3, lo: 8, hi: 40, count: 20});
+  assert.ok(out.length > 5);
+  for (const r of out) {
+    assert.ok(PL.assembles(r.S, r.P, 3) && PL.tipsClear(r.S, r.P, 3), r.S + "-" + r.P);
+    assert.equal(r.R, r.S + 2 * r.P);
+  }
+  assert.equal(out[0].off, 0, "an exact 5:1 exists (12-18-48)");
+  const fixed = PL.search({target: 5, N: 3, lo: 8, hi: 40, sun: 12, count: 5});
+  assert.ok(fixed.every(r => r.S === 12));
+});
+
+test("checks use the shared formulas: the ring mesh's Hertz term is (1 - P/R), not (1 + R/S)", () => {
+  const r = PL.analyse(base), c = r.checks.find(x => x.name === "Planet / ring mesh: surface");
+  const R = PL.ringOf(base.S, base.P), Ft = r.Ft.r * r.Kv.r;
+  const expect = GS.contactStress(Ft, base.b * 1e-3, base.m * 1e-3, base.P, R, true, petg, petg);
+  assert.ok(Math.abs(c.stress - expect) / expect < 1e-12);
+  const u = R / base.P, hertzU = (u - 1) / u;
+  assert.ok(Math.abs(hertzU - (1 - base.P / R)) < 1e-12);
+});
+
+test("losses: efficiency under 1, the output torque is what was asked, the input pays the losses", () => {
+  const r = PL.analyse(base);
+  assert.ok(r.eff.forward > 0.9 && r.eff.forward < 1, "eff " + r.eff.forward);
+  assert.ok(Math.abs(r.torqueOut - 2) < 1e-9);
+  assert.ok(r.torqueIn > 2 / 4 && r.torqueIn < 2 / 4 / 0.9);
+  const lossless = PL.analyse(Object.assign({}, base, {mu: 0}));
+  assert.ok(Math.abs(lossless.torqueIn - 0.5) < 1e-6, "ideal: out / 4, plus only air drag");
+});
+
+test("sizing reaches the target on every check it can size, and only just", () => {
+  const s = PL.size(base, {}, 1.5);
+  assert.ok(s.ok, "sized design passes");
+  const worst = PL.minSf(s.result);
+  assert.ok(worst >= 1.5 - 1e-6 && worst < 1.5 * 1.01, "worst " + worst);
+  const smaller = PL.analyse(Object.assign({}, s.params, {m: s.params.m * 0.97}));
+  assert.ok(PL.minSf(smaller) < 1.5, "3% smaller fails");
+});
+
+test("pins: auto picks a pin that keeps the pin and its bore at the target", () => {
+  const r = PL.analyse(base), pin = r.checks.find(c => c.kind === "pin"), bore = r.checks.find(c => c.name === "Planet on pin: bearing pressure");
+  assert.ok(r.carrier.auto && r.carrier.d > 0);
+  assert.ok(pin.sf >= 1.5 && bore.sf >= 1.5);
+});
+
+test("housing: screws sized for the output stuck, holes fit, no problems for a sized design", () => {
+  const s = PL.size(base, {}, 1.5), q = s.params, a = s.result, sh = a.shift;
+  const plate = PL.carrierPlate(q.S, q.P, q.m, sh, a.carrier.d);
+  const T = PH.stallTorques(q.S, q.P, a.torqueIn);
+  assert.ok(Math.abs(T.carrier - a.torqueIn * 4) < 1e-9 && Math.abs(T.ring - a.torqueIn * 3) < 1e-9);
+  const H = PH.design({S: q.S, P: q.P, N: q.N, m: q.m, x: sh.x, b: q.b, t: q.t, pin: a.carrier.d, plate, shaftR: 1}, T, 1.5);
+  assert.deepEqual(H.problems, []);
+  assert.ok(H.screws.ear.sf >= 1.5 && H.screws.out.sf >= 1.5);
+  const P = H.layout;
+  assert.ok(P.lipBore < plate.rOut && P.pocket < P.Ro && P.outR > 0 && P.earScrewR > P.Ro);
+});
+
+test("the stage interface for chaining: ratio, speeds, torques, size", () => {
+  const r = PL.analyse(base), st = r.stage;
+  assert.equal(st.type, "planetary");
+  assert.ok(Math.abs(st.ratio - 4) < 1e-12 && Math.abs(st.outputRpm - 50) < 1e-9);
+  assert.ok(st.outerDiameter > 0 && st.length > base.b && st.torqueOut === r.torqueOut);
+});
+
+test("the page mounts from the landing page's planetary script list and sizes the default design", () => {
+  const {ctx, els} = load(path.join(__dirname, "..", "index.html"), null, null, {markup: "planetaryMarkup", page: "planetaryPage"});
+  const api = ctx.planetaryPage, S = api.strength();
+  assert.ok(S && S.result, "sized");
+  assert.equal(S.params.S, 12); assert.equal(S.params.P, 12);
+  assert.ok(PL.minSf(S.result) >= 1.5 - 1e-6);
+  assert.match(els.bigratio.textContent.replace(/ /g, ""), /^4:1$/);
+  assert.match(els.strength.innerHTML, /Ring wall/);
+  assert.ok(S.housing && S.housing.screws.ear, "housed drive has its screws");
+  els.tgt.value = "5"; els.sn.value = "3"; els.lo.value = "9"; els.hi.value = "30"; els.hr.checked = true; els.wt.value = "0";
+  const res = api.search();
+  assert.ok(res.length && res[0].off === 0);
+  api.loadResult(0);
+  assert.equal(api.strength().params.S + "-" + api.strength().params.P, res[0].S + "-" + res[0].P);
+});
+
+test("STL files: every part a closed solid, planets three-fold alike, bought screws left out", () => {
+  const {ctx} = load(path.join(__dirname, "..", "index.html"), null, null, {markup: "planetaryMarkup", page: "planetaryPage", libraries: true});
+  const list = ctx.planetaryPage.stlParts(), files = list.map(p => p.file);
+  for (const f of ["sun", "planet_1", "planet_2", "planet_3", "ring", "base", "carrier_plate_bottom", "carrier_plate_top", "carrier_pin_1"]) assert.ok(files.includes(f), f);
+  for (const p of list) assert.ok(p.check.closed && p.check.volume > 0, p.file);
+  const vol = f => list.find(p => p.file === f).check.volume;
+  assert.ok(Math.abs(vol("planet_1") - vol("planet_3")) < 1e-6 * vol("planet_1"));
+  assert.ok(!files.some(f => /screw/.test(f)));
+  const out = ctx.planetaryPage.exportStl();
+  assert.ok(out && out.files["parts.csv"] && out.files["assembly.html"] && out.files["design/design.json"]);
+  const design = JSON.parse(Buffer.from(out.files["design/design.json"]).toString());
+  assert.equal(design.format, "gbox_web planetary design");
+});
