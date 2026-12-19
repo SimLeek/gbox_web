@@ -22,7 +22,7 @@
   const U = root.gbox || {};
   const SC = typeof module !== "undefined" ? require("../lib/screws.js") : U.screws;
   const CP = typeof module !== "undefined" ? require("../lib/carrier_pins.js") : U.carrierPins;
-  const {SCREWS, screwNamed, screwEdgeOf, PLASTIC_YIELD, holeOf, joint, screwLength} = SC;
+  const {SCREWS, INSERTS, autoScrew, chosenScrew, screwNamed, screwEdgeOf, PLASTIC_YIELD, holeOf, joint, screwLength} = SC;
   /* clearances, mm (as the split ring's where they mean the same) */
   const L = {pocketPlay: 0.3, axialPlay: 0.2, hubClear: 0.2, ears: 4, outputScrews: 6, hubProud: 1};
   /* output screw counts to try, most first: a small hub takes fewer */
@@ -89,34 +89,38 @@
     const b = base(g), problems = b.problems.slice(), specs = {};
     for (const k of ["ear", "out"]) specs[k] = Object.assign({}, HOLE_DEFAULTS[k], g.holes && g.holes[k]);
     const locked = {ear: g.screws ? screwNamed(g.screws.ear) : null, out: g.screws ? screwNamed(g.screws.out) : null};
-    const tryOne = (k, s) => {
-      const sizes = {ear: k === "ear" ? s : SCREWS[4], out: k === "out" ? s : SCREWS[4]}, P = place(b, sizes, specs);
+    const tappedSpec = k => Object.assign({}, specs[k], {insert: false});
+    /* one joint at a time; the other gets tapped M2 holes, which do not change it */
+    const judge = k => (s, tapped) => {
+      const sizes = {ear: k === "ear" ? s : SCREWS[4], out: k === "out" ? s : SCREWS[4]};
+      const sp = {ear: k === "ear" && !tapped ? specs.ear : tappedSpec("ear"), out: k === "out" && !tapped ? specs.out : tappedSpec("out")};
+      const P = place(b, sizes, sp);
       if (!P.earHole || !P.outHole) return null;
       const j = k === "ear" ? joint(s, L.ears, P.earScrewR, T.ring, P.earHole.thread, plasticYield, P.earHole.bearD)
                             : joint(s, P.outN, P.outR, T.carrier, P.outHole.thread, plasticYield, P.outHole.bearD);
-      return {P, j, fits: k === "ear" || P.outFits};
+      return {fits: k === "ear" || P.outFits, sf: j.sf};
     };
-    const pick = k => {
-      if (locked[k]) return {s: locked[k], locked: true, found: true};
-      for (const s of SCREWS) { const r = tryOne(k, s); if (r && r.fits && r.j.sf >= target) return {s, found: true}; }
-      return {s: SCREWS[SCREWS.length - 1], found: false};
-    };
-    const e = pick("ear"), o = pick("out"), sizes = {ear: e.s, out: o.s}, P = place(b, sizes, specs);
-    const names = {ear: "Ring ear screws", out: "Output screws"}, screws = {};
-    if (!P.earHole || !P.outHole) problems.push("No heat-set insert listed for these screw sizes: untick Inserts.");
-    else {
-      screws.ear = Object.assign({n: L.ears, s: sizes.ear, hole: P.earHole, length: P.earScrewLength, locked: !!e.locked},
-                                 joint(sizes.ear, L.ears, P.earScrewR, T.ring, P.earHole.thread, plasticYield, P.earHole.bearD));
-      screws.out = Object.assign({n: P.outN, s: sizes.out, hole: P.outHole, locked: !!o.locked},
-                                 joint(sizes.out, P.outN, P.outR, T.carrier, P.outHole.thread, plasticYield, P.outHole.bearD));
-      if (P.outHole.depth > P.outRoom + 1e-9) problems.push(names.out + ": " + (+P.outHole.depth.toFixed(2)) + " mm holes go deeper than the " + (+P.outRoom.toFixed(2)) + " mm of hub and plate.");
-      if (!P.outFits) problems.push(names.out + " (" + sizes.out.name + ") do not fit the " + (+(2 * b.hubR).toFixed(2)) + " mm hub: a smaller screw or a bigger module.");
-      for (const [k, f] of [["ear", e], ["out", o]]) {
-        if (!f.found) problems.push(names[k] + ": no size from " + SCREWS[0].name + " to " + SCREWS[SCREWS.length - 1].name + " reaches SF " + target + ".");
-        else if (screws[k].sf < target * (1 - 1e-9)) problems.push(names[k] + ": " + sizes[k].name + " holds SF " + (+screws[k].sf.toFixed(2)) + ", under the target " + target + ".");
-      }
+    const names = {ear: "Ring ear screws", out: "Output screws"}, notes = [], used = {};
+    /* auto, or a chosen size stepped down when it does not fit (lib/screws.js) */
+    const pick = k => (locked[k] ? chosenScrew(judge(k), target, locked[k], !!specs[k].insert) : autoScrew(judge(k), target, !!specs[k].insert));
+    const e = pick("ear"), o = pick("out"), sizes = {ear: e.s, out: o.s};
+    for (const [k, f] of [["ear", e], ["out", o]]) {
+      used[k] = f.tapped ? tappedSpec(k) : specs[k];
+      if (f.stepped) notes.push(names[k] + ": " + f.stepped.name + " does not fit, so " + f.s.name + (f.tapped ? " in tapped holes." : "."));
+      else if (f.tapped) notes.push(names[k] + ": " + (!f.locked || INSERTS[f.s.name] ? "no heat-set insert fits" : "no " + f.s.name + " heat-set insert listed") + ", so tapped " + f.s.name + " holes.");
     }
-    return {layout: P, screws, holes: specs, problems, T};
+    const P = place(b, sizes, used), screws = {};
+    screws.ear = Object.assign({n: L.ears, s: sizes.ear, hole: P.earHole, length: P.earScrewLength, locked: !!e.locked},
+                               joint(sizes.ear, L.ears, P.earScrewR, T.ring, P.earHole.thread, plasticYield, P.earHole.bearD));
+    screws.out = Object.assign({n: P.outN, s: sizes.out, hole: P.outHole, locked: !!o.locked},
+                               joint(sizes.out, P.outN, P.outR, T.carrier, P.outHole.thread, plasticYield, P.outHole.bearD));
+    if (P.outHole.depth > P.outRoom + 1e-9) problems.push(names.out + ": " + (+P.outHole.depth.toFixed(2)) + " mm holes go deeper than the " + (+P.outRoom.toFixed(2)) + " mm of hub and plate.");
+    if (!P.outFits) problems.push(names.out + " (" + sizes.out.name + ") do not fit the " + (+(2 * b.hubR).toFixed(2)) + " mm hub" + (o.locked ? ": a smaller screw, or unlock it." : ", even " + SCREWS[0].name + ": a bigger module."));
+    for (const [k, f] of [["ear", e], ["out", o]]) {
+      if (!f.found && f.fits) problems.push(names[k] + ": no size from " + SCREWS[0].name + " to " + SCREWS[SCREWS.length - 1].name + " reaches SF " + target + ".");
+      else if (f.locked && screws[k].sf < target * (1 - 1e-9)) problems.push(names[k] + ": " + sizes[k].name + " holds SF " + (+screws[k].sf.toFixed(2)) + ", under the target " + target + ": a bigger screw, or unlock it.");
+    }
+    return {layout: P, screws, holes: used, problems, notes, T};
   }
 
   const api = {L, OUT_COUNTS, DEFAULTS, HOLE_DEFAULTS, stallTorques, base, place, design, PLASTIC_YIELD, plateRimOf: CP.plateRimOf};

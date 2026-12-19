@@ -175,6 +175,8 @@ function renderStrength() {
     if (S.shaft) holeErrs.push(...S.shaft.problems);
   }
   bar("sizeerr", sizeErrs); bar("holeerr", holeErrs);
+  const notes = S && S.housing ? S.housing.notes || [] : [];
+  $("holenote").hidden = !notes.length; $("holenote").textContent = notes.join(" ");
   $("housemsg").textContent = S && !S.housing ? "Housing and STL files: sun in, ring held, carrier out only for now. This drive shows its numbers." : "Housing: sun in, ring held, carrier out.";
   if (!S) { ul.innerHTML = "<li><span>Needs a valid design, drive and torque.</span><span></span></li>"; return; }
   const a = S.result, q = S.params, tgt = q.target, Nm = v => UN.format(Math.abs(v), "torque", UNIT.tout || UNIT.tin, 4), mm = v => UN.format(v, "length", UNIT.m, 4);

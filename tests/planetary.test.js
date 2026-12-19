@@ -187,3 +187,22 @@ test("the reported 130 motor state: max diameter search, a turning carrier, outp
   assert.equal(api.search().length, 0);
   assert.match(els.msg.textContent, /Smallest: 18-18-54 at 26\.\d+ mm/);
 });
+
+test("the reported 0.2 mm nozzle state: a chosen M2 that overlaps on the hub steps down, auto inserts fall back to tapped holes", () => {
+  const {ctx, els} = load(path.join(__dirname, "..", "index.html"), null, null, {markup: "planetaryMarkup", page: "planetaryPage"});
+  const api = ctx.planetaryPage;
+  els.s.value = "18"; els.p.value = "18"; els.n.value = "3"; els.tin.value = "0.8 mNm"; els.make.value = "print"; els.tool.value = "0.2"; els.rpm.value = "10000 rpm";
+  els.gmat.value = "PETG (Ultimaker)"; els.xbest.checked = true; els.dmax.value = "25"; els.oscr.value = "M2";
+  api.setLock("tin", true); api.setLock("h", false); api.setLock("m", false); api.setLock("t", false);
+  api.refresh();
+  let S = api.strength(), H = S.housing;
+  assert.ok(S.ok && S.result.outerDiameter <= 25, "OD " + S.result.outerDiameter);
+  assert.ok(H.layout.outFits && H.screws.out.s.d < 2, "stepped down to " + H.screws.out.s.name);
+  assert.match(els.holenote.textContent, /^Output screws: M2 does not fit, so M1(\.\d)?\.$/);
+  assert.equal(els.holeerr.textContent || "", "");
+  els.oscr.value = ""; els.oins.checked = true; els.eins.checked = true;
+  api.refresh();
+  S = api.strength(); H = S.housing;
+  assert.ok(H.layout.outFits && !H.problems.length, H.problems.join(" "));
+  assert.match(els.holenote.textContent, /Output screws: no heat-set insert fits, so tapped M1(\.\d)? holes\./);
+});

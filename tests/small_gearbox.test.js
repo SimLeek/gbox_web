@@ -303,3 +303,16 @@ test("page: the search box's shaft is the input shaft's size, and a root min too
   assert.strictEqual(best.length, 0);
   assert.match(els.msg.textContent, /^None leave sun 1 its 15 mm root min in 25 mm/);
 });
+
+test("screws: a chosen size too big to fit steps down to the largest that fits, and inserts that cannot fit give tapped holes", () => {
+  const big = SH.design(Object.assign({}, G0, {screws: {out: "M12"}}), torque(1), 1.5);
+  assert.strictEqual(big.screws.out.s.name, "M6");
+  assert.deepStrictEqual(big.notes, ["Output screws: M12 does not fit, so M6."]);
+  assert.ok(!big.problems.length && big.screws.out.locked);
+  const tiny = Object.assign({}, G0, {m1: 0.4, m2: 0.4 * 20 / 36, pinCircleRadius: 4, pin: 1, t: 0.8, holes: {ear: {insert: true}, out: {insert: true}}});
+  const d = SH.design(tiny, {r1: -0.003, r2: 0.003}, 1.5);
+  assert.strictEqual(d.screws.out.s.name, "M1");
+  assert.strictEqual(d.holes.out.insert, false);
+  assert.deepStrictEqual(d.notes, ["Output screws: no heat-set insert fits, so tapped M1 holes."]);
+  assert.ok(!d.problems.some(t => /Output/.test(t)), d.problems.join(" "));
+});

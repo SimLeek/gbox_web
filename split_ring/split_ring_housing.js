@@ -59,7 +59,7 @@
   const DEFAULTS = {smallestWall: 0.8, screwEdge: null};
   const SC = typeof module !== "undefined" ? require("../lib/screws.js") : (root.gbox || {}).screws;
   /* screws, inserts, holes and joints: shared by every gearbox page (lib/screws.js) */
-  const {SCREWS, screwNamed, screwEdgeOf, STEEL_YIELD, SHEAR_OF_YIELD, PLASTIC_YIELD, INSERTS, LENGTHS, FLOOR, floor4, holeOf, counterboreDiameter, counterboreDepth, screwLength, joint} = SC;
+  const {SCREWS, autoScrew, chosenScrew, screwNamed, screwEdgeOf, STEEL_YIELD, SHEAR_OF_YIELD, PLASTIC_YIELD, INSERTS, LENGTHS, FLOOR, floor4, holeOf, counterboreDiameter, counterboreDepth, screwLength, joint} = SC;
 
   const isSun1InRing1HeldRing2Out = d => !!d && d.inp === "s1" && d.fix === "r1" && d.out === "r2";
   const limitsOf = g => {
@@ -237,20 +237,28 @@
     target = target || 1.5;
     const b = base(g), problems = b.problems.slice(), sp = holeSpecsOf(g);
     const locked = {ear: g.screws ? screwNamed(g.screws.ear) : null, out: g.screws ? screwNamed(g.screws.out) : null};
-    const pick = (k, ok) => {
-      if (locked[k]) return {s: locked[k], found: true, locked: true};
-      for (const s of SCREWS) if (ok(s)) return {s, found: true};
-      return {s: SCREWS[SCREWS.length - 1], found: false};
-    };
     const M3 = screwNamed("M3");
     /* sizes are picked with the default depths, so a shallow hole the user set shows as
      * its own problem rather than pushing the screw size up */
     const pickSpecs = {ear: Object.assign({}, sp.ear, {depth: null}), out: Object.assign({}, sp.out, {depth: null})};
-    /* the ear and output joints do not depend on each other, so one pass each */
-    const e = pick("ear", s => { const r = trial(b, g.t, {ear: s, out: M3}, T, plasticYield, pickSpecs); return !r.noInsert.includes("ear") && !r.fitEar.length && r.ear.sf >= target; });
-    const o = pick("out", s => { const r = trial(b, g.t, {ear: M3, out: s}, T, plasticYield, pickSpecs); return !r.noInsert.includes("out") && !r.fitOut.length && r.out.sf >= target; });
-    const sizes = {ear: e.s, out: o.s};
-    const r = trial(b, g.t, sizes, T, plasticYield, sp), P = r.P;
+    const tappedOf = (specs, k) => Object.assign({}, specs, {[k]: Object.assign({}, specs[k], {insert: false})});
+    /* the ear and output joints do not depend on each other, so one each (lib/screws.js
+     * autoScrew: as asked, else tapped in place of inserts, else the strongest that fits) */
+    const judge = k => (s, tapped) => {
+      const r = trial(b, g.t, k === "ear" ? {ear: s, out: M3} : {ear: M3, out: s}, T, plasticYield, tapped ? tappedOf(pickSpecs, k) : pickSpecs);
+      return {fits: !r.noInsert.includes(k) && !(k === "ear" ? r.fitEar : r.fitOut).length, sf: r[k].sf};
+    };
+    /* auto, or a chosen size stepped down when it does not fit (lib/screws.js) */
+    const pick = k => (locked[k] ? chosenScrew(judge(k), target, locked[k], !!sp[k].insert) : autoScrew(judge(k), target, !!sp[k].insert));
+    const e = pick("ear"), o = pick("out"), sizes = {ear: e.s, out: o.s}, notes = [];
+    let used = sp;
+    for (const [k, f] of [["ear", e], ["out", o]]) {
+      const nm = k === "ear" ? "Ring 1 ear screws" : "Output screws";
+      if (f.tapped) used = tappedOf(used, k);
+      if (f.stepped) notes.push(nm + ": " + f.stepped.name + " does not fit, so " + f.s.name + (f.tapped ? " in tapped holes." : "."));
+      else if (f.tapped) notes.push(nm + ": " + (!f.locked || INSERTS[f.s.name] ? "no heat-set insert fits" : "no " + f.s.name + " heat-set insert listed") + ", so tapped " + f.s.name + " holes.");
+    }
+    const r = trial(b, g.t, sizes, T, plasticYield, used), P = r.P;
     const names = {ear: "Ring 1 ear screws", out: "Output screws"};
     /* problems from the hole settings (XY, depth, through all, inserts): shown with them.
      * Edge room and screw size problems come from screw edge and torque */
@@ -273,11 +281,11 @@
     }
     if (!P.earScrewLength && P.earHole.depth > 0) holeProblems.push(names.ear + ": no standard " + sizes.ear.name + " length fits the " + n2(P.earHole.fromEntry) +
       " mm blind holes" + (P.earScrewShortest ? " (" + sizes.ear.name + " \u00d7 " + P.earScrewShortest + " mm bottoms out); deepen to " + n2(P.footThickness + P.earScrewShortest) + " mm" : "") + " or tick Through all.");
-    for (const [k, f] of [["ear", e], ["out", o]]) if (!f.found) problems.push(names[k] + ": no size from " + SCREWS[0].name + " to " + SCREWS[SCREWS.length - 1].name + " fits and reaches SF " + target + ".");
+    for (const [k, f] of [["ear", e], ["out", o]]) if (!f.found) problems.push(names[k] + ": no size from " + SCREWS[0].name + " to " + SCREWS[SCREWS.length - 1].name + (f.fits ? " reaches SF " + target + "." : " fits."));
     problems.push(...holeProblems);
     return {layout: P, screws: {ear: Object.assign({n: L.segments, s: sizes.ear, hole: P.earHole, length: P.earScrewLength, locked: !!e.locked}, r.ear),
                                 out: Object.assign({n: L.outputScrews, s: sizes.out, hole: P.outHole, locked: !!o.locked}, r.out)},
-            holes: sp, minWall: minWall(b, sizes.ear), wallRaised: P.wall > g.t + 1e-9, problems, holeProblems, T};
+            holes: used, minWall: minWall(b, sizes.ear), wallRaised: P.wall > g.t + 1e-9, problems, holeProblems, notes, T};
   }
 
   /* ring 2 stuck: ideal torques from the input torque, N*m. Null when ring 2 turns with

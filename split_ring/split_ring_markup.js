@@ -33,6 +33,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
     </div>
     <fieldset id="holefs" style="margin-top:12px"><legend>Holes and STL</legend>
       <div id="holeerr" class="err" hidden></div>
+      <p id="holenote" class="note" hidden></p>
       <div class="hrow"><button id="stl" type="button" class="go" title="One STL file per part, as made, assembled at angle 0, in mm. Bought screws, inserts and needle bearings left out">&#x2B07; Download STL</button><span id="stlmsg" class="note"></span></div>
       <div id="stlerr" class="err" hidden></div>
       <div id="screwgrid" class="hgrid">

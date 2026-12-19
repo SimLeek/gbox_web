@@ -1111,6 +1111,8 @@ function renderStrength() {
     const holes = STR ? holeErrs.concat(STR.shaft ? STR.shaft.problems : []) : [];
     $("holeerr").hidden = !holes.length;
     $("holeerr").textContent = holes.join(" ");
+    const notes = STR && STR.housing ? STR.housing.notes || [] : [];
+    $("holenote").hidden = !notes.length; $("holenote").textContent = notes.join(" ");
   }
   if (!STR) { ul.innerHTML = "<li><span>" + ($("sizemsg").textContent || "Needs a valid design, drive and torque.") + "</span><span></span></li>"; return; }
   const a = STR.result, d = drive(), tgt = val("tsf") || 1.5;
