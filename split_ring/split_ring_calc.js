@@ -1,7 +1,7 @@
 /* Split ring gearbox loads, tooth and housing checks, and sizing. No DOM, so the
  * page and the node tests use the same code.
  *
- * Kinematics (README "Rules used"): w = wc + k*q, k = -P/S for a sun, P/R for a
+ * Kinematics (docs/gear_math.md, "Rules used"): w = wc + k*q, k = -P/S for a sun, P/R for a
  * ring, 0 for the carrier, ratio = (k_out - k_fix)/(k_in - k_fix).
  * Statics: the external torques T on the members balance, sum(T) = 0, and do no
  * net work for any (wc, q), sum(T*k) = 0. With torque only on input, fixed and

@@ -13,7 +13,7 @@ test("boreSpread: even spread at a full circle, matches a finite volume solve", 
   /* heat over the whole bore is the plain log resistance */
   const e = SR.boreSpread(1.1, 1.1, 10, 0.2, 0.2, Math.PI);
   close(e.peak, e.even, 1e-3); close(e.even, Math.log(10 / 1.1) / (2 * Math.PI * 0.2), 1e-12);
-  /* polar finite volume solves (tests/../README): no lining 6.994, brass-like lining 1.477 */
+  /* polar finite volume solves (docs/carriers.md, Pin hot spot): no lining 6.994, brass-like lining 1.477 */
   close(SR.boreSpread(1.1, 1.1, 10, 0.2, 0.2, 0.1).peak, 6.994, 0.01);
   close(SR.boreSpread(1.1, 1.6, 10, 120, 0.2, 0.1).peak, 1.477, 0.01);
   /* a thicker or better conducting lining spreads it more */
@@ -48,8 +48,8 @@ test("linings and metal plates cool the pin hot spot", () => {
 });
 
 test("page: carrier material under the pin overrides, lining in design", () => {
-  const fs = require("fs"), path = require("path"), {load} = require("./page_shim.js");
-  const file = path.join(__dirname, "..", "split_ring_viewer.html"), html = fs.readFileSync(file, "utf8");
+  const path = require("path"), {load} = require("./page_shim.js");
+  const file = path.join(__dirname, "..", "split_ring_viewer.html"), html = require("../split_ring/split_ring_markup.js").html;
   const po = html.indexOf("<summary>Pin Material Overrides</summary>"), cm = html.indexOf('id="cmat"'), co = html.indexOf("<summary>Carrier Material Overrides</summary>");
   assert.ok(po > 0 && cm > po && co > cm);
   const pin = html.indexOf('id="pin"'), lin = html.indexOf('id="lin"'), lint = html.indexOf('id="lint"');
