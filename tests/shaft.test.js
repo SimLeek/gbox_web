@@ -1,9 +1,9 @@
-/* the input shaft profile in sun 1 (split_ring/split_ring_shaft.js) and its page wiring */
+/* the input shaft profile in sun 1 (lib/input_shaft.js) and its page wiring */
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
 const path = require("path");
-const SS = require("../split_ring/split_ring_shaft.js");
+const SS = require("../lib/input_shaft.js");
 const {load} = require("./page_shim.js");
 const PAGE = path.join(__dirname, "..", "split_ring_viewer.html");
 

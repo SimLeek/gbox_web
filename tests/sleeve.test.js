@@ -197,7 +197,7 @@ test("sleeve side: one side keeps its full core, tip-load bending and Hertz cont
     assert.strictEqual(r.sleeve.pick, side);
     assert.ok(r.sleeve.core[other].none && r.sleeve.core[other].factor === 1 && r.sleeve.core[other].stiff === 1);
     assert.strictEqual(r.sleeve.core[st].factor, both.sleeve.core[st].factor, "the sleeved side's core is as with both");
-    const own = side === "P1" ? ["s1", "r1"] : ["r2"], rest = side === "P1" ? ["r2"] : ["s1", "r1"];
+    const own = side === "P1" ? ["s1", "r1"] : ["r2"];
     assert.deepStrictEqual(Object.keys(r.sleeve.meshes).sort(), own.slice().sort());
     /* the rigid side's checks are the rigid design's */
     const re = side === "P1" ? /^P2 \/ ring 2 mesh: (P2 bending|surface)$/ : /^(Sun 1 \/ P1|P1 \/ ring 1) mesh: (P1 bending|surface)$/;

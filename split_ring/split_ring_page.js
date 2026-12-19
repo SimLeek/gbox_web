@@ -1,4 +1,6 @@
-/* The split ring designer's page logic. mount(page) wires it to the designer's markup
+/* Split ring only for now: its pieces move to lib/ as the planetary page takes them.
+ *
+ * The split ring designer's page logic. mount(page) wires it to the designer's markup
  * (split_ring_markup.js) already in page: a shadow root, a document, or a stand-in with
  * getElementById and querySelector (the node tests). It returns the designer's API, the
  * same object as window.splitRing. mountIn(host) puts the markup in host's shadow root
@@ -1094,7 +1096,7 @@ function whyUnreachable(a) {
   if (w.kind === "needle") return "No needle bearing size works: " + w.name + ", SF " + f(w.sf) + ". Lower the speed or load, or use plain bearings.";
   return "No size reaches the target: " + w.name + ", SF " + f(w.sf) + ". Lower the speed, torque or friction.";
 }
-/* the input shaft in sun 1's bottom face (split_ring/split_ring_shaft.js): profile, size,
+/* the input shaft in sun 1's bottom face (lib/input_shaft.js): profile, size,
  * detail, depth and fit, each auto under an open lock. ratio: input turns per output
  * turn; tool: the nozzle when printed, else the end mill that finishes the hole */
 const SHAFT_KINDS = ["round", "d", "dd", "hex", "square", "trilobe", "ptrilobe", "spline", "serrated", "knurled"];
@@ -1680,7 +1682,7 @@ function assemblyData(list) {
   return {title: [D.S1, D.P1, D.S2, D.P2].join("-"), files: list.map(p => ({file: p.file, folder: p.folder})), sun: S, carrier: C, planets, radii, housed,
           oiled: $("oil").checked, shaft: D.shaft ? {name: D.shaft.name.replace(/^[A-Z](?=[a-z])/, ch => ch.toLowerCase()) + " " + UN.fmt(D.shaft.size, 3) + " mm", pressed: D.shaft.pressed} : null};
 }
-/* what the design file (split_ring/split_ring_report.js) needs: every input as the page
+/* what the design file (lib/report.js) needs: every input as the page
  * shows it, the two result lists and the red bars. The view controls are left out. */
 const VIEW_ONLY = new Set(["spd", "fade", "expl"]);
 function designData() {
