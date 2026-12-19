@@ -196,6 +196,17 @@ test("page: a locked 200 mm face on a 0.2 mm module fails its sag, and the red b
   assert.match(els.strength.innerHTML, /own-weight sag across the face/);
 });
 
+test("page: sun 1's top under sun 2 gets a beveled land like sun 2's cap, on small gears too", () => {
+  const {ctx} = motor130(161.8, "0.74 mN*m", "9710 rpm");
+  const D = ctx.splitRing.design(), f = D.fit.sun, bevel = D.holes.bevel;
+  assert.ok(f && f.hub && f.hub.land && f.land, "hub land and cap land");
+  const hub = f.hub.land, cap = f.land;
+  assert.ok(hub.rl - hub.r >= 0.25, "hub land flat " + (hub.rl - hub.r) + " mm");
+  assert.ok(hub.rl + bevel <= f.hub.rOut + 1e-9, "the bevel stays on the hub");
+  assert.ok(hub.up > 0 && cap.up < 0, "hub land rises to sun 2, cap land reaches down to it");
+  assert.ok(Math.abs((hub.rl - hub.r) - (cap.rl - cap.r)) < 0.2, "both lands about the same width");
+});
+
 test("page: Max efficiency keeps the body inside the max diameter", () => {
   const {ctx, els} = motor130(161.8, "0.00074 Nm", "9710 rpm");
   els.dmax.value = "40"; els.dmax.fire("change");

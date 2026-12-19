@@ -555,17 +555,25 @@ function design() {
 function fitPlan(D) {
   const z1 = D.h, z2 = D.h + D.gap, z3 = 2 * D.h + D.gap, H = D.holes, f = {};
   const press = r => Math.max(0.05, r + H.pin / 2);
+  /* outer edge of a land round a pin hole (radius rh) on a face out to rOut: up to LAND_MM
+   * past the bore, its bevel and 0.5 mm of face inside rOut; on a small face, the margin
+   * shrinks first, then the flat, down to 0.1 mm of flat. null: no room for a land */
+  const landEdge = (rh, bore, rOut) => {
+    const room = rOut - H.bevel - rh;
+    if (!(H.bevel > 0) || !(room >= 0.1)) return null;
+    return rh + Math.min(bore + LAND_MM - rh, Math.max(0.1, room - Math.min(0.5, room / 2)));
+  };
   if (D.sun2 && D.sunPin > 0) {
     const r = D.sunPin / 2, rh = press(r), bore = r + SR.CARRIER.boreClear / 2, cz = z3 + SR.CARRIER.clear, ct = D.sunCapT;
-    const rl = Math.min(bore + LAND_MM, D.sunCapR - H.bevel - 0.5);
+    const rl = landEdge(rh, bore, D.sunCapR);
     f.sun = {pin: {r, z0: z1 / 2, z1: cz + ct}, sun1Hole: {r: rh, z0: z1 / 2, z1}, sun2Bore: {r: bore, z0: z2, z1: z3},
-             cap: {r: rh, rOut: D.sunCapR, z0: cz, z1: cz + ct}, land: H.bevel > 0 && rl > rh ? {r: rh, rl, z: cz, up: -H.bevel} : null};
+             cap: {r: rh, rOut: D.sunCapR, z0: cz, z1: cz + ct}, land: rl ? {r: rh, rl, z: cz, up: -H.bevel} : null};
     /* housed: sun 1's hub stands under sun 2 as the cap does over it, its top the cap's
      * clearance below sun 2, and only a beveled land round the pin reaching up toward it */
     const hubR = D.HZ ? D.HZ.layout.hubRadius : 0;
     if (hubR > rh) {
-      const top = Math.max(z1, z2 - SR.CARRIER.clear), hl = Math.min(bore + LAND_MM, hubR - H.bevel - 0.5);
-      const hland = H.bevel > 0 && hl > rh && top > z1 ? {r: rh, rl: hl, z: top, up: Math.min(H.bevel, z2 - top - 0.05)} : null;
+      const top = Math.max(z1, z2 - SR.CARRIER.clear), hl = landEdge(rh, bore, hubR);
+      const hland = hl && top > z1 ? {r: rh, rl: hl, z: top, up: Math.min(H.bevel, z2 - top - 0.05)} : null;
       f.sun.hub = {r: rh, rOut: hubR, z0: z1, z1: top, land: hland};
       f.sun.sun1Hole.z1 = hland ? top + hland.up : top;
     }
