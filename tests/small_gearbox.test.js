@@ -268,3 +268,38 @@ test("searchToolOf: auto keeps the typed tool when it fits, locked on uses fine 
   assert.strictEqual(SR.smallestWallOf({make: {method: "print", nozzle: 0.05}}), 0.4);
   assert.strictEqual(SR.smallestWallOf({make: {method: "print", nozzle: 0.4}}), 0.8);
 });
+
+test("page: the search leaves sun 1 room for the motor shaft: shaft + fit + 2 walls each side", () => {
+  for (const tool of ["0.25", "0.4"]) {
+    const {ctx, els} = load(PAGE);
+    const set = (id, v) => { els[id].value = v; els[id].fire("change"); };
+    els.tgt.value = "161.8"; els.sn.value = "2"; els.cnt.value = "10"; els.wt.value = "0";
+    set("make", "print"); set("dmax", "25"); set("tool", tool);
+    for (const i of ["hs1", "hs2", "hr2", "hcar"]) els[i].checked = false;
+    els.hr1.checked = true;
+    const best = ctx.splitRing.search(), min = parseFloat(els.sroot.value);
+    assert.strictEqual(els.sshs.value, "2", "auto: the smallest standard shaft");
+    assert.match(els.srootnote.textContent, /^= 2 shaft \+ 0 fit \+ 2 \u00d7 [0-9.]+ wall$/);
+    assert.ok(best.length >= 5, tool + ": " + els.msg.textContent);
+    for (let i = 0; i < best.length; i++) {
+      ctx.splitRing.loadResult(i); set("tin", "0.74 mN*m"); set("rpm", "9710");
+      const S = ctx.splitRing.strength(), x = S.result.shift.x.s1 || 0, root = S.params.m1 * (best[i].S1 - 2.5 + 2 * x);
+      assert.ok(root >= min - 1e-6, tool + " result " + i + ": sun 1 root " + root + " mm under " + min);
+      assert.strictEqual(S.shaft.problems.length, 0, tool + " result " + i + ": " + S.shaft.problems.join(" "));
+    }
+  }
+});
+
+test("page: the search box's shaft is the input shaft's size, and a root min too big finds none", () => {
+  const {ctx, els} = motor130(161.8, "0.74 mN*m", "9710 rpm");
+  const set = (id, v) => { els[id].value = v; els[id].fire("change"); };
+  assert.strictEqual(els.sshs.value, "2", "locked in the shaft box, shown in the search box");
+  const was = parseFloat(els.sroot.value);
+  set("sshs", "3 mm");
+  assert.strictEqual(els.shs.value, "3 mm");
+  assert.ok(parseFloat(els.sroot.value) - was > 0.99, "root min grows with the shaft");
+  set("sroot", "15");
+  const best = ctx.splitRing.search();
+  assert.strictEqual(best.length, 0);
+  assert.match(els.msg.textContent, /^None leave sun 1 its 15 mm root min in 25 mm/);
+});

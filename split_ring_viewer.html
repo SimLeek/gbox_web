@@ -148,7 +148,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
         <label><span class="tip" title="Round body across the sleeve; the ears stick out past it. Empty = no limit">Max diameter, mm</span><input id="dmax" type="text" value="" inputmode="decimal"></label>
         <label><span class="tip" title="Smallest nozzle (print) or end mill (CNC) you have. Resin (SLA/MSLA): its pixel or laser spot, about 0.02 to 0.085 mm. Sets the auto teeth range and smallest module">Min nozzle/bit, mm</span><input id="tool" type="text" value="0.4" inputmode="decimal"></label>
         <label class="fine"><span class="tip" title="Resin pixel or laser spot (print, 0.024 to 0.085 mm) or EDM wire (CNC, 0.02 to 0.33 mm) in place of Min nozzle/bit. Open lock = auto: on only when no nozzle or end mill fits">SLA/EDM</span><span class="lk"><span class="finebox"><input id="fine" type="checkbox"><span id="finenote" class="note"></span></span><button type="button" class="lock" data-f="fine" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
-        <label><span class="tip" title="Open lock = auto: fewest teeth the tool makes without a much bigger module (print 12, CNC 9). Fewer need shifts that sharpen the tips">Teeth from</span><span class="lk"><input id="lo" type="number" min="3" step="1" value=""><button type="button" class="lock" data-f="lo" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
+        <label><span class="tip" title="Motor shaft into sun 1, the same as Size under Input shaft. Open lock = auto: 2 mm, the smallest standard size; the shaft is sized for the torque once you pick a result">Shaft, mm</span><span class="lk"><input id="sshs" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="sshs" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label><label><span class="tip" title="Sun 1&apos;s smallest root diameter, so the motor shaft fits with a wall round it. Results that can&apos;t reach it in the max diameter are left out. Open lock = auto: shaft (widest across) + shaft fit + 2 walls of 2 smallest walls each, as the shaft check needs">Sun 1 root min, mm</span><span class="lk"><input id="sroot" type="text" value="" inputmode="decimal"><button type="button" class="lock" data-f="sroot" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span><span id="srootnote" class="note"></span></label><label><span class="tip" title="Open lock = auto: fewest teeth the tool makes without a much bigger module (print 12, CNC 9). Fewer need shifts that sharpen the tips">Teeth from</span><span class="lk"><input id="lo" type="number" min="3" step="1" value=""><button type="button" class="lock" data-f="lo" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         <label><span class="tip" title="Open lock = auto: 40, or with a max diameter, fewer if a sun or planet takes fewer at the smallest module (ring teeth = room / module - 2.5, after freecad.actuators)">Teeth to</span><span class="lk"><input id="hi" type="number" min="4" step="1" value=""><button type="button" class="lock" data-f="hi" aria-pressed="false" aria-label="Auto" title="Auto">&#x1F513;</button></span></label>
         <label>Sun 1 =<input id="fs1" type="number" min="3" step="1" placeholder="any"></label>
         <label><span class="tip" title="How many closest designs to list">Show</span><input id="cnt" type="number" min="1" max="200" step="1" value="10"></label>
@@ -331,7 +331,7 @@ ul.checks li small{display:block;color:var(--soft);font-weight:400}
 <script src="split_ring/split_ring_housing.js?v=9d7650e3d7"></script>
 <script src="split_ring/split_ring_assembly.js?v=4e3a5566e5"></script>
 <script src="split_ring/split_ring_report.js?v=8f0794a489"></script>
-<script src="split_ring/split_ring_shaft.js?v=a4722eabce"></script>
+<script src="split_ring/split_ring_shaft.js?v=ff3b8c0205"></script>
 <script>
 {
 const TAU = Math.PI * 2, BL = 0.1;
@@ -422,7 +422,7 @@ function pickShift(S1, P1, S2, P2, N, d, mu, sun2, need) {
 const EPSN = {s1: "sun 1/P1", r1: "P1/ring 1", r2: "P2/ring 2", s2: "sun 2/P2"};
 /* ---------- state ---------- */
 let D = null, theta = 0, playing = false, last = 0;
-const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "dmax", "tool", "fine", "lo", "hi", "sn", "fs1", "cnt", "neg", "hs1", "hs2", "hr1", "hr2", "hcar", "wt",
+const inputs = ["s1", "p1", "s2", "p2", "n", "sun2", "min", "mfix", "mout", "spd", "fade", "expl", "tgt", "dmax", "tool", "fine", "sshs", "sroot", "lo", "hi", "sn", "fs1", "cnt", "neg", "hs1", "hs2", "hr1", "hr2", "hcar", "wt",
   "tin", "tout", "m1", "od", "h", "t", "tsf", "ks", "make", "nozzle", "mill", "swall", "sedge", "rpm", "mu", "oil", "carrier", "pin", "amb", "hc", "mp", "mj", "lj", "ol", "ov", "tmin", "tmax", "mmin", "gmat", "gE", "gB", "gC", "gH", "gK", "tip", "pmat", "pY", "pK", "cmat", "cK", "lin", "lint", "brg", "life", "slv", "slvmat", "slvside", "slvt", "slvp", "slvtol", "exy", "oxy", "escr", "oscr", "ethru", "othru", "edep", "odep", "eins", "oins", "phole", "lhole", "bevel", "shp", "shs", "shd", "shz", "shf", "sha_round", "sha_d", "sha_dd", "sha_hex", "sha_square", "sha_trilobe", "sha_ptrilobe", "sha_spline", "sha_serrated", "sha_knurled", "shprint",
   "xs1", "xp1", "xp2", "xbest"];
 const CL = 2.25; /* tip clearance rule, in modules: (S + P) sin(pi/N) > P + 2 + 0.25 */
@@ -476,9 +476,30 @@ function teethAuto() {
   $("finenote").textContent = !pick.fine ? "" : pick.name + (nozzle ? "" : " = " + fx(pick.tool) + " mm mill") + (SOFT.fine ? "" : ": no " + (nozzle ? "FDM nozzle" : "end mill") + " fits");
   soft("lo", String(r.lo)); soft("hi", String(Math.max(r.lo, r.hi)));
   TEETH = r;
+  sunRootMin();
   return r;
 }
 let TEETH = null;
+/* sun 1's smallest root diameter for the motor shaft (mm): the shaft at its widest, its fit,
+ * and 2 smallest walls each side, as the shaft check needs. The search box's shaft is the
+ * input shaft's size: auto, the smallest standard size of the allowed profiles */
+let ROOT = {min: 0};
+function sunRootMin() {
+  const SS = G.splitShaft, method = $("make").value, tool = searchTool();
+  if (!SS) return ROOT = {min: 0};
+  setSoft("sshs", SOFT.shs);
+  const size = SOFT.shs && val("shs") > 0 ? val("shs") : SS.SIZES[0];
+  $("sshs").value = SOFT.shs ? $("shs").value : fx(size); $("sshs").classList.remove("badin");
+  const kinds = SOFT.shp ? [$("shp").value] : SHAFT_KINDS.filter(k => $("sha_" + k).checked && !($("shprint").checked && !SS.printable(k)));
+  const across = kinds.length ? Math.min(...kinds.map(k => SS.acrossOf(k, size, tool))) : size;
+  const fitIn = softVal("shf"), fit = Number.isFinite(fitIn) ? fitIn : (method === "cnc" ? 0.01 : 0);
+  const wall = 2 * (SOFT.swall && val("swall") > 0 ? val("swall") : SR.smallestWallOf({make: {method, nozzle: method === "cnc" ? 0 : tool}}));
+  const auto = across + fit + 2 * wall;
+  soft("sroot", fx(auto));
+  const min = SOFT.sroot ? (val("sroot") > 0 ? val("sroot") : 0) : auto;
+  $("srootnote").textContent = SOFT.sroot ? "" : "= " + fx(across) + " shaft + " + fx(fit) + " fit + 2 \u00d7 " + fx(wall) + " wall";
+  return ROOT = {min, across, fit, wall};
+}
 /* auto nozzle or end mill sizes (mm): with SLA/EDM on, resin spots or EDM wires (as the
  * end mill they act as) only */
 const toolSizes = kind => (TEETH && TEETH.fine ? SR.fineTools(kind === "nozzle" ? "print" : "cnc") : kind === "nozzle" ? SR.NOZZLES_MM : SR.END_MILLS_MM);
@@ -1021,7 +1042,7 @@ function renderChecks() {
 let STR = null;
 const LOCK = {tin: false, tout: true, m1: false, od: false, h: true, t: false};
 const PAIRS = {tin: "tout", tout: "tin", m1: "od", od: "m1"};
-const KIND = {dmax: "length", pin: "length", lint: "length", tool: "length", tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "length", nozzle: "length", slvt: "length", slvp: "length", slvtol: "length", mill: "length", sedge: "length", exy: "length", oxy: "length", edep: "length", odep: "length", shs: "length", shd: "length", shz: "length", shf: "length", phole: "length", lhole: "length", bevel: "length",
+const KIND = {dmax: "length", sshs: "length", sroot: "length", pin: "length", lint: "length", tool: "length", tin: "torque", tout: "torque", m1: "length", od: "length", h: "length", t: "length", tsf: "plain", ks: "plain", swall: "length", nozzle: "length", slvt: "length", slvp: "length", slvtol: "length", mill: "length", sedge: "length", exy: "length", oxy: "length", edep: "length", odep: "length", shs: "length", shd: "length", shz: "length", shf: "length", phole: "length", lhole: "length", bevel: "length",
               gE: "pressure", gB: "pressure", gC: "pressure", gH: "temp", gK: "plain", pY: "pressure", pK: "plain", cK: "plain", rpm: "speed", mu: "plain", amb: "temp", hc: "plain", mp: "power", mj: "inertiaCm", lj: "inertiaM", ol: "percent", ov: "viscosity", tmin: "time", tmax: "time", mmin: "length", life: "hours"};
 const UNIT = {};
 function setLock(f, on) {
@@ -1049,7 +1070,7 @@ function show(id, v) { $(id).value = UN.format(v, KIND[id], UNIT[id], 4); $(id).
  * it; typing a value, or closing the lock, keeps yours. Opening it goes back to auto. */
 const SOFT = {nozzle: false, mill: false, swall: false, slvp: false, pin: false, gE: false, gB: false, gC: false, gH: false, gK: false, pY: false, pK: false, cK: false,
               phole: false, lhole: false, bevel: false, edep: false, odep: false, shp: false, shs: false, shd: false, shz: false, shf: false,
-              lo: false, hi: false, fine: false, sedge: false, mmin: false, escr: false, oscr: false};
+              lo: false, hi: false, fine: false, sshs: false, sroot: false, sedge: false, mmin: false, escr: false, oscr: false};
 function setSoft(f, on) {
   SOFT[f] = on;
   const b = document.querySelector('button.lock[data-f="' + f + '"]');
@@ -1207,13 +1228,11 @@ function sizeDesign(moduleHint) {
   const mminAuto = Math.ceil(1000 * SR.smallestModule({S1, P1, S2, P2, shift, sun2}, method, tool)) / 1000;
   soft("mmin", mminAuto > 0 && isFinite(mminAuto) ? fx(mminAuto) : "");
   p.minModule = SOFT.mmin ? (val("mmin") > 0 ? val("mmin") : 0) : isFinite(mminAuto) ? mminAuto : 0;
-  /* a locked shaft size needs sun 1's root round it, with 2 smallest walls: a module 1
-   * floor, given as the smaller stage's module (SR moduleFloor) */
-  const shaftIn = SOFT.shs && val("shs") > 0 ? val("shs") : 0, sunRootPerModule = S1 / 2 - 1.25 + (sh0.x.s1 || 0);
-  if (shaftIn > 0 && sunRootPerModule > 0) {
-    const swall0 = swallIn || SR.smallestWallOf({make: {method, nozzle: method === "cnc" ? 0 : tool}});
-    p.minModule = Math.max(p.minModule, 1.01 * (shaftIn / 2 + 2 * swall0) / sunRootPerModule * Math.min(1, ratio12));
-  }
+  /* sun 1 driven by the motor shaft keeps its root min (search box): a module 1 floor,
+   * given as the smaller stage's module (SR moduleFloor) */
+  const sunRootPerModule = S1 / 2 - 1.25 + (sh0.x.s1 || 0);
+  if (d.inp === "s1" && ROOT.min > 0 && sunRootPerModule > 0)
+    p.minModule = Math.max(p.minModule, 1.01 * ROOT.min / 2 / sunRootPerModule * Math.min(1, ratio12));
   if (LOCK.tin) p.Tin = Tin; else p.Tout = Tout;
   /* planet sleeves: printed with the planet's nozzle (0.4 mm when it is milled) */
   $("slvrow").hidden = !$("slv").checked;
@@ -1415,10 +1434,10 @@ function shaftOf(s, p, gearMat) {
   for (const k of SHAFT_KINDS) $("sha_" + k).disabled = printFlat && !SS.printable(k);
   const allowed = SHAFT_KINDS.filter(k => $("sha_" + k).checked && !$("sha_" + k).disabled);
   const pos = id => { const v = softVal(id); return Number.isFinite(v) && v > 0 ? v : null; };
+  const fitIn = softVal("shf"), fit = Number.isFinite(fitIn) ? fitIn : (MAKE.method === "cnc" ? 0.01 : 0);
   const r = SS.design({Tin: a.torqueIn, target: p.target, yield: gearMat.bendAllow / MA.BEND_OF_YIELD, ratio: 1 / Math.abs(SR.ratioOf(SR.kOf(p.S1, p.P1, p.S2, p.P2), p.drive)),
-                       rpm: p.rpm || 0, sunRoot, wall: 2 * p.smallestWall, depth, tool: (MAKE.method === "print" ? MAKE.nozzle : MAKE.mill || MAKE.nozzle) || 0, allowed, kind: SOFT.shp ? $("shp").value : null, size: pos("shs"), detail: pos("shd"), printFlat});
-  const fitIn = softVal("shf");
-  r.fit = Number.isFinite(fitIn) ? fitIn : (MAKE.method === "cnc" ? 0.01 : 0);
+                       rpm: p.rpm || 0, sunRoot, wall: 2 * p.smallestWall, depth, tool: (MAKE.method === "print" ? MAKE.nozzle : MAKE.mill || MAKE.nozzle) || 0, allowed, kind: SOFT.shp ? $("shp").value : null, size: pos("shs"), detail: pos("shd"), fit, printFlat});
+  r.fit = fit;
   r.most = most;
   if (depth > most + 1e-9) r.problems.push("Shaft hole " + fx(depth) + " mm deep reaches " + (pinned ? "the sun pin's hole" : "sun 1's top") + ": " + fx(most) + " mm max.");
   soft("shp", r.kind); soft("shs", fx(r.size)); soft("shd", r.detailName ? fx(r.detail) : ""); soft("shz", fx(depth)); soft("shf", fx(r.fit));
@@ -1697,25 +1716,28 @@ function search(ev, retry) {
   }
   if (st1.length * st2.length * drives.length > 2e8) { msg.textContent = "Range too wide. Narrow the teeth range."; return; }
   /* max diameter: both rings' roots fit at a module the tool makes on each stage's
-   * smallest gear; a locked shaft size also needs room in sun 1 */
-  const method = $("make").value, tool = searchTool(), room = rng.rootDiameter;
+   * smallest gear, and sun 1 on the motor shaft reaches its root min there */
+  const method = $("make").value, tool = searchTool(), room = rng.rootDiameter, rootMin = ROOT.min > 0 ? ROOT.min : 0;
   const need = new Map(), needOf = z => { if (!need.has(z)) need.set(z, SR.moduleForTool(method, tool, z)); return need.get(z); };
-  const shaftRoom = SOFT.shs && val("shs") > 0 ? val("shs") / 2 + 2 * (SOFT.swall && val("swall") > 0 ? val("swall") : SR.smallestWallOf({make: {method, nozzle: tool}})) : 0;
-  const fits = (S1, P1, S2, P2) => {
-    if (!(room > 0)) return room === null;
+  /* the largest module 1 that fits (Infinity: no max diameter), or 0 */
+  const fitM1 = (S1, P1, S2, P2) => {
+    if (!(room > 0)) return room === null ? Infinity : 0;
     const m1 = SR.fitModule1(S1, P1, S2, P2, room), m2 = m1 * (S1 + P1) / (S2 + P2);
-    return m1 >= needOf(Math.min(S1, P1)) && m2 >= needOf(Math.min(S2, P2)) && m1 * (S1 - 2.5) / 2 >= shaftRoom;
+    return m1 >= needOf(Math.min(S1, P1)) && m2 >= needOf(Math.min(S2, P2)) ? m1 : 0;
   };
   const per = drives.map(() => []), t0 = performance.now();
-  let count = 0, tooBig = 0;
+  let count = 0, tooBig = 0, sunShort = 0;
   for (const [S1, P1] of st1) {
     const R1 = 2 * P1 + S1;
     for (const [S2, P2] of st2) {
-      if (!fits(S1, P1, S2, P2)) { tooBig++; continue; }
+      const m1 = fitM1(S1, P1, S2, P2);
+      if (!m1) { tooBig++; continue; }
+      const noRoom = m1 * (S1 - 2.5) < rootMin;
       const k = {s1: -P1 / S1, r1: P1 / R1, s2: -P2 / S2, r2: P2 / (2 * P2 + S2), c: 0};
       for (let di = 0; di < drives.length; di++) {
         const d = drives[di], best = per[di], den = k[d.inp] - k[d.fix];
         if (den === 0) continue;
+        if (noRoom && d.inp === "s1") { sunShort++; continue; }
         const r = (k[d.out] - k[d.fix]) / den;
         if (!isFinite(r) || r === 0) continue;
         count++;
@@ -1778,7 +1800,7 @@ function search(ev, retry) {
   }
   LAST = best; LASTN = N;
   const ms = (performance.now() - t0).toFixed(0);
-  msg.textContent = best.length ? count.toLocaleString() + " gearboxes checked in " + ms + " ms." : (tooBig ? "None fit with " + N + " planets in " + fx(val("dmax")) + " mm. Raise the max diameter, use a smaller tool, or change the target." : "None fit with " + N + " planets. Widen the teeth range.");
+  msg.textContent = best.length ? count.toLocaleString() + " gearboxes checked in " + ms + " ms." : sunShort ? "None leave sun 1 its " + fx(rootMin) + " mm root min in " + fx(val("dmax")) + " mm. Raise the max diameter, or lower the shaft, fit or smallest wall." : (tooBig ? "None fit with " + N + " planets in " + fx(val("dmax")) + " mm. Raise the max diameter, use a smaller tool, or change the target." : "None fit with " + N + " planets. Widen the teeth range.");
   body.innerHTML = '<option value="">' + (best.length ? "Pick 1 of " + best.length : "None") + "</option>" + best.map((b, i) => '<option value="' + i + '">' + fmtRatio(b.r, 7) + ", " + UNITS_PCT(b.err) + " off, " + b.S1 + "-" + b.P1 + "-" + b.S2 + "-" + b.P2 + ", " + SHORT[b.d.inp] + "/" + SHORT[b.d.fix] + "/" + SHORT[b.d.out] + (b.eff === undefined ? "" : b.eff === null ? ", no good shift" : ", " + (100 * b.eff).toFixed(1) + "% eff") + "</option>").join("");
   body.value = "";
   return best;
@@ -1859,6 +1881,12 @@ for (const f in LOCK) {
   document.querySelector('button.lock[data-f="' + f + '"]').onclick = () => { setLock(f, !LOCK[f]); refresh(); };
 }
 $("sn").addEventListener("change", () => { search(); save(); });
+/* the search box's shaft is the input shaft's size: typing or locking either sets both */
+$("sshs").addEventListener("change", () => { $("shs").value = $("sshs").value; setSoft("shs", SOFT.sshs); refresh(); search(); save(); });
+document.querySelector('button.lock[data-f="sshs"]').onclick = () => { setSoft("shs", !SOFT.shs); if (SOFT.shs) $("shs").value = $("sshs").value; refresh(); search(); save(); };
+/* what sets sun 1's root min searches again */
+["sroot", "shs", "shp", "shf", "swall", "shprint"].forEach(i => $(i).addEventListener("change", () => { search(); save(); }));
+for (const f of ["sroot", "shs", "shp", "shf", "swall"]) document.querySelector('button.lock[data-f="' + f + '"]').addEventListener("click", () => { search(); save(); });
 /* max diameter and tool set the auto teeth range and smallest module: size and search again */
 ["dmax", "tool", "fine"].forEach(i => $(i).addEventListener("change", () => { refresh(); search(); save(); }));
 document.querySelector('button.lock[data-f="fine"]').onclick = () => { setSoft("fine", !SOFT.fine); refresh(); search(); save(); };

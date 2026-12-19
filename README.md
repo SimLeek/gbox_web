@@ -383,6 +383,13 @@ default), the needle design at a 25% bath picks 92.0%, OD 81 mm, module 0.80 mm,
   stay at least 0.4 mm, Formlabs' "Recommended: 0.4 mm/400 microns"
   (https://formlabs.com/support/Design-Specs/). Auto Teeth to stays at most 40, since a
   fine tool in a roomy body allows 100 or more and 60 already takes about 16 s to search.
+- Shaft and Sun 1 root min (search box, with locks): the search leaves out gearboxes
+  whose sun 1, at the largest module that fits the max diameter, can't hold the motor
+  shaft. Root min = shaft at its widest + shaft fit + 2 walls of 2 smallest walls each,
+  the wall the shaft check already asked for; the shaft check now counts the fit too.
+  The search box's Shaft is the input shaft's size (typing or locking either sets
+  both); open = auto, 2 mm, the smallest standard size. Sizing keeps sun 1's root at the
+  root min whenever sun 1 is the input.
 - Screws: M1 to M12 (M1 to M1.4 cheese head DIN 84, M12 socket head). Auto picks the
   smallest that reaches the target SF; a locked size that doesn't shows a red bar with
   the screw boxes. Screw edge and the sleeve, groove and foot sizes scale with the screw,
