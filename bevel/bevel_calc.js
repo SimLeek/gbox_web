@@ -23,13 +23,16 @@
  * opposite sides and cancel; the axial pushes add. Load sharing x is the busiest mesh's
  * load over an even share (1 = even, 2 = one path carries all): the tooth and bearing
  * checks use it, the efficiency the even split. Idlers c and d are bent one way by one
- * mate and the other way by the other, so they get the reversed bending allowable. */
+ * mate and the other way by the other, so they get the reversed bending allowable.
+ *
+ * Pulley (p.pulley): the wire wraps the output shaft in a room across the box
+ * (bevel_housing.js pulleyRoom); its pull loads the output's hub and a far bearing. */
 (function (root) {
   "use strict";
   const U = root.gbox || {};
   const need = (file, name) => (typeof module !== "undefined" ? require("../lib/" + file) : U[name]);
   const GP = need("gear_pair.js", "gearPair"), GL = need("gear_losses.js", "gearLosses"), SB = need("shaft_bearings.js", "shaftBearings");
-  const SZ = need("sizing.js", "sizing"), MT = need("make_tools.js", "makeTools"), IS = need("input_shaft.js", "inputShaft");
+  const SZ = need("sizing.js", "sizing"), MT = need("make_tools.js", "makeTools"), IS = need("input_shaft.js", "inputShaft"), SC = need("screws.js", "screws");
   const BH = typeof module !== "undefined" ? require("./bevel_housing.js") : U.bevelHousing;
   const DEG = Math.PI / 180, ALPHA = 20 * DEG, mm = 1e-3;
   /* shaft angles allowed, and the largest cone angle (near 90 the gear is a crown gear,
@@ -191,7 +194,8 @@
     const rhOf = k => { const s = shafts[k === "c" ? "a" : k === "d" ? "b" : k]; return s && s.rh > 0 ? s.rh : Math.max(2, 0.4 * G[k].rc); };
     /* the box round the gears; each boss wall as its hub's load needs (bossWalls, mm by
      * gear key), found after a first pass with the thinnest */
-    const layoutOf = bossWalls => BH.layout({gears: Object.keys(G).map(k => ({key: NAMES[k], u: G[k].u, body: G[k], rh: rhOf(k), bossWall: bossWalls[k] || 0})), t: p.t, limits: {smallestWall: wallMin}});
+    const pulleyIn = p.pulley && shafts.b ? Object.assign({}, p.pulley, {rShaft: shafts.b.rOut}) : null;
+    const layoutOf = bossWalls => BH.layout({gears: Object.keys(G).map(k => ({key: NAMES[k], u: G[k].u, body: G[k], rh: rhOf(k), bossWall: bossWalls[k] || 0})), t: p.t, limits: {smallestWall: wallMin}, pulley: pulleyIn});
     let H = layoutOf({});
     const bossOf = k => H.bosses[NAMES[k]];
     const checks = [], flags = geo.problems.slice();
@@ -201,18 +205,50 @@
     const meshShare = box ? {ab: sDir, ad: sOther, dc: sOther, cb: sOther} : {ab: 1};
     const matesOf = k => geo.meshes.filter(([x, y]) => x === k || y === k).map(([x, y]) => ({mate: x === k ? y : x, share: meshShare[x + y]}));
     const dirTo = (k, j) => { const u = G[k].u, v = G[j].u, c = u[0] * v[0] + u[2] * v[2], wx = v[0] - c * u[0], wz = v[2] - c * u[2], n = Math.hypot(wx, wz); return [wx / n, 0, wz / n]; };
-    /* bearing loads and friction torque (N*m) on gear k for output tooth force Ft (N) */
-    function bearingsOf(k, Ft) {
+    /* Pulley (bevel_housing.js pulleyRoom): the wire pulls the output shaft square to it,
+     * out through the opening it leaves by, with F = Tout / (shaft radius + wire / 2), at
+     * the middle of the room. Either way round (the wire may wrap either way), so the
+     * worst of +-each opening's way. With a far bearing the shaft is a beam held at the
+     * output hub's inner bearing (s1) and the far bearing (sF): the far one takes
+     * F (s1 - sw) / (s1 - sF), the rest goes on the hub at s1. Without one the shaft hangs
+     * from the hub, so the hub takes F and its moment. In the box the shaft turns in idler
+     * d's bore the other way, so that bearing rubs at twice the output's speed: its
+     * friction counts twice on the output. */
+    const PR = H.pulley && H.pulley.ok ? H.pulley : null, sb = shafts.b;
+    let wire = null;
+    if (PR && sb) {
+      const wd = p.pulley.wire > 0 ? p.pulley.wire : 1, r = sb.rOut + wd / 2, F = Tout / (r * mm), Bb = bossOf("b"), s1 = Bb.s1, sw = PR.wireAt;
+      const sF = PR.far.bearing ? -(PR.far.s0 + PR.far.s1) / 2 : null, farShare = sF !== null ? (s1 - sw) / (s1 - sF) : 0;
+      const ways = [];
+      for (const o of PR.openings) ways.push(o.dir, o.dir.map(x => -x));
+      wire = {F, r, d: wd, sw, s1, sF, farShare, ways, Ffar: farShare * F};
+    }
+    /* bearing loads and friction torque (N*m) on gear k for output tooth force Ft (N); way:
+     * the wire's pull on the output shaft (unit, 3D), or null */
+    function bearingsAt(k, Ft, way) {
       const g = G[k], B = bossOf(k), ms = matesOf(k), uDir = dirTo(k, ms[0].mate), loads = [];
       for (const {mate, share} of ms) {
         const sgn = dirTo(k, mate)[0] * uDir[0] + dirTo(k, mate)[2] * uDir[2] > 0 ? 1 : -1, F = share * Ft;
         loads.push({s: g.hMid * mm, ru: sgn * g.rMid * mm, Fu: -sgn * F * Math.tan(ALPHA) * Math.cos(g.delta), Fv: sgn * F, Fs: F * Math.tan(ALPHA) * Math.sin(g.delta)});
       }
+      let farTorque = 0;
+      if (way && wire) {
+        const near = wire.F * (1 - wire.farShare), along = way[0] * uDir[0] + way[2] * uDir[2];
+        loads.push({s: (wire.sF !== null ? wire.s1 : wire.sw) * mm, Fu: near * along, Fv: near * way[1], Fs: 0});
+        if (wire.Ffar > 0) farTorque = (PR.far.kind === "idler" ? 2 : 1) * SB.journalTorque(mu, wire.Ffar, 2 * PR.far.bore * mm);
+      }
       const r = SB.reactions(loads, B.s1 * mm, B.s2 * mm), d = 2 * B.bore * mm, lw = B.land * mm;
-      const journal = SB.journalTorque(mu, r.r1, d) + SB.journalTorque(mu, r.r2, d), thrust = SB.thrustTorque(mu, r.axial, B.thrustRi * mm, B.thrustRo * mm);
+      const journal = SB.journalTorque(mu, r.r1, d) + SB.journalTorque(mu, r.r2, d) + farTorque, thrust = SB.thrustTorque(mu, r.axial, B.thrustRi * mm, B.thrustRo * mm);
       const wind = w[k] > 0 ? GL.windage(w[k], g.rTip * mm) / w[k] : 0;
       return {r, press: SB.pressure(Math.max(r.r1, r.r2), d, lw), thrustPress: SB.thrustPressure(r.axial, B.thrustRi * mm, B.thrustRo * mm),
-              journal, thrust, wind, torque: journal + thrust + wind, loads};
+              journal, thrust, wind, torque: journal + thrust + wind, loads, way};
+    }
+    /* the output with the wire: its worst way */
+    function bearingsOf(k, Ft) {
+      if (k !== "b" || !wire) return bearingsAt(k, Ft, null);
+      let worst = null;
+      for (const way of wire.ways) { const b = bearingsAt(k, Ft, way); if (!worst || Math.max(b.r.r1, b.r.r2) > Math.max(worst.r.r1, worst.r.r2)) worst = b; }
+      return worst || bearingsAt(k, Ft, null);
     }
     /* output tooth force: the output torque plus the output's own friction (which grows
      * with the force a little), to convergence; then every bearing at that force */
@@ -262,14 +298,40 @@
     checks.push(...GP.madeChecks(made, ["Input", "Output"], "Input / output", target));
     /* hubs in their bosses; grows: the shaft whose hub a bigger shaft widens */
     const shaftKey = k => (k === "c" ? "a" : k === "d" ? "b" : k);
+    const gearOnlyB = wire ? bearingsAt("b", Ft, null) : null;
     for (const k of Object.keys(G)) {
-      const b = brg[k], nm = cap(NAMES[k]), B = bossOf(k);
+      const b = k === "b" && gearOnlyB ? gearOnlyB : brg[k], nm = cap(NAMES[k]), B = bossOf(k);
       /* an idler's two meshes push from opposite sides: no load, no check */
       if (b.press > 0) checks.push({name: nm + " hub in its boss: bearing pressure", kind: "bearing", stress: b.press, allow: allowB, sf: allowB / b.press, exp: 1, grows: shaftKey(k)});
       const R = Math.max(b.r.r1, b.r.r2), hoop = R > 0 ? R / (2 * (B.rbo - B.bore) * mm * B.land * mm) : 0;
       if (hoop > 0) checks.push({name: nm + " boss wall: hub push", kind: "boss", stress: hoop, allow: allowB, sf: allowB / hoop, exp: 1});
       if (b.thrustPress > 0) checks.push({name: nm + " back face on its boss: thrust", kind: "thrust", stress: b.thrustPress, allow: allowB, sf: allowB / b.thrustPress, exp: 1});
       if (isFinite(B.room)) checks.push({name: nm + " boss clears the " + B.nearest + " gear", kind: "fit", stress: 1, allow: B.room, sf: target * B.room, exp: 1});
+    }
+    /* pulley: the output hub with the wire, the far bearing, and the shaft bent across
+     * the room (steel; its inner radius; at a tie hole, less the hole: Z = pi d^3 / 32 -
+     * h d^2 / 6). None is sized: the module does not move the wire. */
+    let pulley = null;
+    if (PR) {
+      pulley = {room: PR, wire, far: PR.far, tie: 0};
+      if (wire) {
+        const bw = brg.b, dS = 2 * sb.rRoot * mm, Z = Math.PI * Math.pow(dS, 3) / 32;
+        const tie = p.pulley.tie ? wire.d + 0.4 : 0, Zt = Math.max(1e-30, Z - tie * mm * dS * dS / 6);
+        checks.push({name: "Output hub with the wire: bearing pressure", kind: "pulley", stress: bw.press, allow: allowB, sf: allowB / bw.press, exp: 1});
+        let M, Zat, where;
+        if (wire.sF !== null) {
+          const L1 = wire.s1 - wire.sw, L2 = wire.sw - wire.sF;
+          M = wire.F * L1 * L2 / (L1 + L2) * mm; Zat = tie ? Zt : Z; where = tie ? "at the tie hole" : "at the wire";
+          const fp = SB.pressure(wire.Ffar, 2 * PR.far.bore * mm, PR.far.land * mm);
+          checks.push({name: "Far end bearing: pressure", kind: "pulley", stress: fp, allow: allowB, sf: allowB / fp, exp: 1});
+          pulley.farPress = fp;
+        } else { M = wire.F * Math.max(0, wire.s1 - wire.sw) * mm; Zat = Z; where = "at the hub"; }
+        const sig = M / Zat, sf = sig > 0 ? SC.STEEL_YIELD / sig : Infinity;
+        checks.push({name: "Output shaft bending " + where, kind: "pulley", stress: sig, allow: SC.STEEL_YIELD, sf, exp: 1});
+        if (tie >= sb.rRoot) flags.push("Tie hole " + (+tie.toFixed(2)) + " mm is half the shaft or more: a thinner wire or a bigger shaft.");
+        if (PR.length < 3 * wire.d) flags.push("Pulley room " + (+PR.length.toFixed(2)) + " mm along the shaft: under 3 wire widths.");
+        Object.assign(pulley, {tie, M, bendSf: sf});
+      }
     }
     /* shafts: hold in their hubs, and fit the gears: the bore through the inner end
      * keeps a smallest wall, and the back face reaches 2 smallest walls past the boss's
@@ -309,9 +371,11 @@
     /* what the hubs push across the split, either turning direction: the screws' load */
     let up = 0, down = 0;
     for (const k of Object.keys(G)) for (const R of [brg[k].r.R1, brg[k].r.R2]) { const f = -R[1]; if (f > 0) up += f; else down -= f; }
+    /* and the far bearing's share of a wire pulling up or down */
+    if (wire) { const fy = wire.Ffar * Math.max(0, ...wire.ways.map(v => Math.abs(v[1]))); up += fy; down += fy; }
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
     return {p, geo, gears: G, shift: sh, made, eta, meshEff, ratio, Ft, Ks, checks, flags, worst, layout: H, bearings: brg, shafts,
-            torqueIn, torqueOut: Tout, Fsep: Math.max(up, down), lossW, meshW, heat, housingRise,
+            torqueIn, torqueOut: Tout, Fsep: Math.max(up, down), pulley, lossW, meshW, heat, housingRise,
             eff: {forward: effForward, mesh: meshEff}, diameterIn: 2 * ga.rTip, diameterOut: 2 * gb.rTip, volume: H.volume,
             size: {width: H.width, depth: H.depth, height: H.height}, phases: phases(geo)};
   }

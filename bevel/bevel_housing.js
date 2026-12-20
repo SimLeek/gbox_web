@@ -125,9 +125,97 @@
     const area = poly => Math.abs(poly.reduce((s, p, i) => { const q = poly[(i + 1) % poly.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
     const perim = poly => poly.reduce((s, p, i) => { const q = poly[(i + 1) % poly.length]; return s + Math.hypot(q[0] - p[0], q[1] - p[1]); }, 0);
     const xs = outer.map(p => p[0]), zs = outer.map(p => p[1]);
-    return {lim, tw, walls: dirs, outer, inner, bosses, Yin, Ytop, problems,
-            width: Math.max(...xs) - Math.min(...xs), depth: Math.max(...zs) - Math.min(...zs), height: 2 * Ytop,
-            volume: area(outer) * 2 * Ytop, area: 2 * area(outer) + perim(outer) * 2 * Ytop};
+    const P = {lim, tw, walls: dirs, outer, inner, bosses, Yin, Ytop, problems,
+               width: Math.max(...xs) - Math.min(...xs), depth: Math.max(...zs) - Math.min(...zs), height: 2 * Ytop,
+               volume: area(outer) * 2 * Ytop, area: 2 * area(outer) + perim(outer) * 2 * Ytop};
+    if (g.pulley) P.pulley = pulleyRoom(P, g.gears, pts, g.pulley);
+    return P;
+  }
+
+  /* ---------- pulley ----------
+   * The wire wraps the output shaft itself, which runs on past the output gear's front
+   * face, across the middle of the box. Round that stretch, a room: the box's inside less
+   * each gear's side of its guard wall, a wall just inside the gear's inner end (L.clear
+   * from the nearest point of its teeth), full height, split with the halves. In (x, z)
+   * the room is the inner outline clipped by u . p <= nearest - clear - guard for every
+   * gear, so it is convex and holds no gear. The output shaft goes through the output
+   * gear's guard wall and, in the box, idler d's (with room round it), so nothing else
+   * reaches the wire. Far end: in the box, into idler d's hollow hub (its bearing, the two
+   * turning opposite ways; without a bearing, a loose fit); in a pair, a boss in the wall
+   * opposite the output (without one, the shaft stops short of the room's far face).
+   * Openings, for the wire to leave square to the shaft: the room's footprint through the
+   * top plate and through the bottom plate, and in a pair the room's edge on the wall
+   * opposite the input (front), full height. At least one.
+   * o: {rShaft (mm, the output shaft's outer radius), top, bottom, front, bearing, guard
+   * (mm, 0 = auto)} */
+  const PULLEY = {shaftClear: 0.3, looseClear: 0.5, farClear: 1, endInset: 0.5, autoGuard: 1.2};
+  /* a convex polygon [[x, z]] clipped to n . p <= d */
+  function clip(poly, n, d) {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length], fp = n[0] * p[0] + n[1] * p[1] - d, fq = n[0] * q[0] + n[1] * q[1] - d;
+      if (fp <= 0) out.push(p);
+      if ((fp < 0 && fq > 0) || (fp > 0 && fq < 0)) { const t = fp / (fp - fq); out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]); }
+    }
+    return out;
+  }
+  function pulleyRoom(P, gears, pts, o) {
+    const problems = [], lim = P.lim, guard = o.guard > 0 ? o.guard : Math.max(PULLEY.autoGuard, 2 * lim.smallestWall);
+    const flat = u => [u[0], u[2]], byKey = k => gears.findIndex(gr => gr.key === k);
+    const iOut = byKey("output"), iIn = byKey("input"), iFar = byKey("idler d"), box = iFar >= 0;
+    const ub = flat(gears[iOut].u), ua = flat(gears[iIn].u);
+    /* each gear's guard wall: its gear side at face, its room side at face - guard */
+    const face = gears.map((gr, i) => Math.min(...pts[i].map(p => dot(p, gr.u))) - L.clear);
+    let room = P.inner.slice();
+    gears.forEach((gr, i) => { room = clip(room, flat(gr.u), face[i] - guard); });
+    const hole = o.rShaft + PULLEY.shaftClear;
+    const guards = gears.map((gr, i) => {
+      const n = flat(gr.u);
+      let w = clip(clip(P.inner.slice(), n, face[i]), [-n[0], -n[1]], guard - face[i]);
+      gears.forEach((g2, j) => { if (j !== i) w = clip(w, flat(g2.u), face[j]); });
+      return {key: gr.key, n, poly: w, inner: face[i] - guard, outer: face[i], hole: i === iOut || i === iFar ? hole : 0};
+    });
+    /* the shaft's line, s along the output axis: where it leaves the room on the far side */
+    let sFar = -Infinity, farBy = null;
+    const limit = (n, d, by) => { const c = n[0] * ub[0] + n[1] * ub[1]; if (c < -1e-12 && d / c > sFar) { sFar = d / c; farBy = by; } };
+    for (const w of P.walls) limit(w.n, w.dIn, w);
+    gears.forEach((gr, i) => limit(flat(gr.u), face[i] - guard, gr.key));
+    const sNear = face[iOut] - guard;
+    if (room.length < 3 || !(sNear > sFar)) { problems.push("Pulley: no room between the gears. A bigger module or more teeth."); return {problems, room, guards, openings: [], ok: false}; }
+    /* far end */
+    let far, shaftEnd, zoneFar;
+    if (box) {
+      const B = P.bosses[gears[iFar].key], gd = gears[iFar].body;
+      far = {kind: "idler", bore: o.rShaft + (o.bearing ? L.hubClear / 2 : PULLEY.looseClear), bearing: !!o.bearing, s0: gd.hFront, s1: B.hubEnd - PULLEY.endInset};
+      far.land = far.s1 - far.s0; shaftEnd = -far.s1; zoneFar = sFar;
+    } else if (o.bearing && farBy && farBy.n && !farBy.boss) {
+      const w = farBy, bore = o.rShaft + L.hubClear / 2, sOut = w.dIn + P.tw, len = Math.max(2 * o.rShaft, 3, P.tw);
+      const B = {key: "far end", u: [-ub[0], 0, -ub[1]], rh: o.rShaft, bore, rbo: bore + Math.max(P.tw, 2 * lim.smallestWall), sIn: sOut - len, sOut, L: len, land: len, wall: w, far: true};
+      B.hubEnd = sOut; P.bosses[B.key] = B; w.boss = B.key;
+      far = {kind: "boss", bore, bearing: true, s0: B.sIn, s1: sOut - PULLEY.endInset, land: len, boss: B};
+      shaftEnd = -far.s1; zoneFar = -B.sIn;
+    } else {
+      if (o.bearing) problems.push("Pulley: the " + (typeof farBy === "string" ? farBy + " gear" : "far wall") + " is in the way of a far bearing at this angle, so the shaft stops in the room.");
+      far = {kind: "none", bearing: false};
+      shaftEnd = sFar + PULLEY.farClear; zoneFar = shaftEnd;
+    }
+    const length = sNear - zoneFar, wireAt = (sNear + zoneFar) / 2;
+    /* openings and the way the wire leaves through each (unit, 3D) */
+    const openings = [];
+    if (o.top) openings.push({side: "top", dir: [0, 1, 0], poly: room});
+    if (o.bottom) openings.push({side: "bottom", dir: [0, -1, 0], poly: room});
+    if (o.front && !box) {
+      const w = P.walls.find(x => Math.abs(x.n[0] + ua[0]) < 1e-9 && Math.abs(x.n[1] + ua[1]) < 1e-9);
+      const on = w ? room.filter(v => Math.abs(w.n[0] * v[0] + w.n[1] * v[1] - w.dIn) < 1e-6) : [];
+      if (on.length < 2) problems.push("Pulley: the room does not reach the front wall at this angle. Open the top or bottom.");
+      else {
+        const t = [-w.n[1], w.n[0]], ts = on.map(v => t[0] * v[0] + t[1] * v[1]), c = w.n[0] * ub[0] + w.n[1] * ub[1];
+        const d = [w.n[0] - c * ub[0], w.n[1] - c * ub[1]], dl = Math.hypot(d[0], d[1]);
+        openings.push({side: "front", dir: [d[0] / dl, 0, d[1] / dl], wall: w, t, t0: Math.min(...ts), t1: Math.max(...ts)});
+      }
+    }
+    if (!o.top && !o.bottom && !(o.front && !box)) problems.push("Pulley: open the top, bottom or front for the wire.");
+    return {ok: true, problems, guard, room, guards, sNear, sFar, shaftEnd, zoneFar, length, wireAt, far, openings, box};
   }
 
   /* one screw in tension: n screws share Fsep (N); the thread holds threadLength mm */
@@ -152,7 +240,7 @@
    * insert, driver (mm, null = auto)} */
   function design(P, Fsep, target, plasticYield, choice) {
     plasticYield = plasticYield || PLASTIC_YIELD; target = target || 1.5; choice = choice || {};
-    const spec = Object.assign({}, HOLE_DEFAULTS, {insert: !!choice.insert}), problems = P.problems.slice(), notes = [];
+    const spec = Object.assign({}, HOLE_DEFAULTS, {insert: !!choice.insert}), problems = P.problems.concat(P.pulley ? P.pulley.problems : []), notes = [];
     const tapped = Object.assign({}, spec, {insert: false}), n = P.walls.length;
     /* auto stays at M2 and up: smaller screws strip printed parts and are hard to find */
     const judge = (s, isTapped) => {
@@ -176,7 +264,7 @@
     return {layout: P, screws, hole: used, problems, notes, Fsep};
   }
 
-  const api = {L, DEFAULTS, HOLE_DEFAULTS, AUTO_MIN_D, frameOf, at, bodyPoints, layout, screwFit, tension, design, PLASTIC_YIELD};
+  const api = {L, DEFAULTS, HOLE_DEFAULTS, AUTO_MIN_D, PULLEY, frameOf, at, bodyPoints, clip, layout, pulleyRoom, screwFit, tension, design, PLASTIC_YIELD};
   root.gbox = root.gbox || {};
   root.gbox.bevelHousing = api;
   if (typeof module !== "undefined") module.exports = api;

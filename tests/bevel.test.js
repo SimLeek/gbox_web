@@ -234,3 +234,76 @@ test("page: the 90 deg 16-32 PETG pair at 0.1 N*m (Dec 21): no boss error, gears
   /* the shafts are solved, not from a list */
   assert.ok([q.shafts.a.size, q.shafts.b.size].every(s => Math.abs(100 * s - Math.round(100 * s)) < 1e-9));
 });
+
+/* ---------- pulley ---------- */
+const pulleyOf = o => Object.assign({top: true, bottom: false, front: false, bearing: true, wire: 1, tie: true}, o || {});
+const withPulley = (p, o) => withShafts(Object.assign({}, p, {pulley: pulleyOf(o)}));
+/* inside a convex polygon [[x, z]] (either winding), with a margin */
+function inside(poly, q, margin) {
+  let pos = 0, neg = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const c = ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / len;
+    if (c > margin) pos++; else if (c < -margin) neg++; else return false;
+  }
+  return pos === 0 || neg === 0;
+}
+
+test("pulley room: no gear inside it, the output shaft's line runs through it, guard walls stay off the gears", () => {
+  for (const [lay, angle] of [[false, 90], [true, 90], [false, 110], [false, 60]]) {
+    const r = BV.analyse(withPulley(Object.assign({}, base, {box: lay, angle}), {front: true})), R = r.layout.pulley, tag = (lay ? "box " : "pair ") + angle;
+    assert.ok(R && R.ok, tag);
+    for (const k of Object.keys(r.gears)) {
+      const g = r.gears[k];
+      for (const p of BH.bodyPoints({u: g.u, body: g})) {
+        assert.ok(!inside(R.room, [p[0], p[2]], 1e-6), tag + ": gear " + k + " in the room");
+        for (const gw of R.guards) assert.ok(!inside(gw.poly, [p[0], p[2]], 1e-6), tag + ": gear " + k + " in the " + gw.key + " guard");
+      }
+    }
+    const ub = r.gears.b.u;
+    for (let i = 0; i <= 10; i++) {
+      const s = R.zoneFar + (R.sNear - R.zoneFar) * i / 10;
+      assert.ok(inside(R.room, [s * ub[0], s * ub[2]], -1e-6), tag + ": shaft at " + s);
+    }
+    assert.ok(R.length > 5, tag + ": room " + R.length + " mm");
+    assert.equal(R.openings.some(o => o.side === "front"), !lay, tag + ": front only on a pair");
+  }
+  const shut = BV.analyse(withPulley(base, {top: false, front: false}));
+  assert.ok(shut.layout.pulley.problems.some(t => /open the top, bottom or front/.test(t)));
+  const boxFront = BV.analyse(withPulley(Object.assign({}, base, {box: true}), {top: false, front: true}));
+  assert.ok(boxFront.layout.pulley.problems.some(t => /open the top/.test(t)), "a box has no front to open");
+});
+
+test("pulley loads: wire pull = Tout / (r + wire / 2); a far bearing takes its beam share and keeps efficiency up", () => {
+  for (const box of [false, true]) {
+    const on = BV.analyse(withPulley(Object.assign({}, base, {box}))), off = BV.analyse(withPulley(Object.assign({}, base, {box}), {bearing: false}));
+    const plain = BV.analyse(withShafts(Object.assign({}, base, {box}))), w = on.pulley.wire, sh = on.shafts.b;
+    assert.ok(near(w.F, 1 / ((sh.rOut + 0.5) * 1e-3), 1e-12), "pull");
+    assert.ok(near(w.Ffar, w.F * (w.s1 - w.sw) / (w.s1 - w.sF), 1e-12) && w.Ffar > 0 && w.Ffar < w.F, "beam share");
+    assert.equal(on.pulley.far.kind, box ? "idler" : "boss");
+    assert.ok(on.eff.forward < plain.eff.forward && on.eff.forward > off.eff.forward, (box ? "box" : "pair") + ": " + plain.eff.forward + " > " + on.eff.forward + " > " + off.eff.forward);
+    assert.ok(on.checks.some(c => c.name === "Far end bearing: pressure") && !off.checks.some(c => /Far end/.test(c.name)));
+    assert.ok(on.checks.some(c => /bending at the tie hole/.test(c.name)) && off.checks.some(c => /bending at the hub/.test(c.name)));
+    assert.ok(on.checks.filter(c => c.kind === "pulley").every(c => c.sf > 0 && isFinite(c.sf)));
+    if (box) assert.ok(on.pulley.far.bore > sh.rOut && off.pulley.far.bore > on.pulley.far.bore, "idler d's hollow: a running fit, looser without a bearing");
+    else assert.ok(on.layout.bosses["far end"] && !off.layout.bosses["far end"], "pair: a boss in the far wall");
+  }
+});
+
+test("page: pulley on: guard walls and windows in the halves, a longer output shaft, closed STL parts, a tie hole step", () => {
+  const plain = page(), {ctx, els} = page();
+  els.pul.checked = true; els.pul.fire("change");
+  els.pof.checked = true; els.pof.fire("change");
+  const S = ctx.bevelPage.strength();
+  assert.ok(S.result.pulley && S.result.pulley.wire.F > 0);
+  assert.equal(els.holeerr.textContent, "");
+  assert.match(els.strength.innerHTML, /Wire pull/);
+  const out = ctx.bevelPage.exportStl(), before = plain.ctx.bevelPage.exportStl();
+  assert.ok(out.list.every(p => p.check.closed && p.check.volume > 0), out.list.filter(p => !p.check.closed).map(p => p.file).join());
+  const vol = (o, f) => o.list.find(p => p.file === f).check.volume;
+  assert.ok(vol(out, "shaft_out") > vol(before, "shaft_out"), "the shaft runs on across the box");
+  assert.ok(vol(out, "box_top") < vol(before, "box_top"), "the top's window");
+  assert.match(new TextDecoder().decode(out.files["assembly.html"]), /Drill the output shaft across/);
+  els.pot.checked = false; els.pot.fire("change"); els.pof.checked = false; els.pof.fire("change");
+  assert.match(els.holeerr.textContent, /open the top, bottom or front/);
+});
