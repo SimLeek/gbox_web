@@ -54,7 +54,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
         <label class="chk"><input id="pot" type="checkbox" checked> Top</label>
         <label class="chk"><input id="pob" type="checkbox"> Bottom</label>
         <span id="pofl"><label class="chk"><input id="pof" type="checkbox"> <span class="tip" title="Wall opposite the input. Pair only">Front</span></label></span>
-        <label class="chk"><input id="ptie" type="checkbox" checked> <span class="tip" title="Hole across the shaft at the room's middle, wire + 0.4 mm, to tie the wire. Drill it">Tie hole</span></label>
+        <label class="chk"><input id="ptie" type="checkbox" checked> <span class="tip" title="Hole across the shaft at the room's middle, wire + 0.4 mm, for tying the wire. On: cut in the shaft (3D, STL). Off: plain shaft, drill it. Bending counts it either way">Tie hole</span></label>
       </div>
     </fieldset>
   </div>

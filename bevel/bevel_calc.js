@@ -309,14 +309,16 @@
       if (isFinite(B.room)) checks.push({name: nm + " boss clears the " + B.nearest + " gear", kind: "fit", stress: 1, allow: B.room, sf: target * B.room, exp: 1});
     }
     /* pulley: the output hub with the wire, the far bearing, and the shaft bent across
-     * the room (steel; its inner radius; at a tie hole, less the hole: Z = pi d^3 / 32 -
-     * h d^2 / 6). None is sized: the module does not move the wire. */
+     * the room (steel; its inner radius; at the tie hole, less the hole: Z = pi d^3 / 32 -
+     * h d^2 / 6). The tie hole (wire + 0.4 mm) counts whether it is cut in the shaft's
+     * solid (p.pulley.tie) or left for the maker to drill. None is sized: the module does
+     * not move the wire. */
     let pulley = null;
     if (PR) {
-      pulley = {room: PR, wire, far: PR.far, tie: 0};
+      pulley = {room: PR, wire, far: PR.far, tie: 0, cut: !!p.pulley.tie};
       if (wire) {
         const bw = brg.b, dS = 2 * sb.rRoot * mm, Z = Math.PI * Math.pow(dS, 3) / 32;
-        const tie = p.pulley.tie ? wire.d + 0.4 : 0, Zt = Math.max(1e-30, Z - tie * mm * dS * dS / 6);
+        const tie = wire.d + 0.4, Zt = Math.max(1e-30, Z - tie * mm * dS * dS / 6);
         checks.push({name: "Output hub with the wire: bearing pressure", kind: "pulley", stress: bw.press, allow: allowB, sf: allowB / bw.press, exp: 1});
         let M, Zat, where;
         if (wire.sF !== null) {

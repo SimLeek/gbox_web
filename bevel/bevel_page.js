@@ -191,7 +191,8 @@ function renderStrength() {
   const pu = a.pulley;
   if (pu && pu.wire) {
     rows.push(['<span class="tip" title="Shaft length free for the wire, between the guard walls">Pulley room</span>', mm(pu.room.length) + " long, " + (pu.far.bearing ? "far end in " + (pu.far.kind === "idler" ? "idler d" : "a far boss") : "far end free")]);
-    rows.push(["Wire pull", UN.fmt(pu.wire.F, 4) + " N" + (pu.tie ? ", tie hole &#x2300; " + fx(pu.tie) + " mm, " + mm(tieFromEnd()) + " from the shaft's outer end" : "")]);
+    rows.push(["Wire pull", UN.fmt(pu.wire.F, 4) + " N"]);
+    rows.push(['<span class="tip" title="Across the shaft, from its outer end. Cut: in the STL. Not cut: drill it">Tie hole</span>', "&#x2300; " + fx(pu.tie) + " mm at " + mm(tieFromEnd()) + ", " + (pu.cut ? "cut" : "drill")]);
   }
   ul.innerHTML = rows.map(([l, v]) => "<li><span>" + l + "</span><span>" + v + "</span></li>").join("") +
     a.checks.map(c => '<li><span>' + c.name + barHtml(c.sf) + "</span><span class=\"" + cls(c.sf) + '">SF ' + UN.fmt(c.sf, 3) + "</span></li>").join("");
@@ -255,7 +256,8 @@ function build() {
     let shaftM = null;
     if (k === "a" || k === "b") {
       const sh = S.shafts[k], len = val("shli"), [h0, h1] = k === "b" ? outShaftSpan() : [g.hFront, B.hubEnd + (len > 0 ? len : 10)];
-      shaftM = BS.shaftMesh(sh.outline, h0, h1, mats.shaft);
+      const tied = k === "b" && a.pulley && a.pulley.wire && a.pulley.cut ? a.pulley : null;
+      shaftM = BS.shaftMesh(sh.outline, h0, h1, mats.shaft, tied ? {at: tied.wire.sw, d: tied.tie} : null);
       shaftSpin.add(shaftM); shaftHolder.add(shaftSpin); parts.shafts.add(shaftHolder);
     }
     parts.gearList[k] = {spin, shaftSpin, gear: gearM, shaft: shaftM};
@@ -376,7 +378,7 @@ function assemblyHtml() {
   const steps = ["Press the input shaft into the input gear's hub and the output shaft into the output gear's hub, flat or flats lined up with the hole."];
   if (pu) {
     steps[0] = "Press the input shaft into the input gear's hub. Push the output shaft through the output gear's hub from the back, flats lined up, until " + fx(outShaftSpan()[1] - S.result.layout.bosses[NAMES.b].hubEnd) + " mm stands out past the hub.";
-    if (pu.tie) steps.unshift("Drill the output shaft across: a " + fx(pu.tie) + " mm hole, " + fx(tieFromEnd()) + " mm from its outer end, for the wire.");
+    if (!pu.cut) steps.unshift("Drill the output shaft across: a " + fx(pu.tie) + " mm hole, " + fx(tieFromEnd()) + " mm from its outer end, for the wire.");
   }
   if (box && !pu) steps.push("Put a pin through each idler's hole if you want one; each idler turns on its own hub in its boss either way.");
   if (box && pu) steps.push("Idler c may take a pin in its hole. Idler d's hole takes the output shaft's far end.");

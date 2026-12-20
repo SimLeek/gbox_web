@@ -303,7 +303,17 @@ test("page: pulley on: guard walls and windows in the halves, a longer output sh
   const vol = (o, f) => o.list.find(p => p.file === f).check.volume;
   assert.ok(vol(out, "shaft_out") > vol(before, "shaft_out"), "the shaft runs on across the box");
   assert.ok(vol(out, "box_top") < vol(before, "box_top"), "the top's window");
-  assert.match(new TextDecoder().decode(out.files["assembly.html"]), /Drill the output shaft across/);
+  const guide = o => new TextDecoder().decode(o.files["assembly.html"]);
+  assert.doesNotMatch(guide(out), /Drill/, "tie hole ticked: cut in the shaft, nothing to drill");
+  /* tie hole off: a plain shaft and a drill step; on, the hole takes about its own volume
+   * out of the shaft (a cylinder of the hole's width across the shaft) */
+  els.ptie.checked = false; els.ptie.fire("change");
+  const plainShaft = ctx.bevelPage.exportStl(), sh = S.shafts.b, tie = S.result.pulley.tie;
+  assert.match(guide(plainShaft), /Drill the output shaft across: a 1.4 mm hole/);
+  assert.match(els.strength.innerHTML, /1.4 mm at .*drill/);
+  const taken = vol(plainShaft, "shaft_out") - vol(out, "shaft_out"), across = Math.PI * tie * tie / 4 * 2 * sh.rOut;
+  assert.ok(taken > 0.5 * Math.PI * tie * tie / 4 * 2 * sh.rRoot && taken < 1.3 * across, "hole volume " + taken + " vs " + across);
+  assert.ok(out.list.find(p => p.file === "shaft_out").check.closed, "the cut shaft is closed");
   els.pot.checked = false; els.pot.fire("change"); els.pof.checked = false; els.pof.fire("change");
   assert.match(els.holeerr.textContent, /open the top, bottom or front/);
 });

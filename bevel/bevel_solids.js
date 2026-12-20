@@ -86,11 +86,27 @@ function gearMesh(g, make, bl, bore, rh, hEnd, mat) {
 }
 /* a gear's frame as a three.js basis: (e1, y, u) */
 function basisOf(F) { return new THREE.Matrix4().makeBasis(new THREE.Vector3(...F.e1), new THREE.Vector3(...F.e2), new THREE.Vector3(...F.u)); }
-/* the shaft: its outline [[x, y]] from height h0 to h1 along the gear's axis, gear frame */
-function shaftMesh(outline, h0, h1, mat) {
-  const s = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)));
-  const g = new THREE.ExtrudeGeometry(s, {depth: h1 - h0, bevelEnabled: false, curveSegments: 24});
-  g.translate(0, 0, h0); return new THREE.Mesh(g, mat);
+/* the shaft: its outline [[x, y]] from height h0 to h1 along the gear's axis, gear frame.
+ * hole {at (height), d (mm)}: a round hole across it along y, centred on the axis; cut as
+ * the planks of the housing's holes: the stretch the hole spans in HOLE_LAYERS slices,
+ * each the outline less the band |x| < the hole's half width there (the widest in the
+ * slice), so every piece is a closed solid. */
+const HOLE_LAYERS = 12;
+function shaftMesh(outline, h0, h1, mat, hole) {
+  const piece = (pts, a, b) => {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), {depth: b - a, bevelEnabled: false, curveSegments: 24});
+    g.translate(0, 0, a); return new THREE.Mesh(g, mat);
+  };
+  const r = hole && hole.d > 0 ? hole.d / 2 : 0;
+  if (!r || hole.at - r <= h0 || hole.at + r >= h1) return piece(outline, h0, h1);
+  const grp = new THREE.Group(), clip = root.gbox.bevelHousing.clip;
+  grp.add(piece(outline, h0, hole.at - r), piece(outline, hole.at + r, h1));
+  for (let j = 0; j < HOLE_LAYERS; j++) {
+    const a = hole.at - r + 2 * r * j / HOLE_LAYERS, b = hole.at - r + 2 * r * (j + 1) / HOLE_LAYERS;
+    const near = a <= hole.at && b >= hole.at ? 0 : Math.min(Math.abs(a - hole.at), Math.abs(b - hole.at)), hw = Math.sqrt(Math.max(0, r * r - near * near));
+    for (const q of [clip(outline, [1, 0], -hw), clip(outline, [-1, 0], -hw)]) if (q.length > 2) grp.add(piece(q, a, b));
+  }
+  return grp;
 }
 /* a prism along y: outline in the split plane ([[x, z]]), y from y0 to y1, holes: round
  * [{x, z, r}] or outlines [{pts: [[x, z]]}] */
@@ -183,7 +199,7 @@ function screwMeshes(H, mat) {
   }
   return grp;
 }
-const api = {toothLoop, rayRadius, gearRings, tube, gearMesh, basisOf, shaftMesh, prismY, bandOut, housingHalf, screwMeshes, LAYERS};
+const api = {toothLoop, rayRadius, gearRings, tube, gearMesh, basisOf, shaftMesh, prismY, bandOut, housingHalf, screwMeshes, LAYERS, HOLE_LAYERS};
 root.gbox = root.gbox || {};
 root.gbox.bevelSolids = api;
 if (typeof module !== "undefined") module.exports = api;
