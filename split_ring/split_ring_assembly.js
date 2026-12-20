@@ -1,4 +1,6 @@
-/* Assembly guide for the STL zip: assembly.html, a page that opens in a browser.
+/* Split ring only: its own parts and their order.
+ *
+ * Assembly guide for the STL zip: assembly.html, a page that opens in a browser.
  * No DOM, so node tests can load it.
  *
  * The order: inserts, planet linings and sleeves, the sun stack (sun 1, its pin, sun 2

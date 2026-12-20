@@ -1,9 +1,9 @@
-/* node --test tests/ : the design file in the STL zip (split_ring/split_ring_report.js) */
+/* node --test tests/ : the design file in the STL zip (lib/report.js) */
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
 const path = require("path");
-const RP = require("../split_ring/split_ring_report.js");
+const RP = require("../lib/report.js");
 const {load} = require("./page_shim.js");
 const PAGE = path.join(__dirname, "..", "split_ring_viewer.html");
 

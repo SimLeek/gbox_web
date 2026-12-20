@@ -1,4 +1,6 @@
-/* The split ring designer's style and markup. split_ring_page.js puts them in a
+/* Split ring only for now: its fieldsets move to lib/ as the planetary page takes them.
+ *
+ * The split ring designer's style and markup. split_ring_page.js puts them in a
  * shadow root, so the same designer opens in index.html's pop up and fills
  * split_ring_viewer.html, and its style and ids cannot clash with the page around it. */
 "use strict";
