@@ -9,8 +9,12 @@
  *            bearing, its inner end the thrust face (bevel teeth push each gear away from
  *            the cone apex, so that end takes the thrust). Long enough for a bearing about
  *            as long as the hub is wide.
- *   ears     one at each outer corner, the full height of each half; a screw down through
- *            the top half's ear into the bottom half's ear holds the halves together.
+ *   corners  where two walls meet, a screw down through the wall: from the top half's
+ *            outer face a driver hole (wide enough for the head and the screwdriver) down
+ *            to the screw's head, then the screw's own clearance hole to the split, and in
+ *            the bottom half its tapped hole or heat-set insert. The screw is centred on
+ *            the split: half its length in each half. The walls are as thick as the driver
+ *            hole and the insert need, plus a screw edge each side.
  * Every size is in mm. The cone apex is the origin, the split plane is y = 0, and every
  * gear axis lies in it (x, z).
  *
@@ -18,15 +22,16 @@
  * tooth force along each gear's turning direction crosses y = 0, so it presses one hub
  * into one half's bore and pries the halves apart. Each screw takes an even share of the
  * largest such push, checked in tension (steel) and against its thread pulling out of the
- * plastic (bearing on the thread, as lib/screws.js does for shear joints). */
+ * plastic (bearing on the thread in the bottom half, as lib/screws.js does for shear
+ * joints). */
 "use strict";
 (function (root) {
   const U = root.gbox || {};
   const SC = typeof module !== "undefined" ? require("../lib/screws.js") : U.screws;
-  const {SCREWS, INSERTS, autoScrew, chosenScrew, screwNamed, screwEdgeOf, PLASTIC_YIELD, STEEL_YIELD, holeOf, screwLength} = SC;
+  const {SCREWS, INSERTS, LENGTHS, autoScrew, chosenScrew, screwNamed, screwEdgeOf, PLASTIC_YIELD, STEEL_YIELD, holeOf} = SC;
   /* clearances, mm: gear to wall, hub in its bore (diameter), gear back face to the boss's
    * thrust end, and how far the hub stands out of its boss */
-  const L = {clear: 1, hubClear: 0.4, play: 0.3, hubProud: 0.5, ears: 4};
+  const L = {clear: 1, hubClear: 0.4, play: 0.3, hubProud: 0.5, tipRoom: 0.5};
   const DEFAULTS = {smallestWall: 0.8, screwEdge: null};
   const HOLE_DEFAULTS = {insert: false, xy: 0, through: false, depth: null};
   const AUTO_MIN_D = 2;
@@ -77,10 +82,15 @@
     dirs.sort((p, q) => p.angle - q.angle);
     const n = dirs.length;
     if (n < 3) throw new Error("bevel housing: needs three wall directions or more");
+    /* each wall runs between its neighbours' inner faces; where two walls meet, a corner
+     * cell (their strips' overlap) holds a screw at its centre */
     for (let i = 0; i < n; i++) {
       const w = dirs[i], v = dirs[(i + 1) % n];
       w.cornerNext = meet(w.n, w.dIn, v.n, v.dIn); w.outerNext = meet(w.n, w.dIn + tw, v.n, v.dIn + tw);
       v.cornerPrev = w.cornerNext; v.outerPrev = w.outerNext;
+      w.stripNext = meet(w.n, w.dIn + tw, v.n, v.dIn); v.stripPrev = meet(v.n, v.dIn + tw, w.n, w.dIn);
+      w.cell = [w.cornerNext, w.stripNext, w.outerNext, v.stripPrev];
+      w.screwAt = [(w.cornerNext[0] + w.outerNext[0]) / 2, (w.cornerNext[1] + w.outerNext[1]) / 2];
     }
     /* bosses through their walls: at least as long as the hub is wide */
     for (const w of dirs) if (w.boss) {
@@ -116,52 +126,53 @@
             volume: area(outer) * 2 * Ytop, area: 2 * area(outer) + perim(outer) * 2 * Ytop};
   }
 
-  /* screws and ears on that layout. Fsep: the push across the split (N) */
-  function placeEars(P, s, hole) {
-    const E = Object.assign({}, P);
-    E.earWidth = Math.max(3 * s.d, s.dk + 1, s.clr + 2 * screwEdgeOf(s, P.lim));
-    E.screwOut = Math.max(s.dk / 2 + 0.5, hole.d / 2 + hole.wall);
-    E.earLength = E.screwOut + Math.max(s.dk / 2, hole.d / 2 + hole.wall);
-    E.ears = P.walls.map((w, i) => {
-      const o = w.outerNext, c = P.inner[i], dx = o[0] - c[0], dz = o[1] - c[1], k = Math.hypot(dx, dz) || 1, dir = [dx / k, dz / k];
-      return {corner: o, dir, screw: [o[0] + dir[0] * E.screwOut, o[1] + dir[1] * E.screwOut]};
-    });
-    return E;
-  }
+  /* one screw in tension: n screws share Fsep (N); the thread holds threadLength mm */
   function tension(s, n, Fsep, threadLength, plasticYield, bearD) {
     const F = Math.abs(Fsep) / n, sfSteel = F > 0 ? STEEL_YIELD * s.As * 1e-6 / F : Infinity;
     const bear = threadLength > 0 ? F / ((bearD || s.d) * threadLength * 1e-6) : Infinity;
     const sfPull = threadLength > 0 ? (bear > 0 ? plasticYield / bear : Infinity) : (F > 0 ? 0 : Infinity);
     return {F, sfSteel, sfPull, sf: Math.min(sfSteel, sfPull), threadLength};
   }
+  /* one corner screw of size s: its hole in the bottom half (lib/screws.js: tap drill or
+   * insert), its length (the shortest standard one with its lower half as long as the
+   * thread it needs), the driver hole (auto: the head plus 1 mm) and the wall it needs */
+  function screwFit(P, s, spec, driver) {
+    const hole = holeOf(s, spec, P.lim, 1.5 * s.d, 0);
+    if (!hole) return null;
+    const length = LENGTHS.find(l => l / 2 >= hole.engage - 1e-9) || null, drv = driver > 0 ? driver : s.dk + 1;
+    const edge = screwEdgeOf(s, P.lim), wall = Math.max(drv + 2 * edge, hole.d + 2 * hole.wall, s.clr + 2 * edge);
+    return {hole, length, half: length ? length / 2 : Infinity, driver: drv, wall, thread: length ? Math.min(length / 2, hole.engage) : 0,
+            headRoom: drv >= s.dk};
+  }
   /* P: layout(); Fsep (N); target; plasticYield (Pa); choice: {screw (name or null),
-   * insert} */
+   * insert, driver (mm, null = auto)} */
   function design(P, Fsep, target, plasticYield, choice) {
     plasticYield = plasticYield || PLASTIC_YIELD; target = target || 1.5; choice = choice || {};
     const spec = Object.assign({}, HOLE_DEFAULTS, {insert: !!choice.insert}), problems = P.problems.slice(), notes = [];
-    const holeFor = (s, sp) => holeOf(s, sp, P.lim, 1.5 * s.d, P.Ytop);
-    const tapped = Object.assign({}, spec, {insert: false});
-    /* auto stays at M2 and up: smaller screws strip printed ears and are hard to find */
+    const tapped = Object.assign({}, spec, {insert: false}), n = P.walls.length;
+    /* auto stays at M2 and up: smaller screws strip printed parts and are hard to find */
     const judge = (s, isTapped) => {
       if (!choice.screw && s.d < AUTO_MIN_D) return null;
-      const h = holeFor(s, isTapped ? tapped : spec);
-      if (!h) return null;
-      return {fits: h.part <= P.Ytop + 1e-9, sf: tension(s, L.ears, Fsep, h.thread, plasticYield, h.bearD).sf};
+      const f = screwFit(P, s, isTapped ? tapped : spec, choice.driver);
+      if (!f || !f.length) return null;
+      return {fits: f.half + L.tipRoom <= P.Ytop + 1e-9, sf: tension(s, n, Fsep, f.thread, plasticYield, f.hole.bearD).sf};
     };
     const locked = choice.screw ? screwNamed(choice.screw) : null;
-    const f = locked ? chosenScrew(judge, target, locked, spec.insert) : autoScrew(judge, target, spec.insert);
-    const used = f.tapped ? tapped : spec, hole = holeFor(f.s, used);
-    if (f.stepped) notes.push("Box screws: " + f.stepped.name + " does not fit, so " + f.s.name + (f.tapped ? " in tapped holes." : "."));
-    else if (f.tapped) notes.push("Box screws: " + (!f.locked || INSERTS[f.s.name] ? "no heat-set insert fits" : "no " + f.s.name + " heat-set insert listed") + ", so tapped " + f.s.name + " holes.");
-    const E = placeEars(P, f.s, hole), j = tension(f.s, L.ears, Fsep, hole.thread, plasticYield, hole.bearD);
-    const screws = Object.assign({n: L.ears, s: f.s, hole, length: screwLength(P.Ytop, hole.thread, P.Ytop + hole.depth), locked: !!f.locked}, j);
-    if (!f.fits) problems.push("Box screws (" + f.s.name + ") need " + (+hole.part.toFixed(2)) + " mm of ear, more than the " + (+P.Ytop.toFixed(2)) + " mm half: a smaller screw.");
-    else if (!f.found) problems.push("Box screws: no size from " + SCREWS[0].name + " to " + SCREWS[SCREWS.length - 1].name + " reaches SF " + target + ".");
-    else if (f.locked && j.sf < target * (1 - 1e-9)) problems.push("Box screws: " + f.s.name + " holds SF " + (+j.sf.toFixed(2)) + ", under the target " + target + ": a bigger screw, or unlock it.");
-    return {layout: E, screws, hole: used, problems, notes, Fsep};
+    const pk = locked ? chosenScrew(judge, target, locked, spec.insert) : autoScrew(judge, target, spec.insert);
+    const used = pk.tapped ? tapped : spec, f = screwFit(P, pk.s, used, choice.driver) || screwFit(P, pk.s, tapped, choice.driver);
+    if (pk.stepped) notes.push("Box screws: " + pk.stepped.name + " does not fit, so " + pk.s.name + (pk.tapped ? " in tapped holes." : "."));
+    else if (pk.tapped && spec.insert) notes.push("Box screws: " + (!pk.locked || INSERTS[pk.s.name] ? "no heat-set insert fits" : "no " + pk.s.name + " heat-set insert listed") + ", so tapped " + pk.s.name + " holes.");
+    const j = tension(pk.s, n, Fsep, f.thread, plasticYield, f.hole.bearD);
+    const screws = Object.assign({n, s: pk.s, hole: f.hole, length: f.length, half: f.half, driver: f.driver, wallNeeded: f.wall, at: P.walls.map(w => w.screwAt), locked: !!pk.locked}, j);
+    if (!f.headRoom) problems.push("Driver hole " + (+f.driver.toFixed(2)) + " mm is narrower than the " + pk.s.name + " head (" + pk.s.dk + " mm): widen it.");
+    if (P.tw < f.wall - 1e-9) problems.push("Box wall " + (+P.tw.toFixed(2)) + " mm is thinner than the " + (+f.wall.toFixed(2)) + " mm the " + pk.s.name + " screw and its " + (+f.driver.toFixed(2)) + " mm driver hole need: unlock the wall, or a smaller screw or driver hole.");
+    if (!pk.fits) problems.push("Box screws (" + pk.s.name + ", " + f.length + " mm) reach past each half (" + (+P.Ytop.toFixed(2)) + " mm): a smaller screw.");
+    else if (!pk.found) problems.push("Box screws: no size from M" + AUTO_MIN_D + " to " + SCREWS[SCREWS.length - 1].name + " reaches SF " + target + ".");
+    else if (pk.locked && j.sf < target * (1 - 1e-9)) problems.push("Box screws: " + pk.s.name + " holds SF " + (+j.sf.toFixed(2)) + ", under the target " + target + ": a bigger screw, or unlock it.");
+    return {layout: P, screws, hole: used, problems, notes, Fsep};
   }
 
-  const api = {L, DEFAULTS, HOLE_DEFAULTS, AUTO_MIN_D, frameOf, at, bodyPoints, layout, placeEars, tension, design, PLASTIC_YIELD};
+  const api = {L, DEFAULTS, HOLE_DEFAULTS, AUTO_MIN_D, frameOf, at, bodyPoints, layout, screwFit, tension, design, PLASTIC_YIELD};
   root.gbox = root.gbox || {};
   root.gbox.bevelHousing = api;
   if (typeof module !== "undefined") module.exports = api;

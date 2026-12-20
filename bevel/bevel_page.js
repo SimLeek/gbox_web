@@ -19,9 +19,9 @@ const fx = v => String(+v.toFixed(2));
 
 /* ---------- fields: units, locks ---------- */
 const KIND = {dmi: "length", dmo: "length", tin: "torque", tout: "torque", m: "length", h: "length", t: "length", tsf: "plain", ks: "plain", tool: "length", rpm: "speed", mu: "plain",
-              amb: "temp", hcool: "plain", xs: "plain", sa: "angle", shsi: "length", shso: "length", shli: "length", shlo: "length", tgt: "plain"};
+              amb: "temp", hcool: "plain", xs: "plain", sa: "angle", shsi: "length", shso: "length", shli: "length", shlo: "length", tgt: "plain", drv: "length"};
 const UNIT = {};
-const LOCK = {tin: false, tout: true, m: false, h: false, t: false, dmi: false, dmo: false, shpi: false, shsi: false, shpo: false, shso: false};
+const LOCK = {tin: false, tout: true, m: false, h: false, t: false, dmi: false, dmo: false, shpi: false, shsi: false, shpo: false, shso: false, drv: false};
 const PAIRS = {tin: "tout", tout: "tin"};
 function setLock(f, on) {
   LOCK[f] = on;
@@ -102,13 +102,23 @@ function sizeDesign() {
    * design that passes, within 0.5%, then the smallest box (bevel_calc.js autoDesign) */
   p.autoShift = $("xbest").checked;
   p.x1 = p.autoShift ? 0 : val("xs") || 0;
-  const s = BV.autoDesign(p, {m: LOCK.m, b: LOCK.h, t: LOCK.t}, p.target);
-  let q = s.params, a = s.result;
-  /* shafts again for the torques the sized design really takes */
-  const shafts = BV.shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa);
-  if (shafts.a.size !== q.shafts.a.size || shafts.b.size !== q.shafts.b.size || shafts.a.kind !== q.shafts.a.kind || shafts.b.kind !== q.shafts.b.kind) {
-    q = Object.assign({}, q, {shafts}); a = BV.analyse(q);
+  const choice = {screw: $("scr").value || null, insert: $("ins").checked, driver: LOCK.drv ? val("drv") : null};
+  let q = null, a = null, H = null, wall = null;
+  for (let i = 0; i < 3; i++) {
+    const pi = wall ? Object.assign({}, p, {t: wall}) : p, s = BV.autoDesign(pi, {m: LOCK.m, b: LOCK.h, t: LOCK.t || !!wall}, p.target);
+    q = s.params; a = s.result;
+    /* shafts again for the torques the sized design really takes */
+    const shafts = BV.shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa);
+    if (shafts.a.size !== q.shafts.a.size || shafts.b.size !== q.shafts.b.size || shafts.a.kind !== q.shafts.a.kind || shafts.b.kind !== q.shafts.b.kind) {
+      q = Object.assign({}, q, {shafts}); a = BV.analyse(q);
+    }
+    /* the box screws; the walls thicken to hold them and their driver holes, and the
+     * gears are sized again at that wall (it moves the bearings a little) */
+    H = BH.design(a.layout, a.Fsep, q.target, yieldPa, choice);
+    if (LOCK.t || H.screws.wallNeeded <= q.t + 1e-9) break;
+    wall = Math.ceil(100 * H.screws.wallNeeded - 1e-9) / 100;
   }
+  if (!LOCK.drv) show("drv", H.screws.driver);
   show("xs", q.x1); $("xo").value = fx(-q.x1);
   if (!LOCK.h) show("h", q.b);
   if (!LOCK.m) show("m", q.m);
@@ -118,7 +128,6 @@ function sizeDesign() {
     if (!LOCK["shp" + k]) $("shp" + k).value = sh.kind;
     if (!LOCK["shs" + k]) $("shs" + k).value = fx(sh.size);
   }
-  const H = BH.design(a.layout, a.Fsep, q.target, yieldPa, {screw: $("scr").value || null, insert: $("ins").checked});
   S = {params: q, result: a, housing: H, shafts: q.shafts};
 }
 
@@ -169,7 +178,7 @@ function renderStrength() {
     ["Gear &#x2300; in / out", mm(a.diameterIn) + " / " + mm(a.diameterOut)],
     ["Box size", fx(sz.width) + " x " + fx(sz.depth) + " x " + fx(sz.height) + " mm"],
     ["Shafts in / out", S.shafts.a.name + " " + mm(S.shafts.a.size) + " / " + S.shafts.b.name + " " + mm(S.shafts.b.size)],
-    ["Box screws", sc.n + " x " + sc.s.name + (sc.length ? " x " + sc.length + " mm" : "") + ", SF " + UN.fmt(sc.sf, 3)]
+    ["Box screws", sc.n + " x " + sc.s.name + (sc.length ? " x " + sc.length + " mm" : "") + ", driver &#x2300; " + fx(sc.driver) + " mm, SF " + UN.fmt(sc.sf, 3)]
   ];
   ul.innerHTML = rows.map(([l, v]) => "<li><span>" + l + "</span><span>" + v + "</span></li>").join("") +
     a.checks.map(c => '<li><span>' + c.name + barHtml(c.sf) + "</span><span class=\"" + cls(c.sf) + '">SF ' + UN.fmt(c.sf, 3) + "</span></li>").join("");
@@ -333,7 +342,7 @@ function assemblyHtml() {
   if (box) steps.push("Put a pin through each idler's hole if you want one; each idler turns on its own hub in its boss either way.");
   steps.push("Lay the bottom half on its outer face and set each gear's hub in its half bore, teeth meshed, back faces on the boss ends.");
   steps.push("Oil the teeth and the hubs.");
-  steps.push("Close the top half over them and screw the halves together at the four ears.");
+  steps.push("Close the top half over them. Put a screw down each corner's driver hole and screw the halves together; set any heat-set inserts in the bottom half's holes first.");
   steps.push("Turn the input shaft by hand: it should turn smoothly all the way round.");
   return "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Bevel assembly</title></head><body><h1>Bevel " + (box ? "box" : "pair") + " assembly</h1><ol>" +
     steps.map(s => "<li>" + s + "</li>").join("") + "</ol></body></html>\n";
@@ -361,7 +370,7 @@ function exportStl() {
 
 /* ---------- save, restore, refresh ---------- */
 const INPUTS = ["tgt", "dmi", "dmo", "lo", "hi", "fs", "cnt", "wt", "sa", "lay", "tin", "tout", "m", "h", "t", "tsf", "ks", "make", "tool", "rpm", "mu", "oil", "amb", "hcool",
-                "gmat", "tip", "zi", "zo", "xs", "xbest", "scr", "ins", "shpi", "shsi", "shli", "shpo", "shso", "shlo", "spd"];
+                "gmat", "tip", "zi", "zo", "xs", "xbest", "scr", "drv", "ins", "shpi", "shsi", "shli", "shpo", "shso", "shlo", "spd"];
 function savedState() { const o = {}; for (const i of INPUTS) o[i] = $(i).type === "checkbox" ? $(i).checked : $(i).value; o.locks = LOCK; o.units = UNIT; return o; }
 function save() { try { localStorage.setItem("bevel", JSON.stringify(savedState())); } catch (e) { /* storage off */ } }
 function restore() {

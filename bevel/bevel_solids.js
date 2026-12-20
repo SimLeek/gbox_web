@@ -13,7 +13,8 @@
  *   outer teeth, back face edge, hub, hub end, bore (back), bore (front), front face
  *   edge, inner teeth, and back to the outer teeth along the tooth lines.
  * Each ring has a point at every angle of the tooth ring, so the bands between rings are
- * quads. Housing halves: prisms along y (the split plane's normal) and boss half tubes. */
+ * quads. Housing halves: prisms along y (the split plane's normal) and boss half tubes;
+ * walls and corner cells, each corner with its screw's holes. */
 "use strict";
 (function (root) {
 const TAU = Math.PI * 2;
@@ -103,21 +104,35 @@ function prismY(pts, y0, y1, mat, holes) {
 /* one half of the housing (side +1: y >= 0, -1: y <= 0), from bevel_housing.js design() */
 const LAYERS = 16;
 function housingHalf(H, side, mat) {
-  const P = H.layout, grp = new THREE.Group(), span = (a, b) => (side > 0 ? [a, b] : [-b, -a]);
+  const P = H.layout, sc = H.screws, grp = new THREE.Group(), span = (a, b) => (side > 0 ? [a, b] : [-b, -a]);
   const add2 = (x, y) => [x[0] + y[0], x[1] + y[1]], scale = (x, k) => [x[0] * k, x[1] * k];
-  grp.add(prismY(P.outer, ...span(P.Yin - 0.01, P.Ytop), mat));
+  const at = c => ({x: c[0], z: c[1]}), driver = c => Object.assign({r: sc.driver / 2}, at(c));
+  /* the plate: driver holes through the top half's */
+  grp.add(prismY(P.outer, ...span(P.Yin - 0.01, P.Ytop), mat, side > 0 ? sc.at.map(driver) : []));
   for (const w of P.walls) {
-    const Cp = w.cornerPrev, Cn = w.cornerNext, On = w.outerNext, Op = w.outerPrev;
+    const Cp = w.cornerPrev, Cn = w.cornerNext, Bo = w.stripNext, Ao = w.stripPrev;
     const B = w.boss ? P.bosses[w.boss] : null;
-    if (!B) { grp.add(prismY([Cp, Cn, On, Op], ...span(0, P.Yin), mat)); continue; }
-    const tl = Math.hypot(Cn[0] - Cp[0], Cn[1] - Cp[1]), t = [(Cn[0] - Cp[0]) / tl, (Cn[1] - Cp[1]) / tl];
-    const Ain = scale(w.n, w.dIn), Aout = scale(w.n, w.dIn + P.tw);
-    for (let j = 0; j < LAYERS; j++) {
-      const y0 = B.bore * j / LAYERS, y1 = B.bore * (j + 1) / LAYERS, hw = Math.sqrt(Math.max(0, B.bore * B.bore - y0 * y0));
-      grp.add(prismY([Cp, add2(Ain, scale(t, -hw)), add2(Aout, scale(t, -hw)), Op], ...span(y0, y1), mat));
-      grp.add(prismY([add2(Ain, scale(t, hw)), Cn, On, add2(Aout, scale(t, hw))], ...span(y0, y1), mat));
+    if (!B) grp.add(prismY([Cp, Cn, Bo, Ao], ...span(0, P.Yin), mat));
+    else {
+      const tl = Math.hypot(Cn[0] - Cp[0], Cn[1] - Cp[1]), t = [(Cn[0] - Cp[0]) / tl, (Cn[1] - Cp[1]) / tl];
+      const Ain = scale(w.n, w.dIn), Aout = scale(w.n, w.dIn + P.tw);
+      for (let j = 0; j < LAYERS; j++) {
+        const y0 = B.bore * j / LAYERS, y1 = B.bore * (j + 1) / LAYERS, hw = Math.sqrt(Math.max(0, B.bore * B.bore - y0 * y0));
+        grp.add(prismY([Cp, add2(Ain, scale(t, -hw)), add2(Aout, scale(t, -hw)), Ao], ...span(y0, y1), mat));
+        grp.add(prismY([add2(Ain, scale(t, hw)), Cn, Bo, add2(Aout, scale(t, hw))], ...span(y0, y1), mat));
+      }
+      grp.add(prismY([Cp, Cn, Bo, Ao], ...span(B.bore, P.Yin), mat));
     }
-    grp.add(prismY([Cp, Cn, On, Op], ...span(B.bore, P.Yin), mat));
+    /* the corner after this wall: top half, the screw's clearance up to its head, then the
+     * driver hole; bottom half, the tapped hole or insert below the split, solid under it */
+    const c = w.screwAt, half = Math.min(sc.half, P.Yin), deep = Math.min(sc.half + root.gbox.bevelHousing.L.tipRoom, P.Yin);
+    if (side > 0) {
+      grp.add(prismY(w.cell, 0, half, mat, [Object.assign({r: sc.s.clr / 2}, at(c))]));
+      if (half < P.Yin) grp.add(prismY(w.cell, half - 0.01, P.Yin, mat, [driver(c)]));
+    } else {
+      grp.add(prismY(w.cell, -deep, 0, mat, [Object.assign({r: sc.hole.d / 2}, at(c))]));
+      if (deep < P.Yin) grp.add(prismY(w.cell, -P.Yin, -deep + 0.01, mat));
+    }
   }
   for (const key of Object.keys(P.bosses)) {
     const B = P.bosses[key], F = root.gbox.bevelHousing.frameOf(B.u), sh = new THREE.Shape();
@@ -127,28 +142,16 @@ function housingHalf(H, side, mat) {
     g.translate(0, 0, B.sIn); g.applyMatrix4(basisOf(F));
     grp.add(new THREE.Mesh(g, mat));
   }
-  /* ears: top half clear holes through; bottom half the screw's hole as deep as it goes */
-  const s = H.screws.s, hole = H.screws.hole;
-  for (const e of P.ears) {
-    const d = e.dir, nrm = [-d[1], d[0]], wd = P.earWidth / 2, from = -0.5, to = P.earLength;
-    const pt = (a, b) => [e.corner[0] + d[0] * a + nrm[0] * b, e.corner[1] + d[1] * a + nrm[1] * b];
-    const rect = [pt(from, -wd), pt(to, -wd), pt(to, wd), pt(from, wd)], c = {x: e.screw[0], z: e.screw[1]};
-    if (side > 0) grp.add(prismY(rect, 0, P.Ytop, mat, [Object.assign({r: s.clr / 2}, c)]));
-    else {
-      const depth = Math.min(hole.depth, P.Ytop);
-      grp.add(prismY(rect, -depth, 0, mat, [Object.assign({r: hole.d / 2}, c)]));
-      if (depth < P.Ytop - 1e-6) grp.add(prismY(rect, -P.Ytop, -depth + 0.01, mat));
-    }
-  }
   return grp;
 }
+/* the screws: head on the step at half their length above the split, tip as far below */
 function screwMeshes(H, mat) {
-  const P = H.layout, sc = H.screws, grp = new THREE.Group(), len = sc.length || P.Ytop + sc.hole.depth;
-  for (const e of P.ears) {
-    const shank = new THREE.Mesh(new THREE.CylinderGeometry(sc.s.d / 2, sc.s.d / 2, len, 16), mat);
-    shank.position.set(e.screw[0], P.Ytop - len / 2, e.screw[1]);
+  const sc = H.screws, grp = new THREE.Group();
+  for (const c of sc.at) {
+    const shank = new THREE.Mesh(new THREE.CylinderGeometry(sc.s.d / 2, sc.s.d / 2, sc.length, 16), mat);
+    shank.position.set(c[0], 0, c[1]);
     const head = new THREE.Mesh(new THREE.CylinderGeometry(sc.s.dk / 2, sc.s.dk / 2, sc.s.k, 24), mat);
-    head.position.set(e.screw[0], P.Ytop + sc.s.k / 2, e.screw[1]);
+    head.position.set(c[0], sc.half + sc.s.k / 2, c[1]);
     grp.add(shank, head);
   }
   return grp;

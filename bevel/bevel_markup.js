@@ -39,7 +39,8 @@ const html = `<div id="pageerr" class="err" hidden></div>
       <div class="hrow"><button id="stl" type="button" class="go" title="One STL file per part, as made, assembled at angle 0, in mm. Bought screws left out">&#x2B07; Download STL</button><span id="stlmsg" class="note"></span></div>
       <div id="stlerr" class="err" hidden></div>
       <div class="row">
-        <label><span class="tip" title="Screws down through the top half into the bottom half, one per corner. Auto: the smallest that holds at the target SF">Box screws</span><select id="scr" aria-label="Box screws"></select></label>
+        <label><span class="tip" title="One per corner, down through the walls, centred on the split: half in each half. Auto: M2 and up, the smallest that holds at the target SF">Box screws</span><select id="scr" aria-label="Box screws"></select></label>
+        ${field("drv", "Driver &#x2300;, mm", "Hole from the top face down to the screw head, for the head and the screwdriver. The walls thicken to fit it. Auto: head + 1 mm", "", false)}
         <label class="chk"><input id="ins" type="checkbox"> <span class="tip" title="Brass heat-set inserts in the bottom half. Prints only">Inserts</span></label>
       </div>
       ${shaftRow("i", "In", "Input shaft and its hole in the input gear's hub. Auto: the first profile whose standard size holds at the target SF")}
@@ -82,7 +83,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
         ${field("h", "Face width", "Tooth length along the cone; up to cone distance / 3. Auto: tried from 0.2 to 1/3 of it", "6 mm", false)}
       </div>
       <div class="row">
-        ${field("t", "Wall", "Box wall. Auto: 1.5 modules, 1.2 to 3 mm", "2 mm", false)}
+        ${field("t", "Wall", "Box wall. Auto: 1.5 modules (1.2 to 3 mm), thicker where the screws and their driver holes need it", "2 mm", false)}
         ${field("tsf", "Target SF", "Safety factor = limit / stress. 1.5 = 50% margin", "1.5")}
         <span id="ksbox">${field("ks", "Load sharing, x", "Box: busiest mesh's load vs an even half. 1 = even, 2 = one path takes it all. Sleeves on a and c could even it", "1.3")}</span>
       </div>

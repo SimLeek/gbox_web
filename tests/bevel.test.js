@@ -111,9 +111,31 @@ test("housing: walls square to each axis, a boss per gear, screws hold the split
       for (const gr of Object.values(r.gears)) for (const q of BH.bodyPoints({u: gr.u, body: gr})) assert.ok(q[0] * n3[0] + q[2] * n3[2] < w.dIn, "every gear inside the walls");
     }
     const H = BH.design(P, r.Fsep, 1.5, yieldPa);
-    assert.deepEqual(H.problems, [], p.angle + (p.box ? " box" : ""));
-    assert.ok(H.screws.sf >= 1.5 && H.screws.s.d >= BH.AUTO_MIN_D && H.layout.ears.length === 4);
+    assert.ok(H.screws.sf >= 1.5 && H.screws.s.d >= BH.AUTO_MIN_D && H.screws.at.length === 4);
+    /* at this wall the screw may need more: the page thickens it until it doesn't */
+    const thick = BV.analyse(Object.assign({}, s.params, {t: Math.max(s.params.t, H.screws.wallNeeded)})), H2 = BH.design(thick.layout, thick.Fsep, 1.5, yieldPa);
+    assert.deepEqual(H2.problems, [], p.angle + (p.box ? " box" : ""));
   }
+});
+
+test("box screws: down through thicker walls, centred on the split, a driver hole above the head", () => {
+  const s = BV.size(withShafts(base), {}, 1.5), P = BV.analyse(Object.assign({}, s.params, {t: 8})).layout;
+  for (const insert of [false, true]) {
+    const H = BH.design(P, 400, 1.5, yieldPa, {insert}), sc = H.screws, need = sc.hole.engage;
+    assert.ok(sc.length / 2 >= need - 1e-9 && sc.half === sc.length / 2, "the lower half of the screw holds its whole thread");
+    assert.ok(sc.driver >= sc.s.dk, "the head passes the driver hole");
+    assert.ok(sc.wallNeeded >= sc.driver + 2 * Math.max(0.8, 2 * sc.s.d / 3) - 1e-9 && sc.wallNeeded >= sc.hole.d + 2 * sc.hole.wall - 1e-9);
+    if (insert) assert.equal(sc.hole.kind, "insert");
+    for (const [i, c] of sc.at.entries()) {
+      const w = P.walls[i];
+      const toFace = d => Math.abs(w.n[0] * c[0] + w.n[1] * c[1] - d);
+      assert.ok(near(toFace(w.dIn), P.tw / 2, 1e-9) && near(toFace(w.dIn + P.tw), P.tw / 2, 1e-9), "screw in the middle of the wall");
+    }
+  }
+  const wide = BH.design(P, 400, 1.5, yieldPa, {driver: 7});
+  assert.equal(wide.screws.driver, 7);
+  const thin = BH.design(BV.analyse(Object.assign({}, s.params, {t: 2})).layout, 400, 1.5, yieldPa, {driver: 7});
+  assert.ok(thin.problems.some(t => /thinner than/.test(t)), "a wall too thin for the driver hole is named");
 });
 
 test("solids: the tooth ring goes once round, between root and tip", () => {
@@ -135,6 +157,7 @@ test("page: mounts from the landing page, sizes the default pair, and its STL pa
   const {ctx, els} = page();
   const S = ctx.bevelPage.strength();
   assert.ok(S && S.result.eff.forward > 0.5);
+  assert.ok(S.params.t >= S.housing.screws.wallNeeded - 1e-9, "the walls thickened for the screws");
   assert.equal(els.sizeerr.textContent, ""); assert.equal(els.holeerr.textContent, "");
   assert.match(els.strength.innerHTML, /Input hub in its boss/);
   const out = ctx.bevelPage.exportStl();
