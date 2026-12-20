@@ -1,4 +1,4 @@
-/* Split ring only for now: its pieces move to lib/ as the planetary page takes them.
+/* Split ring only: wires its own fields. Shared pieces: lib/solids.js, designer_kit.js, input_shaft.js, report.js.
  *
  * The split ring designer's page logic. mount(page) wires it to the designer's markup
  * (split_ring_markup.js) already in page: a shadow root, a document, or a stand-in with
@@ -53,21 +53,13 @@ function kFloat(S1, P1, S2, P2) {
   return {s1: -P1 / S1, r1: P1 / (2 * P1 + S1), s2: -P2 / S2, r2: P2 / (2 * P2 + S2), c: 0};
 }
 
-/* shown as input turns : output turns; r is output speed / input speed */
-function fmtRatio(r, sig) {
-  if (!isFinite(r) || r === 0) return "none";
-  const a = Math.abs(r), sg = r < 0 ? "-" : "", f = x => sig ? String(+x.toPrecision(sig)) : x.toFixed(2);
-  return a < 1 ? sg + f(1 / a) + " : 1" : sg + "1 : " + f(a);
-}
+const fmtRatio = (r, sig) => G.designerKit.fmtRatio(r, sig);   /* lib/designer_kit.js */
 
 /* ---------- involute outlines (as drawn, the same as split_ring_model.py) ---------- */
 /* x: profile shift, ha: addendum (both in modules). Ring: x moves its teeth outward.
  * Drawn as made (lib/made_shape.js): printed tips rounded, milled roots filled. */
 let MAKE = {method: "print", tool: 0.4, nozzle: 0.4, mill: 0}, AUTO_M0 = null;
-function outlinePts(z, m, internal, x, ha) {
-  const g = MS.gear(z, m, internal, x || 0, ha === undefined ? 1 : ha, MAKE.method, MAKE.tool, BL * m);
-  return MS.outline(g, g.trim ? 12 : 7);
-}
+function outlinePts(z, m, internal, x, ha) { return G.solids.gearOutlinePts(z, m, internal, x, ha, MAKE, BL * m); }
 function outline(z, m, internal, x, ha) { return outlinePts(z, m, internal, x, ha).map(([px, py]) => new THREE.Vector2(px, py)); }
 
 /* ---------- tooth phases ---------- */
@@ -400,22 +392,8 @@ function ringMesh(z, m, z0, z1, mat, x) {
   tab.position.set(rout + 0.6, 0, (z0 + z1) / 2); mesh.add(tab);
   return mesh;
 }
-/* housed layout pieces */
-function tube(rIn, rOut, z0, z1, mat) {
-  const sh = new THREE.Shape(); sh.absarc(0, 0, rOut, 0, TAU, false);
-  if (rIn > 0) { const h = new THREE.Path(); h.absarc(0, 0, rIn, 0, TAU, true); sh.holes.push(h); }
-  const g = new THREE.ExtrudeGeometry(sh, {depth: z1 - z0, bevelEnabled: false, curveSegments: 96});
-  g.translate(0, 0, z0); return new THREE.Mesh(g, mat);
-}
-function sector(a0, span, rIn, rOut, z0, z1, mat) {
-  const sh = new THREE.Shape(); sh.absarc(0, 0, rOut, a0, a0 + span, false); sh.absarc(0, 0, rIn, a0 + span, a0, true);
-  const g = new THREE.ExtrudeGeometry(sh, {depth: z1 - z0, bevelEnabled: false, curveSegments: 48});
-  g.translate(0, 0, z0); return new THREE.Mesh(g, mat);
-}
-function block(t, r0, r1, w, z0, z1, mat) {
-  const g = new THREE.BoxGeometry(r1 - r0, w, z1 - z0); g.translate((r0 + r1) / 2, 0, (z0 + z1) / 2);
-  const m = new THREE.Mesh(g, mat); m.rotation.z = t; return m;
-}
+/* housed layout pieces: lib/solids.js */
+const {tube, sector, block, holedTube, holedBlock, lathe, land} = G.solids;
 /* screw at radius r, angle t: shank z0..z1, pan head on top */
 function screw(t, r, sc, z0, z1) {
   const grp = new THREE.Group(), x = r * Math.cos(t), y = r * Math.sin(t);
@@ -424,38 +402,6 @@ function screw(t, r, sc, z0, z1) {
   const hd = new THREE.Mesh(new THREE.CylinderGeometry(sc.dk / 2, sc.dk / 2, sc.k, 24), mats.screw);
   hd.rotation.x = Math.PI / 2; hd.position.set(x, y, z1 + sc.k / 2);
   grp.add(sh, hd); return grp;
-}
-/* tube with round holes (x, y, r) through it */
-function holedTube(rIn, rOut, z0, z1, mat, holes) {
-  const sh = new THREE.Shape(); sh.absarc(0, 0, rOut, 0, TAU, false);
-  const h = new THREE.Path(); h.absarc(0, 0, rIn, 0, TAU, true); sh.holes.push(h);
-  for (const o of holes) { const p = new THREE.Path(); p.absarc(o.x, o.y, o.r, 0, TAU, true); sh.holes.push(p); }
-  const g = new THREE.ExtrudeGeometry(sh, {depth: z1 - z0, bevelEnabled: false, curveSegments: 96});
-  g.translate(0, 0, z0); return new THREE.Mesh(g, mat);
-}
-/* box like block(), with a round hole of radius hr at radius rc (none when hr is 0) */
-function holedBlock(t, r0, r1, w, z0, z1, mat, rc, hr) {
-  const sh = new THREE.Shape();
-  sh.moveTo(r0, -w / 2); sh.lineTo(r1, -w / 2); sh.lineTo(r1, w / 2); sh.lineTo(r0, w / 2); sh.lineTo(r0, -w / 2);
-  if (hr > 0) { const h = new THREE.Path(); h.absarc(rc, 0, hr, 0, TAU, true); sh.holes.push(h); }
-  const g = new THREE.ExtrudeGeometry(sh, {depth: z1 - z0, bevelEnabled: false, curveSegments: 32});
-  g.translate(0, 0, z0); const m = new THREE.Mesh(g, mat); m.rotation.z = t; return m;
-}
-/* solid of revolution about z from a closed (r, z) outline, either winding */
-function lathe(rz, mat, x, y) {
-  let area = 0;
-  for (let i = 0; i < rz.length; i++) { const [a, b] = rz[i], [c, d] = rz[(i + 1) % rz.length]; area += a * d - c * b; }
-  const pts = (area > 0 ? rz : rz.slice().reverse()).map(([r, z]) => new THREE.Vector2(r, z));
-  pts.push(pts[0].clone());
-  const g = new THREE.LatheGeometry(pts, 48); g.rotateX(Math.PI / 2);
-  const m = new THREE.Mesh(g, mat); m.position.set(x || 0, y || 0, 0); return m;
-}
-/* Beveled land round a pin hole on a face at z = zFace, standing `up` mm off it (up < 0:
- * downward): flat from the hole (radius rh) out to rl, then a 45 degree bevel down to the
- * face, and 0.01 mm into the part behind it so no faces coincide. */
-function land(rh, rl, up, zFace, mat, x, y) {
-  const s = Math.sign(up), b = Math.abs(up), back = zFace - s * 0.01;
-  return lathe([[rh, back], [rl + b, back], [rl + b, zFace], [rl, zFace + up], [rh, zFace + up]], mat, x, y);
 }
 function ringTeeth(z, m, z0, z1, mat, x, rout, rot) {
   const shape = new THREE.Shape(); shape.absarc(0, 0, rout, 0, TAU, false);
@@ -1165,6 +1111,8 @@ function renderStrength() {
     const holes = STR ? holeErrs.concat(STR.shaft ? STR.shaft.problems : []) : [];
     $("holeerr").hidden = !holes.length;
     $("holeerr").textContent = holes.join(" ");
+    const notes = STR && STR.housing ? STR.housing.notes || [] : [];
+    $("holenote").hidden = !notes.length; $("holenote").textContent = notes.join(" ");
   }
   if (!STR) { ul.innerHTML = "<li><span>" + ($("sizemsg").textContent || "Needs a valid design, drive and torque.") + "</span><span></span></li>"; return; }
   const a = STR.result, d = drive(), tgt = val("tsf") || 1.5;
@@ -1632,28 +1580,7 @@ function stlParts() {
     if (D.sleeve) for (const st of D.sleeve.stages) add(n + "_sleeve_" + st, sleeveMat, [st === 1 ? p.a : p.b], c => c.material === mats.shell);
     add(n + "_lining", lining, kids, c => c.material === mats.axle && !c.userData.planetBody);
   });
-  /* each part to binary STL with three.js's STLExporter (rest pose, world frame, mm), read back
-   * with its STLLoader, and each mesh's triangles in the file checked as its own solid:
-   * a part's solids may touch or overlap, which a slicer merges */
-  if (!(THREE.STLExporter && THREE.STLLoader)) throw new Error("three.js's STL exporter did not load. Reload the page.");
-  const exporter = new THREE.STLExporter(), loader = new THREE.STLLoader();
-  for (const part of list) {
-    const meshes = part.meshes;
-    /* the exporter only walks what it is given: these meshes, in place in the scene */
-    const view = exporter.parse({traverse: visit => meshes.forEach(visit)}, {binary: true});
-    const corners = loader.parse(view.buffer).attributes.position.array;
-    const check = {triangles: 0, shells: 0, open: 0, flipped: 0, degenerate: 0, volume: 0, closed: true};
-    let at = 0;
-    for (const m of meshes) {
-      const g = m.geometry, n = 3 * (g.index ? g.index.count : g.attributes.position.count);
-      const c = G.stl.check(corners.subarray(at, at + n));
-      at += n;
-      for (const k of ["triangles", "shells", "open", "flipped", "degenerate", "volume"]) check[k] += c[k];
-      check.closed = check.closed && c.closed && c.volume > 0;
-    }
-    part.stl = new Uint8Array(view.buffer); part.check = check;
-    delete part.meshes;
-  }
+  G.designerKit.partsToStl(list, G.stl.check);   /* each part to a checked binary STL (lib/designer_kit.js) */
   theta = keep.theta; $("expl").value = keep.expl; update();
   return list;
 }
@@ -1713,11 +1640,7 @@ function exportStl() {
     const list = stlParts(), title = [D.S1, D.P1, D.S2, D.P2].join("-");
     if (!window.fflate) throw new Error("The zip library (fflate) did not load. Reload the page.");
     const bad = list.filter(p => !p.check.closed || p.check.volume <= 0);
-    const text = fflate.strToU8, files = {};
-    for (const p of list) files[p.folder + "/" + p.file + ".stl"] = p.stl;
-    const vol = p => p.check.volume / 1000;
-    const rows = ["file, made, material, shells, volume cm3, closed"].concat(list.map(p => [p.folder + "/" + p.file + ".stl", p.folder, p.material.replace(/,/g, ";"), p.check.shells, vol(p).toFixed(3), p.check.closed ? "yes" : "no"].join(", ")));
-    files["parts.csv"] = text(rows.join("\n") + "\n");
+    const text = fflate.strToU8, files = G.designerKit.partFiles(list, text);   /* STL files and parts.csv */
     const guide = G.splitAssembly ? G.splitAssembly.guide(assemblyData(list)) : null;
     if (guide) files["assembly.html"] = text(guide.html);
     if (G.splitReport) {

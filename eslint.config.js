@@ -18,7 +18,7 @@ module.exports = [
   {ignores: ["node_modules/", "split_ring_parts_out/", "lean/", "bend/", "docs/"]},
   /* the page and the modules it loads (they also export for node) */
   {
-    files: ["lib/**/*.js", "split_ring/**/*.js", "**/*.html"],
+    files: ["lib/**/*.js", "split_ring/**/*.js", "planetary/**/*.js", "**/*.html"],
     plugins: {html},
     languageOptions: {ecmaVersion: 2022, sourceType: "script",
                       globals: {...globals.browser, module: "writable", require: "readonly", THREE: "readonly", fflate: "readonly"}},

@@ -4,7 +4,8 @@
  * designer's scripts: split_ring_viewer.html, or index.html (its pop up's script list). With {libraries: true}, the
  * page's CDN scripts (three.js and its STL exporter, fflate, Clipper) load from node_modules
  * at the same version, so the 3D parts and the STL zip can be tested too (no WebGL:
- * nothing is drawn). */
+ * nothing is drawn). options.markup and options.page name another designer's markup and page
+ * (gbox.planetaryMarkup, gbox.planetaryPage). */
 "use strict";
 const fs = require("fs"), path = require("path"), vm = require("vm");
 /* a jsdelivr npm address to the same file in node_modules, refusing another version */
@@ -37,18 +38,18 @@ const ctx = {console, Math, Number, String, Object, Array, JSON, BigInt, isFinit
 ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
 for (const m of html.matchAll(/<script src="([^"?]+)(?:\?v=[0-9a-f]*)?"><\/script>/g)) {
-  if (/^(lib|split_ring)\//.test(m[1])) vm.runInContext(fs.readFileSync(path.join(dir, m[1]), "utf8"), ctx, {filename: m[1]});
+  if (/^(lib|split_ring|planetary)\//.test(m[1])) vm.runInContext(fs.readFileSync(path.join(dir, m[1]), "utf8"), ctx, {filename: m[1]});
   else if (libraries) vm.runInContext(fs.readFileSync(npmFile(m[1]), "utf8"), ctx, {filename: m[1]});
 }
-const markup = ctx.gbox.splitRingMarkup.html;
+const markup = ctx.gbox[(options && options.markup) || "splitRingMarkup"].html;
 for (const m of markup.matchAll(/<input id="([^"]+)"([^>]*)>/g)) {
   const e = el(m[1]), v = /value="([^"]*)"/.exec(m[2]), t = /type="([^"]+)"/.exec(m[2]);
   if (v) e.value = v[1]; if (t) e.type = t[1]; if (/ checked/.test(m[2])) e.checked = true;
 }
 if (beforeMain) beforeMain(ctx);  /* e.g. take a function out, as an old cached script would lack it */
 const page = {getElementById: el, querySelector: ctx.document.querySelector};
-const api = ctx.gbox.splitRingPage.mount(page);
-Object.assign(ctx, api.helpers);  /* inner functions some tests check directly */
+const api = ctx.gbox[(options && options.page) || "splitRingPage"].mount(page);
+Object.assign(ctx, api.helpers || {});  /* inner functions some tests check directly */
 return {ctx, el, els};
 }
 module.exports = {load, npmFile};

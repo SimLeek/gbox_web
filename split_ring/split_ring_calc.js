@@ -31,7 +31,7 @@
   /* shared by every planetary-family page: pin carrier parts (lib/carrier_pins.js), speeds and
    * torques (lib/epicyclic.js), make tools (lib/make_tools.js), air and oil drag
    * (lib/gear_losses.js), shift limits (lib/profile_shift.js) */
-  const {CARRIER, MODULE_REF_MM, plateThicknessOf, liningOf, linT, boreSpread, contactHalf, PIN_SIZES, plateRimOf, NEEDLES, NEEDLE_MU, NEEDLE_CUP, LIFE_H, rimFactor, bearingInteg, bearingLoads} = CP;
+  const {CARRIER, MODULE_REF_MM, plateThicknessOf, liningOf, linT, boreSpread, contactHalf, PIN_SIZES, plateRimOf, NEEDLES, NEEDLE_MU, NEEDLE_CUP, LIFE_H, rimFactor, bearingInteg, bearingLoads, AXLE_OF_PLANET_ROOT} = CP;
   const {ratioOf, torques, flow, meshLosses} = EP;
   const {NOZZLES_MM, END_MILLS_MM, TOOL_MARGIN, SLA_SPOTS_MM, EDM_WIRES_MM, EDM_CORNER, SLA_WALL_MM, DEFAULT_SMALLEST_WALL_MM, fineTools, fineToolName, pickTool, toolKind, smallestWallOf} = MT;
   const {windage, churn, Jcyl} = GL;
@@ -61,7 +61,6 @@
   /* carrier plate size (mm) for a design: axle radius as drawn, hole, inner and outer radius */
   /* with a pin diameter (mm), the plates are the end plates: the hole holds the pin and
    * the planets get a bore 0.2 mm over it */
-  const AXLE_OF_PLANET_ROOT = 0.8;   /* planet axle radius as a share of the smaller planet root radius */
   function carrierPlate(S1, P1, S2, P2, m1, sh, pin) {
     sh = sh || shiftSet(S1, P1, S2, P2);
     const m2 = m1 * (S1 + P1) / (S2 + P2), centerDistance = m1 * (S1 + P1) / 2 * sh.cdRatio;
