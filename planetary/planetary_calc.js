@@ -17,7 +17,7 @@
   const need = (file, name) => (typeof module !== "undefined" ? require("../lib/" + file) : U[name]);
   const GS = need("gear_strength.js", "gearStrength"), HS = need("housing.js", "housing"), GL = need("gear_losses.js", "gearLosses");
   const PS = need("profile_shift.js", "profileShift"), MS = need("made_shape.js", "madeShape"), CP = need("carrier_pins.js", "carrierPins");
-  const EP = need("epicyclic.js", "epicyclic"), MT = need("make_tools.js", "makeTools");
+  const EP = need("epicyclic.js", "epicyclic"), MT = need("make_tools.js", "makeTools"), SZ = need("sizing.js", "sizing");
   const {CARRIER, plateThicknessOf, liningOf, linT, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H, rimFactor, bearingInteg, bearingLoads, AXLE_OF_PLANET_ROOT} = CP;
   const {MIN_CONTACT, MAX_SHIFT, MIN_TIP} = PS;
   const mm = 1e-3;
@@ -469,9 +469,9 @@
             torqueIn: r.torqueIn, torqueOut: r.torqueOut, efficiency: r.eff.forward, outerDiameter: r.outerDiameter, length: r.length};
   }
 
-  /* the smallest checks pass at the target: everything but those a size cannot fix */
-  const gates = c => c.kind !== "lock";
-  const minSf = (r, f) => r.checks.filter(f || gates).reduce((x, c) => Math.min(x, c.sf), Infinity);
+  /* the smallest checks pass at the target: everything but those a size cannot fix
+   * (lib/sizing.js) */
+  const {gates, minSf} = SZ;
   /* Sizing, simpler than the split ring's: lock = {m, t}. Unlocked module: the smallest
    * (0.001 mm steps) whose gear checks all reach the target, at or above the tool's
    * smallest module (p.minModule). Unlocked wall: the smallest (0.01 mm steps) whose ring
@@ -511,8 +511,7 @@
    * compared on the sized design's driven efficiency (drag and bearing losses grow with
    * the module): within EFF_BAND of the best, the smallest box. An unlocked face width is picked the same way from
    * FACES_MM. lock: {m, t, b}. Returns size()'s result plus tried (shifts compared). */
-  const FACES_MM = [3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30];
-  const EFF_BAND = 0.005;   /* within 0.5% of the best driven efficiency, the smaller box wins */
+  const {FACES_MM, EFF_BAND} = SZ;   /* lib/sizing.js */
   const FLOORS = new Map();
   function toolFloor(p, x) {
     const mk = p.make || {}, method = mk.method === "print" ? "print" : "cnc";
@@ -524,14 +523,10 @@
   const volumeOf = r => r.outerDiameter * r.outerDiameter * r.length;
   /* of the sized candidates: those that pass and fit p.maxDiameter (mm, 0 = none),
    * within EFF_BAND of the most efficient, the smallest box. None: of those that fit, the
-   * one closest to passing; none fit: the smallest */
+   * one closest to passing; none fit: the smallest (lib/sizing.js) */
   function pick(cands, maxDiameter) {
     const fits = c => !(maxDiameter > 0) || c.result.outerDiameter <= maxDiameter + 1e-6;
-    const ok = cands.filter(c => c.ok && fits(c)), room = cands.filter(fits);
-    if (!ok.length && room.length) return room.reduce((u, w) => (minSf(w.result) > minSf(u.result) ? w : u));
-    if (!ok.length) return cands.reduce((u, w) => (w.result.outerDiameter < u.result.outerDiameter ? w : u));
-    const top = Math.max(...ok.map(c => c.result.eff.forward));
-    return ok.filter(c => c.result.eff.forward >= top - EFF_BAND).reduce((u, w) => (volumeOf(w.result) < volumeOf(u.result) ? w : u));
+    return SZ.pick(cands, fits, volumeOf, r => r.outerDiameter);
   }
   /* p.maxDiameter (mm): the round body across the ring, ears aside. p.sunRootMin (mm):
    * with the sun as input, its root round the motor shaft, a module floor */
