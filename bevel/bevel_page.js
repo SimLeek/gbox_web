@@ -19,7 +19,7 @@ const fx = v => String(+v.toFixed(2));
 
 /* ---------- fields: units, locks ---------- */
 const KIND = {dmi: "length", dmo: "length", tin: "torque", tout: "torque", m: "length", h: "length", t: "length", tsf: "plain", ks: "plain", tool: "length", rpm: "speed", mu: "plain",
-              amb: "temp", hcool: "plain", xs: "plain", sa: "angle", shsi: "length", shso: "length", shli: "length", shlo: "length", tgt: "plain", drv: "length"};
+              amb: "temp", hcool: "plain", xs: "plain", sa: "angle", shsi: "length", shso: "length", shli: "length", shlo: "length", tgt: "plain", drv: "length", pwd: "length"};
 const UNIT = {};
 const LOCK = {tin: false, tout: true, m: false, h: false, t: false, dmi: false, dmo: false, shpi: false, shsi: false, shpo: false, shso: false, drv: false};
 const PAIRS = {tin: "tout", tout: "tin"};
@@ -79,15 +79,19 @@ function inputs() {
     if (d1 / BV.DEG > BV.DELTA_MAX) layErrs.push("Input cone angle " + fx(d1 / BV.DEG) + " deg, over " + BV.DELTA_MAX + ": a smaller angle.");
   }
   if (box && !BV.isBoxAngle(angle)) layErrs.push("Box needs 90 deg: its four cones only close the loop at 90.");
+  const pul = $("pul").checked, wire = pul ? val("pwd") : 1;
+  if (pul && !(wire > 0)) layErrs.push("Wire: over 0 mm.");
   bar("designerr", errs); bar("layerr", layErrs);
   $("ksbox").hidden = !box;
+  $("pulrow").hidden = !pul; $("pulf").hidden = !pul; $("pofl").hidden = box;
   const gearMat = MA.resolve($("gmat").value), rpm = val("rpm"), mu = $("oil").checked && !String($("mu").value).trim() ? 0.04 : val("mu");
   const tool = val("tool"), method = $("make").value, md = maxDiameters();
   const p = {zIn, zOut, angle, box, m: val("m") || 1, b: val("h") || 6, t: val("t") || 2, target: val("tsf") || 1.5, loadShare: val("ks") || 1.3,
              nearTip: $("tip").checked, gearMat, rpm: rpm > 0 ? rpm : 0, mu: mu > 0 ? mu : 0, ambient: Number.isFinite(val("amb")) ? val("amb") : 25, heatLimit: gearMat.heat,
              housingH: val("hcool") > 0 ? val("hcool") : 0, make: {method, tool: tool > 0 ? tool : 0}, smallestWall: 0, maxIn: md.maxIn, maxOut: md.maxOut,
              shaftIn: {kind: LOCK.shpi ? $("shpi").value : null, size: LOCK.shsi ? val("shsi") : null},
-             shaftOut: {kind: LOCK.shpo ? $("shpo").value : null, size: LOCK.shso ? val("shso") : null}};
+             shaftOut: {kind: LOCK.shpo ? $("shpo").value : null, size: LOCK.shso ? val("shso") : null},
+             pulley: pul ? {top: $("pot").checked, bottom: $("pob").checked, front: !box && $("pof").checked, bearing: $("pfar").checked, wire: wire > 0 ? wire : 1, tie: $("ptie").checked} : null};
   if (LOCK.tout) p.Tout = val("tout", true); else p.Tin = val("tin", true);
   return {p, ok: !errs.length && !layErrs.length && (p.Tout > 0 || p.Tin > 0)};
 }
@@ -115,6 +119,15 @@ function sizeDesign() {
     const shafts = BV.shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa);
     if (shafts.a.size !== q.shafts.a.size || shafts.b.size !== q.shafts.b.size || shafts.a.kind !== q.shafts.a.kind || shafts.b.kind !== q.shafts.b.kind) {
       q = Object.assign({}, q, {shafts}); a = BV.analyse(q);
+    }
+    /* at this wall and module, any unlocked shaft whose own checks (hub bearing, the
+     * wire's bend) still fail grows to the smallest that passes, and stays at least that */
+    const grow = BV.growShafts(q, yieldPa);
+    if (grow.a || grow.b) {
+      if (grow.a) p.shaftIn = Object.assign({}, p.shaftIn, {min: grow.a});
+      if (grow.b) p.shaftOut = Object.assign({}, p.shaftOut, {min: grow.b});
+      q = Object.assign({}, q, {shaftIn: p.shaftIn, shaftOut: p.shaftOut});
+      q.shafts = BV.shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa); p.shafts = q.shafts; a = BV.analyse(q);
     }
     /* the box screws; the walls thicken to hold them and their driver holes, and the
      * gears are sized again at that wall (it moves the bearings a little) */
@@ -168,6 +181,8 @@ function renderStrength() {
     if (bad.length) sizeErrs.push("Fails at this size: " + bad[0].name + ", SF " + UN.fmt(bad[0].sf, 3) + " (target " + UN.fmt(tg, 3) + ")" + (bad.length > 1 ? ", and " + (bad.length - 1) + " more under target." : "."));
     holeErrs.push(...S.housing.problems);
     for (const k of ["a", "b"]) if (S.shafts[k]) holeErrs.push(...S.shafts[k].problems);
+    /* the tie hole is the shaft's: its red bar too */
+    holeErrs.push(...a.flags.filter(f => /^Tie hole/.test(f)));
   }
   bar("sizeerr", sizeErrs); bar("holeerr", holeErrs);
   const notes = S ? S.housing.notes : [];
@@ -184,19 +199,25 @@ function renderStrength() {
     ["Shafts in / out", S.shafts.a.name + " " + mm(S.shafts.a.size) + " / " + S.shafts.b.name + " " + mm(S.shafts.b.size)],
     ["Box screws", sc.n + " x " + sc.s.name + (sc.length ? " x " + sc.length + " mm" : "") + ", driver &#x2300; " + fx(sc.driver) + " mm, SF " + UN.fmt(sc.sf, 3)]
   ];
+  const pu = a.pulley;
+  if (pu && pu.wire) {
+    rows.push(['<span class="tip" title="Shaft length free for the wire, between the guard walls">Pulley room</span>', mm(pu.room.length) + " long, " + (pu.far.bearing ? "far end in " + (pu.far.kind === "idler" ? "idler d" : "a far boss") : "far end free")]);
+    rows.push(["Wire pull", UN.fmt(pu.wire.F, 4) + " N"]);
+    rows.push(['<span class="tip" title="Across the shaft, from its outer end. Cut: in the STL. Not cut: drill it">Tie hole</span>', "&#x2300; " + fx(pu.tie) + " mm at " + mm(tieFromEnd()) + ", " + (pu.cut ? "cut" : "drill")]);
+  }
   ul.innerHTML = rows.map(([l, v]) => "<li><span>" + l + "</span><span>" + v + "</span></li>").join("") +
     a.checks.map(c => '<li><span>' + c.name + barHtml(c.sf) + "</span><span class=\"" + cls(c.sf) + '">SF ' + UN.fmt(c.sf, 3) + "</span></li>").join("");
 }
 
 /* ---------- 3D model ---------- */
 let renderer = null, scene = null, camera = null, controls = null, mats = {}, parts = {}, theta = 0, playing = false, last = 0, D = null;
-const GROUPS = [["gears", "Gears"], ["shafts", "Shafts"], ["top", "Top half"], ["bottom", "Bottom half"], ["screws", "Screws"]];
+const GROUPS = [["gears", "Gears"], ["shafts", "Shafts"], ["wire", "Wire"], ["top", "Top half"], ["bottom", "Bottom half"], ["screws", "Screws"]];
 const SHOW = {};
 function initModel() {
   scene = new THREE.Scene();
   const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
   mats = {a: mk(0xe2a400), b: mk(0xf4f6f8), c: mk(0xc9a227), d: mk(0xdfe3e7), top: mk(0x8c97a3, {transparent: true}), bottom: mk(0x5b6b7c, {transparent: true}),
-          shaft: mk(0x9aa3ab, {metalness: 0.6}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4})};
+          shaft: mk(0x9aa3ab, {metalness: 0.6}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), wire: mk(0x7c3aed)};
 }
 function initScene() {
   const view = $("view");
@@ -220,9 +241,17 @@ function resize() {
 /* the bore of gear k: the shaft's hole, or for an idler a round hole the size of its
  * mate's shaft (a pin, if one is wanted) */
 function boreOf(k) {
-  const sh = S.shafts[k === "c" ? "a" : k === "d" ? "b" : k];
+  const sh = S.shafts[k === "c" ? "a" : k === "d" ? "b" : k], pu = S.result.pulley;
+  if (k === "d" && pu && pu.far.kind === "idler") return pu.far.bore;
   return k === "a" || k === "b" ? IS.hole(sh, 0) : sh.rOut;
 }
+/* the output shaft: from its far end (pulley) or the output gear's front face, to its
+ * length past the hub; and where the tie hole sits, from the shaft's outer end */
+function outShaftSpan() {
+  const g = S.result.gears.b, B = S.result.layout.bosses[NAMES.b], len = val("shlo"), pu = S.result.pulley;
+  return [pu && pu.room.ok ? pu.room.shaftEnd : g.hFront, B.hubEnd + (len > 0 ? len : 10)];
+}
+const tieFromEnd = () => outShaftSpan()[1] - S.result.pulley.wire.sw;
 function build() {
   if (!scene || !S) return;
   for (const k in parts) { const o = parts[k]; if (o && o.removeFromParent) o.removeFromParent(); }
@@ -237,16 +266,30 @@ function build() {
     spin.add(gearM); holder.add(spin); parts.gears.add(holder);
     let shaftM = null;
     if (k === "a" || k === "b") {
-      const sh = S.shafts[k], len = val(k === "a" ? "shli" : "shlo");
-      shaftM = BS.shaftMesh(sh.outline, g.hFront, B.hubEnd + (len > 0 ? len : 10), mats.shaft);
+      const sh = S.shafts[k], len = val("shli"), [h0, h1] = k === "b" ? outShaftSpan() : [g.hFront, B.hubEnd + (len > 0 ? len : 10)];
+      const tied = k === "b" && a.pulley && a.pulley.wire && a.pulley.cut ? a.pulley : null;
+      shaftM = BS.shaftMesh(sh.outline, h0, h1, mats.shaft, tied ? {at: tied.wire.sw, d: tied.tie} : null);
       shaftSpin.add(shaftM); shaftHolder.add(shaftSpin); parts.shafts.add(shaftHolder);
     }
     parts.gearList[k] = {spin, shaftSpin, gear: gearM, shaft: shaftM};
   }
+  /* the wire: from the pulley out through each opening (not exported) */
+  parts.wire = new THREE.Group();
+  const pu = a.pulley;
+  if (pu && pu.wire) {
+    const ub = a.gears.b.u, sw = pu.wire.sw, r = pu.wire.r, reach = Math.max(a.size.width, a.size.depth, a.size.height);
+    for (const o of pu.room.openings) {
+      const d = new THREE.Vector3(...o.dir), across = new THREE.Vector3(...ub).cross(d).normalize();
+      const start = new THREE.Vector3(...ub).multiplyScalar(sw).addScaledVector(across, r), len = reach;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(pu.wire.d / 2, pu.wire.d / 2, len, 8), mats.wire);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d); m.position.copy(start).addScaledVector(d, len / 2);
+      parts.wire.add(m);
+    }
+  }
   parts.top = BS.housingHalf(H, 1, mats.top);
   parts.bottom = BS.housingHalf(H, -1, mats.bottom);
   parts.screws = BS.screwMeshes(H, mats.screw);
-  for (const k of ["gears", "shafts", "top", "bottom", "screws"]) scene.add(parts[k]);
+  for (const k of ["gears", "shafts", "wire", "top", "bottom", "screws"]) scene.add(parts[k]);
   D = {q, a};
   const span = Math.max(a.size.width, a.size.depth, a.size.height);
   if (camera && !camera.userData.placed) { camera.position.set(0.9 * span, -1.6 * span, 1.0 * span); controls.target.set(0, 0, 0); camera.userData.placed = true; }
@@ -342,9 +385,16 @@ function designData() {
 }
 /* bevel only: its own part order */
 function assemblyHtml() {
-  const box = S && S.params.box, steps = ["Press the input shaft into the input gear's hub and the output shaft into the output gear's hub, flat or flats lined up with the hole."];
-  if (box) steps.push("Put a pin through each idler's hole if you want one; each idler turns on its own hub in its boss either way.");
-  steps.push("Lay the bottom half on its outer face and set each gear's hub in its half bore, teeth meshed, back faces on the boss ends.");
+  const box = S && S.params.box, pu = S && S.result.pulley && S.result.pulley.wire ? S.result.pulley : null;
+  const steps = ["Press the input shaft into the input gear's hub and the output shaft into the output gear's hub, flat or flats lined up with the hole."];
+  if (pu) {
+    steps[0] = "Press the input shaft into the input gear's hub. Push the output shaft through the output gear's hub from the back, flats lined up, until " + fx(outShaftSpan()[1] - S.result.layout.bosses[NAMES.b].hubEnd) + " mm stands out past the hub.";
+    if (!pu.cut) steps.unshift("Drill the output shaft across: a " + fx(pu.tie) + " mm hole, " + fx(tieFromEnd()) + " mm from its outer end, for the wire.");
+  }
+  if (box && !pu) steps.push("Put a pin through each idler's hole if you want one; each idler turns on its own hub in its boss either way.");
+  if (box && pu) steps.push("Idler c may take a pin in its hole. Idler d's hole takes the output shaft's far end.");
+  steps.push("Lay the bottom half on its outer face and set each gear's hub in its half bore, teeth meshed, back faces on the boss ends" + (pu ? ", the output shaft through the guard walls" + (pu.far.kind === "boss" ? " and into the far boss" : "") : "") + ".");
+  if (pu) steps.push("Tie the wire through the tie hole, wrap it on the shaft and lead it out through the " + pu.room.openings.map(o => o.side).join(" or ") + " opening.");
   steps.push("Oil the teeth and the hubs.");
   steps.push("Close the top half over them. Put a screw down each corner's driver hole and screw the halves together; set any heat-set inserts in the bottom half's holes first.");
   steps.push("Turn the input shaft by hand: it should turn smoothly all the way round.");
@@ -374,7 +424,7 @@ function exportStl() {
 
 /* ---------- save, restore, refresh ---------- */
 const INPUTS = ["tgt", "dmi", "dmo", "lo", "hi", "fs", "cnt", "wt", "sa", "lay", "tin", "tout", "m", "h", "t", "tsf", "ks", "make", "tool", "rpm", "mu", "oil", "amb", "hcool",
-                "gmat", "tip", "zi", "zo", "xs", "xbest", "scr", "drv", "ins", "shpi", "shsi", "shli", "shpo", "shso", "shlo", "spd"];
+                "gmat", "tip", "zi", "zo", "xs", "xbest", "scr", "drv", "ins", "shpi", "shsi", "shli", "shpo", "shso", "shlo", "pul", "pfar", "pwd", "pot", "pob", "pof", "ptie", "spd"];
 function savedState() { const o = {}; for (const i of INPUTS) o[i] = $(i).type === "checkbox" ? $(i).checked : $(i).value; o.locks = LOCK; o.units = UNIT; return o; }
 function save() { try { localStorage.setItem("bevel", JSON.stringify(savedState())); } catch (e) { /* storage off */ } }
 function restore() {

@@ -9,7 +9,8 @@ files for every part. Three types so far:
   for sun in, ring held, carrier out for now.
 - Bevel: straight bevel gears on shafts at any angle from 10 to 170 deg, as a pair, or at
   90 deg as a box of four (two idlers, like a car differential) that splits the load and
-  cancels the side loads. A screwed box housing, shaft in, shaft out.
+  cancels the side loads. A screwed box housing, shaft in, shaft out, or a pulley: the
+  wire wraps the output shaft in a walled room and leaves by the top, bottom or front.
 
 ## Use it
 

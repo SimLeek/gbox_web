@@ -45,7 +45,17 @@ const html = `<div id="pageerr" class="err" hidden></div>
       </div>
       ${shaftRow("i", "In", "Input shaft and its hole in the input gear's hub. Auto: the first profile whose standard size holds at the target SF")}
       ${shaftRow("o", "Out", "Output shaft and its hole in the output gear's hub")}
-      <p class="note">Shaft in, shaft out. Pulley side openings and a tie hole: later.</p>
+      <div class="row">
+        <label class="chk"><input id="pul" type="checkbox"> <span class="tip" title="Wire wraps the output shaft, which runs on across the box in a walled room. Guard walls keep the wire off the gears">Pulley</span></label>
+        <span id="pulf"><label class="chk"><input id="pfar" type="checkbox" checked> <span class="tip" title="Far end of the shaft in a bearing: idler d's hub (box) or a boss in the far wall (pair). Off: the output hub holds it alone">Far bearing</span></label></span>
+      </div>
+      <div id="pulrow" class="row">
+        ${field("pwd", "Wire &#x2300;, mm", "Pulley wire. Pull = output torque / (shaft radius + wire / 2)", "1")}
+        <label class="chk"><input id="pot" type="checkbox" checked> Top</label>
+        <label class="chk"><input id="pob" type="checkbox"> Bottom</label>
+        <span id="pofl"><label class="chk"><input id="pof" type="checkbox"> <span class="tip" title="Wall opposite the input. Pair only">Front</span></label></span>
+        <label class="chk"><input id="ptie" type="checkbox" checked> <span class="tip" title="Hole across the shaft at the room's middle, wire + 0.4 mm, for tying the wire. On: cut in the shaft (3D, STL). Off: plain shaft, drill it. Bending counts it either way">Tie hole</span></label>
+      </div>
     </fieldset>
   </div>
   <aside>

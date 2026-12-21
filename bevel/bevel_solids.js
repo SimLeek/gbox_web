@@ -86,42 +86,146 @@ function gearMesh(g, make, bl, bore, rh, hEnd, mat) {
 }
 /* a gear's frame as a three.js basis: (e1, y, u) */
 function basisOf(F) { return new THREE.Matrix4().makeBasis(new THREE.Vector3(...F.e1), new THREE.Vector3(...F.e2), new THREE.Vector3(...F.u)); }
-/* the shaft: its outline [[x, y]] from height h0 to h1 along the gear's axis, gear frame */
-function shaftMesh(outline, h0, h1, mat) {
-  const s = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)));
-  const g = new THREE.ExtrudeGeometry(s, {depth: h1 - h0, bevelEnabled: false, curveSegments: 24});
-  g.translate(0, 0, h0); return new THREE.Mesh(g, mat);
+/* the shaft: its outline [[x, y]] from height h0 to h1 along the gear's axis, gear frame.
+ * hole {at (height), d (mm)}: a round hole across it along y, centred on the axis. Below
+ * and above the hole, and either side of a band |x| <= W round it, plain prisms. In the
+ * band, the band less the hole (corners on its circle, holeArc), across y from the
+ * shaft's surface to its surface at each corner's x: a round hole, closed pieces.
+ * The cut shaft is several closed shells that touch face to face (below, above, either
+ * side, the band's two halves), not one merged solid: a slicer prints them as one, but
+ * the view can show a seam where they meet (each piece shades on its own), and the band's
+ * top and bottom cut straight between corners, up to about 0.004 mm under the shaft's
+ * curve (0.002 mm^3 on a 1.4 mm hole). The housing halves are built the same way.
+ * TODO (STEP export, docs/README.md): replace this three.js geometry building with
+ * OpenCascade in the browser, a CAD kernel with true cylinders and booleans, so each part
+ * is one solid. That fixes the holes' look and makes STEP export simple; STEP export
+ * waits on it. */
+function shaftMesh(outline, h0, h1, mat, hole) {
+  const piece = (pts, a, b) => {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), {depth: b - a, bevelEnabled: false, curveSegments: 24});
+    g.translate(0, 0, a); return new THREE.Mesh(g, mat);
+  };
+  /* W: the band's half width, the hole's corner radius; H: its half height, a little more */
+  const r = hole && hole.d > 0 ? hole.d / 2 : 0, W = r ? r / Math.cos(Math.PI / facetsFor(r)) : 0, H = W + Math.max(0.2, 0.25 * r);
+  if (!r || hole.at - H <= h0 || hole.at + H >= h1) return piece(outline, h0, h1);
+  const grp = new THREE.Group(), clip = root.gbox.bevelHousing.clip, z0 = hole.at - H, z1 = hole.at + H;
+  grp.add(piece(outline, h0, z0), piece(outline, z1, h1));
+  for (const q of [clip(outline, [1, 0], -W), clip(outline, [-1, 0], -W)]) if (q.length > 2) grp.add(piece(q, z0, z1));
+  /* the outline's span in y at x (its lowest and highest crossing) */
+  const spanAt = x => {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < outline.length; i++) {
+      const p = outline[i], q = outline[(i + 1) % outline.length];
+      if ((p[0] - x) * (q[0] - x) > 0 || p[0] === q[0]) continue;
+      const y = p[1] + (x - p[0]) / (q[0] - p[0]) * (q[1] - p[1]);
+      lo = Math.min(lo, y); hi = Math.max(hi, y);
+    }
+    return hi > lo ? [lo, hi] : [0, 0];
+  };
+  /* each half (above and below the hole's middle) built strip by strip at the hole's
+   * corners' x, so its top and bottom follow the shaft's surface closely */
+  const arc = holeArc(0, 0, r, Math.PI, 0);
+  arc[0] = [-W, 0]; arc[arc.length - 1] = [W, 0];
+  for (const sgn of [1, -1]) {
+    const pos = [], P = (x, y, z) => [x, y, hole.at + z], quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+    const col = arc.map(([x, z]) => { const [lo, hi] = spanAt(x); return {x, z: sgn * Math.abs(z), lo, hi}; });
+    for (let i = 0; i + 1 < col.length; i++) {
+      const a = col[i], b = col[i + 1];
+      quad(P(a.x, a.hi, a.z), P(b.x, b.hi, b.z), P(b.x, b.hi, sgn * H), P(a.x, a.hi, sgn * H));   /* top of the shaft */
+      quad(P(a.x, a.lo, sgn * H), P(b.x, b.lo, sgn * H), P(b.x, b.lo, b.z), P(a.x, a.lo, a.z));   /* bottom */
+      quad(P(a.x, a.lo, a.z), P(b.x, b.lo, b.z), P(b.x, b.hi, b.z), P(a.x, a.hi, a.z));           /* the hole's wall */
+      quad(P(a.x, a.hi, sgn * H), P(b.x, b.hi, sgn * H), P(b.x, b.lo, sgn * H), P(a.x, a.lo, sgn * H));   /* the band's end */
+    }
+    const c0 = col[0], c1 = col[col.length - 1];   /* the band's sides, x = -W and W */
+    quad(P(c0.x, c0.lo, 0), P(c0.x, c0.hi, 0), P(c0.x, c0.hi, sgn * H), P(c0.x, c0.lo, sgn * H));
+    quad(P(c1.x, c1.lo, sgn * H), P(c1.x, c1.hi, sgn * H), P(c1.x, c1.hi, 0), P(c1.x, c1.lo, 0));
+    /* wind every face outward: flip all if the volume comes out negative */
+    let vol = 0;
+    for (let k = 0; k < pos.length; k += 9) vol += pos[k] * (pos[k + 4] * pos[k + 8] - pos[k + 5] * pos[k + 7]) - pos[k + 1] * (pos[k + 3] * pos[k + 8] - pos[k + 5] * pos[k + 6]) + pos[k + 2] * (pos[k + 3] * pos[k + 7] - pos[k + 4] * pos[k + 6]);
+    if (vol < 0) for (let k = 0; k < pos.length; k += 9) for (let m = 0; m < 3; m++) { const t = pos[k + 3 + m]; pos[k + 3 + m] = pos[k + 6 + m]; pos[k + 6 + m] = t; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    grp.add(new THREE.Mesh(g, mat));
+  }
+  return grp;
 }
-/* a prism along y: outline in the split plane ([[x, z]]), y from y0 to y1, round holes
- * [{x, z, r}] */
+/* a prism along y: outline in the split plane ([[x, z]]), y from y0 to y1, holes: round
+ * [{x, z, r}] or outlines [{pts: [[x, z]]}] */
 function prismY(pts, y0, y1, mat, holes) {
   const s = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, z)));
-  for (const o of holes || []) { const h = new THREE.Path(); h.absarc(o.x, o.z, o.r, 0, TAU, true); s.holes.push(h); }
+  for (const o of holes || []) {
+    const h = o.pts ? new THREE.Path(o.pts.map(([x, z]) => new THREE.Vector2(x, z))) : new THREE.Path();
+    if (o.pts) h.closePath(); else h.absarc(o.x, o.z, o.r, 0, TAU, true);
+    s.holes.push(h);
+  }
   const g = new THREE.ExtrudeGeometry(s, {depth: y1 - y0, bevelEnabled: false, curveSegments: 32});
   g.translate(0, 0, -y1); g.rotateX(Math.PI / 2);   /* (x, z, -y): shape x, z; depth to y0..y1 */
   return new THREE.Mesh(g, mat);
 }
-/* one half of the housing (side +1: y >= 0, -1: y <= 0), from bevel_housing.js design() */
-const LAYERS = 16;
+/* Round holes as flat facets: as many round a full circle as keep each flat within
+ * FACET_TOL mm of the true circle (sagitta r (1 - cos(pi / n))), n = pi / acos(1 - tol / r),
+ * even, 12 at least; a hole's corners sit at r / cos(pi / n), so its flats touch the true
+ * radius and it is never undersize. A fixed tolerance, not the tool's width: printers and
+ * mills place a point far finer than their nozzle or bit is wide. */
+const FACET_TOL = 0.01, FACETS_MIN = 12, FACETS_MAX = 2000;
+function facetsFor(r) {
+  if (!(r > FACET_TOL)) return FACETS_MIN;
+  const n = Math.ceil(Math.PI / Math.acos(1 - FACET_TOL / r));
+  return Math.min(FACETS_MAX, Math.max(FACETS_MIN, n + (n % 2)));
+}
+/* corner points of a hole's arc, centre (cx, cy), radius r, from angle a0 to a1 (the
+ * facets of the full circle that span it; corners at r / cos(pi / n)) */
+function holeArc(cx, cy, r, a0, a1) {
+  const n = facetsFor(r), R = r / Math.cos(Math.PI / n), k = Math.max(1, Math.round(Math.abs(a1 - a0) / (2 * Math.PI / n)));
+  return Array.from({length: k + 1}, (_, i) => { const a = a0 + (a1 - a0) * i / k; return [cx + R * Math.cos(a), cy + R * Math.sin(a)]; });
+}
+/* a wall's middle round its shaft's half hole: in the wall's own plane (u along the wall,
+ * v up from the split), the rectangle |u| <= w, 0 <= side v <= Yin less the half hole of
+ * radius r, extruded through the wall along n from the inner face at A. The hole's corners
+ * lie on its circle (holeArc), so the bore is round, not stepped. */
+function wallHole(A, t, n, r, w, Yin, side, tw, mat) {
+  const s = new THREE.Shape(), y = side * Yin, arc = holeArc(0, 0, r, Math.PI, 0).map(([u, v]) => [u, side * Math.abs(v)]);
+  s.moveTo(w, 0); s.lineTo(w, y); s.lineTo(-w, y); s.lineTo(-w, 0);
+  for (const [u, v] of arc) s.lineTo(u, v);
+  s.lineTo(w, 0);
+  const g = new THREE.ExtrudeGeometry(s, {depth: tw, bevelEnabled: false});
+  /* u, v, depth -> t, y, n; a left-handed frame mirrors the faces, so turn u round */
+  const flip = t[0] * n[1] - t[1] * n[0] > 0 ? 1 : -1;
+  g.applyMatrix4(new THREE.Matrix4().set(flip * t[0], 0, n[0], A[0], 0, 1, 0, 0, flip * t[1], 0, n[1], A[1], 0, 0, 0, 1));
+  return new THREE.Mesh(g, mat);
+}
+/* a convex outline with the band lo < t . p < hi taken out: the pieces either side */
+function bandOut(poly, t, lo, hi) {
+  const clip = root.gbox.bevelHousing.clip;
+  return [clip(poly, t, lo), clip(poly, [-t[0], -t[1]], -hi)].filter(q => q.length > 2);
+}
+/* one half of the housing (side +1: y >= 0, -1: y <= 0), from bevel_housing.js design().
+ * With a pulley (layout.pulley): its guard walls, a hole in each that the output shaft
+ * passes, the room's footprint out of the top or bottom plate, and the front window out
+ * of the wall opposite the input. */
 function housingHalf(H, side, mat) {
   const P = H.layout, sc = H.screws, grp = new THREE.Group(), span = (a, b) => (side > 0 ? [a, b] : [-b, -a]);
   const add2 = (x, y) => [x[0] + y[0], x[1] + y[1]], scale = (x, k) => [x[0] * k, x[1] * k];
   const at = c => ({x: c[0], z: c[1]}), driver = c => Object.assign({r: sc.driver / 2}, at(c));
+  const PR = P.pulley && P.pulley.ok ? P.pulley : null, opens = PR ? PR.openings : [];
+  const plateWindow = opens.find(o => o.side === (side > 0 ? "top" : "bottom")), front = opens.find(o => o.side === "front");
   /* the plate: driver holes through the top half's */
-  grp.add(prismY(P.outer, ...span(P.Yin - 0.01, P.Ytop), mat, side > 0 ? sc.at.map(driver) : []));
+  grp.add(prismY(P.outer, ...span(P.Yin - 0.01, P.Ytop), mat, (side > 0 ? sc.at.map(driver) : []).concat(plateWindow ? [{pts: plateWindow.poly}] : [])));
   for (const w of P.walls) {
     const Cp = w.cornerPrev, Cn = w.cornerNext, Bo = w.stripNext, Ao = w.stripPrev;
     const B = w.boss ? P.bosses[w.boss] : null;
-    if (!B) grp.add(prismY([Cp, Cn, Bo, Ao], ...span(0, P.Yin), mat));
+    if (!B && front && front.wall === w) for (const q of bandOut([Cp, Cn, Bo, Ao], front.t, front.t0, front.t1)) grp.add(prismY(q, ...span(0, P.Yin), mat));
+    else if (!B) grp.add(prismY([Cp, Cn, Bo, Ao], ...span(0, P.Yin), mat));
     else {
+      /* the ends as plain prisms; the middle, round the bore, as wallHole */
       const tl = Math.hypot(Cn[0] - Cp[0], Cn[1] - Cp[1]), t = [(Cn[0] - Cp[0]) / tl, (Cn[1] - Cp[1]) / tl];
       const Ain = scale(w.n, w.dIn), Aout = scale(w.n, w.dIn + P.tw);
-      for (let j = 0; j < LAYERS; j++) {
-        const y0 = B.bore * j / LAYERS, y1 = B.bore * (j + 1) / LAYERS, hw = Math.sqrt(Math.max(0, B.bore * B.bore - y0 * y0));
-        grp.add(prismY([Cp, add2(Ain, scale(t, -hw)), add2(Aout, scale(t, -hw)), Ao], ...span(y0, y1), mat));
-        grp.add(prismY([add2(Ain, scale(t, hw)), Cn, Bo, add2(Aout, scale(t, hw))], ...span(y0, y1), mat));
-      }
-      grp.add(prismY([Cp, Cn, Bo, Ao], ...span(B.bore, P.Yin), mat));
+      const room = Math.min(...[Cp, Cn].map(c => Math.abs((c[0] - Ain[0]) * t[0] + (c[1] - Ain[1]) * t[1])));
+      const hw = Math.min(room - 0.01, B.bore + Math.max(0.5, 0.25 * B.bore));
+      grp.add(prismY([Cp, add2(Ain, scale(t, -hw)), add2(Aout, scale(t, -hw)), Ao], ...span(0, P.Yin), mat));
+      grp.add(prismY([add2(Ain, scale(t, hw)), Cn, Bo, add2(Aout, scale(t, hw))], ...span(0, P.Yin), mat));
+      grp.add(wallHole(Ain, t, w.n, B.bore, hw, P.Yin, side, P.tw, mat));
     }
     /* the corner after this wall: top half, the screw's clearance up to its head, then the
      * driver hole; bottom half, the tapped hole or insert below the split, solid under it */
@@ -134,11 +238,29 @@ function housingHalf(H, side, mat) {
       if (deep < P.Yin) grp.add(prismY(w.cell, -P.Yin, -deep + 0.01, mat));
     }
   }
+  /* guard walls; the output shaft's hole through the output's (and idler d's), round as
+   * the walls' (the shaft's axis is t . p = 0, across the guard along n): the ends either
+   * side of a band round the axis as plain prisms, the band as wallHole */
+  if (PR) for (const gw of PR.guards) {
+    if (gw.poly.length < 3) continue;
+    if (!gw.hole) { grp.add(prismY(gw.poly, ...span(0, P.Yin), mat)); continue; }
+    const t = [-gw.n[1], gw.n[0]], along = p => p[0] * gw.n[0] + p[1] * gw.n[1], across = p => p[0] * t[0] + p[1] * t[1];
+    const reach = Math.min(...gw.poly.map(across).map(Math.abs).filter(x => x > 1e-9).concat([Infinity]));
+    const hw = Math.min(gw.hole / Math.cos(Math.PI / facetsFor(gw.hole)) + Math.max(0.5, 0.25 * gw.hole), 0.98 * reach);
+    const band = root.gbox.bevelHousing.clip(root.gbox.bevelHousing.clip(gw.poly, t, hw), [-t[0], -t[1]], hw);
+    const d0 = Math.min(...band.map(along)), d1 = Math.max(...band.map(along));
+    for (const q of bandOut(gw.poly, t, -hw, hw)) grp.add(prismY(q, ...span(0, P.Yin), mat));
+    grp.add(wallHole([gw.n[0] * d0, gw.n[1] * d0], t, gw.n, gw.hole, hw, P.Yin, side, d1 - d0, mat));
+  }
   for (const key of Object.keys(P.bosses)) {
     const B = P.bosses[key], F = root.gbox.bevelHousing.frameOf(B.u), sh = new THREE.Shape();
     const a0 = side > 0 ? 0 : Math.PI;
-    sh.absarc(0, 0, B.rbo, a0, a0 + Math.PI, false); sh.absarc(0, 0, B.bore, a0 + Math.PI, a0, true);
-    const g = new THREE.ExtrudeGeometry(sh, {depth: B.sOut - B.sIn, bevelEnabled: false, curveSegments: 48});
+    /* outside: corners on rbo; the bore: a hole's corners (holeArc) */
+    const no = facetsFor(B.rbo), ko = no / 2, inner = holeArc(0, 0, B.bore, a0 + Math.PI, a0);
+    sh.moveTo(B.rbo * Math.cos(a0), B.rbo * Math.sin(a0));
+    for (let i = 1; i <= ko; i++) sh.lineTo(B.rbo * Math.cos(a0 + Math.PI * i / ko), B.rbo * Math.sin(a0 + Math.PI * i / ko));
+    for (const [x, y] of inner) sh.lineTo(x, y);
+    const g = new THREE.ExtrudeGeometry(sh, {depth: B.sOut - B.sIn, bevelEnabled: false});
     g.translate(0, 0, B.sIn); g.applyMatrix4(basisOf(F));
     grp.add(new THREE.Mesh(g, mat));
   }
@@ -156,7 +278,7 @@ function screwMeshes(H, mat) {
   }
   return grp;
 }
-const api = {toothLoop, rayRadius, gearRings, tube, gearMesh, basisOf, shaftMesh, prismY, housingHalf, screwMeshes, LAYERS};
+const api = {toothLoop, rayRadius, gearRings, tube, gearMesh, basisOf, shaftMesh, prismY, bandOut, housingHalf, screwMeshes, facetsFor, holeArc, wallHole, FACET_TOL, FACETS_MIN};
 root.gbox = root.gbox || {};
 root.gbox.bevelSolids = api;
 if (typeof module !== "undefined") module.exports = api;
