@@ -80,7 +80,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
       </div>
       <div class="row">
         ${field("m", "Module, outer", "Tooth size at the outer end (pitch diameter / teeth). Auto: smallest passing the target SF", "1 mm", false)}
-        ${field("h", "Face width", "Tooth length along the cone; up to cone distance / 3. Auto: tried from 0.2 to 1/3 of it", "6 mm", false)}
+        ${field("h", "Face width", "Tooth length along the cone; up to cone distance / 3. Auto: searched from 1/5 to 1/3 of it, no fixed steps", "6 mm", false)}
       </div>
       <div class="row">
         ${field("t", "Wall", "Box wall. Auto: 1.5 modules (1.2 to 3 mm), thicker where the screws and their driver holes need it", "2 mm", false)}

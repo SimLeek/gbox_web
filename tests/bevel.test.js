@@ -182,3 +182,15 @@ test("page: Box sets 90 deg and exports four gears; one max diameter fills the o
   els.dmo.value = ""; els.dmo.fire("change");
   assert.equal(els.dmi.value, "");
 });
+
+test("auto face: searched on a continuous range of the cone distance, no list; under 3 mm for a tiny torque, over 30 mm for a big one", () => {
+  const auto = o => { const p = withShafts(Object.assign({}, base, {autoShift: true}, o)); return BV.autoDesign(p, {}, 1.5); };
+  const tiny = auto({Tout: 0.005, rpm: 3000, make: {method: "print", tool: 0.2}}), big = auto({Tout: 40, rpm: 100});
+  for (const A of [tiny, big]) {
+    assert.ok(A.ok && A.faceFrac >= BV.FACE_MIN - 1e-12 && A.faceFrac <= BV.FACE_MAX + 1e-12, "fraction " + A.faceFrac);
+    assert.ok(Math.abs(A.params.b - Math.floor(100 * A.faceFrac * BV.coneDistance(A.params, A.params.m) + 1e-9) / 100) < 1e-9);
+  }
+  assert.ok(tiny.params.b < 3, "tiny face " + tiny.params.b);
+  assert.ok(big.params.b > 30, "big face " + big.params.b);
+  assert.ok(!("FACES" in BV), "no list of fractions");
+});

@@ -35,8 +35,12 @@
   /* shaft angles allowed, and the largest cone angle (near 90 the gear is a crown gear,
    * whose teeth are not this file's) */
   const ANGLE_MIN = 10, ANGLE_MAX = 170, DELTA_MAX = 85;
-  /* face width as a fraction of the cone distance: the limit, and the ones auto tries */
-  const FACE_MAX = 1 / 3, FACES = [0.2, 0.25, 0.3, 1 / 3], FACE_AUTO = 0.3;
+  /* face width as a fraction of the cone distance: the limit (past it the inner teeth get
+   * too small to print), the least auto searches, and where auto starts (the shifts are
+   * compared there). Narrower than a fifth, the gears only grow: the hub bearings carry
+   * less as they do, so efficiency keeps rising, and the pick would chase it to wide thin
+   * gears */
+  const FACE_MAX = 1 / 3, FACE_MIN = 1 / 5, FACE_AUTO = 0.3;
   const BOX_ANGLE = 90;
   const NAMES = {a: "input", b: "output", c: "idler c", d: "idler d"};
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
@@ -312,8 +316,10 @@
   /* Auto design, as the planetary page's: shifts (when p.autoShift) tried in a spread,
    * each with its own tool floor (bigger shifts sharpen the pinion's tips), sized and
    * compared on driven efficiency; within EFF_BAND of the best, the smallest box
-   * (lib/sizing.js). An unlocked face then tries FACES. p.maxIn, p.maxOut: largest gear
-   * outer diameters (mm, 0 = none). Returns size()'s result plus tried. */
+   * (lib/sizing.js). An unlocked face is then searched from FACE_MIN to FACE_MAX of the
+   * cone distance, no list (lib/sizing.js searchSize), at two smallest walls or more.
+   * p.maxIn, p.maxOut: largest gear outer diameters (mm, 0 = none). Returns size()'s
+   * result plus tried. */
   const FLOORS = new Map();
   function toolFloor(p, x1, faceFrac) {
     const mk = p.make || {}, method = mk.method === "print" ? "print" : "cnc";
@@ -339,7 +345,10 @@
     }
     const fits = fitsOf(p), vol = r => r.volume, cands = shifts.map(x => sizeAt(x, FACE_AUTO));
     let best = SZ.pick(cands, fits, vol, vol);
-    if (!lock.b) best = SZ.pick([best].concat(FACES.filter(f => f !== FACE_AUTO).map(f => sizeAt(best.x1, f))), fits, vol, vol);
+    if (!lock.b) {
+      const thinnest = 2 * MT.smallestWallOf(p), fitsFace = c => fits(c) && c.params.b >= thinnest - 1e-9;
+      best = SZ.searchSize(f => sizeAt(best.x1, f), FACE_MIN, FACE_MAX, c => SZ.pick(c, fitsFace, vol, vol), [best]);
+    }
     best.tried = cands.length;
     best.effBand = SZ.EFF_BAND;
     return best;
@@ -395,7 +404,7 @@
     return Object.assign(out, {checked, tooBig});
   }
 
-  const api = {DEG, ANGLE_MIN, ANGLE_MAX, DELTA_MAX, FACE_MAX, FACES, FACE_AUTO, BOX_ANGLE, NAMES, WITHIN, SIZED, isBoxAngle, axes, coneAngles, ratioOf, body, geometry, phases,
+  const api = {DEG, ANGLE_MIN, ANGLE_MAX, DELTA_MAX, FACE_MAX, FACE_MIN, FACE_AUTO, BOX_ANGLE, NAMES, WITHIN, SIZED, isBoxAngle, axes, coneAngles, ratioOf, body, geometry, phases,
                hubOf, shaftFor, shaftsFor, analyse, stageOf, size, autoDesign, toolFloor, wallOf, coneDistance, search, minSf, sizeGate};
   root.gbox = root.gbox || {};
   root.gbox.bevel = api;
