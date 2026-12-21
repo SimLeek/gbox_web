@@ -84,5 +84,19 @@ test("sizing pick: passing and fitting, within the band, the smallest box", () =
   assert.equal(SZ.pick(cands, x => x.result.vol < 6, vol, vol), cands[1]);
   assert.equal(SZ.pick([c(false, 0.9, 3, 0.8), c(false, 0.9, 2, 0.9)], null, vol, vol).result.vol, 2, "none pass: the closest");
   assert.equal(SZ.EFF_BAND, PL.EFF_BAND);
-  assert.deepEqual(SZ.FACES_MM, PL.FACES_MM);
+  assert.ok(!("FACES_MM" in SZ) && !("FACES_MM" in PL), "no list of face widths");
+});
+
+test("sizing: an unlocked size is searched on a continuous range, landing between any grid points", () => {
+  /* passing everywhere, one efficiency, volume least at 7.3: the pick finds it to under 2% */
+  let calls = 0;
+  const sizeAt = x => { calls++; return {ok: true, result: {eff: {forward: 0.9}, vol: (Math.log(x / 7.3)) ** 2, checks: [{sf: 2, kind: "bend"}]}}; };
+  const vol = r => r.vol, best = SZ.searchSize(sizeAt, 1, 1000, c => SZ.pick(c, null, vol, vol));
+  assert.ok(Math.abs(best.x / 7.3 - 1) < 0.02, "x " + best.x);
+  assert.equal(calls, SZ.GRID + 2 * SZ.REFINE);
+  /* the range ends count: a size best at the bottom (0.5) or top (3000) of its range */
+  for (const end of [0.5, 3000]) {
+    const at = x => ({ok: true, result: {eff: {forward: 0.9}, vol: Math.abs(Math.log(x / end)), checks: [{sf: 2, kind: "bend"}]}});
+    assert.ok(Math.abs(SZ.searchSize(at, 0.5, 3000, c => SZ.pick(c, null, vol, vol)).x / end - 1) < 1e-9, "end " + end);
+  }
 });
