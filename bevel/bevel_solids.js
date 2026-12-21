@@ -90,7 +90,14 @@ function basisOf(F) { return new THREE.Matrix4().makeBasis(new THREE.Vector3(...
  * hole {at (height), d (mm)}: a round hole across it along y, centred on the axis. Below
  * and above the hole, and either side of a band |x| <= W round it, plain prisms. In the
  * band, the band less the hole (corners on its circle, holeArc), across y from the
- * shaft's surface to its surface at each corner's x: a round hole, closed pieces. */
+ * shaft's surface to its surface at each corner's x: a round hole, closed pieces.
+ * The cut shaft is several closed shells that touch face to face (below, above, either
+ * side, the band's two halves), not one merged solid: a slicer prints them as one, but
+ * the view can show a seam where they meet (each piece shades on its own), and the band's
+ * top and bottom cut straight between corners, up to about 0.004 mm under the shaft's
+ * curve (0.002 mm^3 on a 1.4 mm hole). The housing halves are built the same way.
+ * TODO (STEP export): union the pieces into one solid per part (or build each as one
+ * B-rep with true cylinder faces) before writing STEP. */
 function shaftMesh(outline, h0, h1, mat, hole) {
   const piece = (pts, a, b) => {
     const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), {depth: b - a, bevelEnabled: false, curveSegments: 24});
