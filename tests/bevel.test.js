@@ -374,3 +374,27 @@ test("round holes: facets within 0.01 mm of the circle, corners outside it so no
   }
   assert.ok(near0 > 0 && inside === 0, near0 + " on the circle, " + inside + " step corners just off it");
 });
+
+test("round tie hole: corners on its circle, the shaft's surface kept, closed pieces", () => {
+  const {ctx} = page(), B3 = ctx.gbox.bevelSolids, ST = require("../lib/stl.js");
+  const R = 3, outline = Array.from({length: 360}, (_, i) => [R * Math.cos(2 * Math.PI * i / 360), R * Math.sin(2 * Math.PI * i / 360)]);
+  const r = 0.7, at = 0, Rc = r / Math.cos(Math.PI / B3.facetsFor(r));
+  const tris = m => { const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, p = g.attributes.position, out = []; for (let k = 0; k < p.count; k++) out.push(p.getX(k), p.getY(k), p.getZ(k)); return out; };
+  const all = [], plain = [];
+  for (const m of B3.shaftMesh(outline, -10, 10, null, {at, d: 2 * r}).children) {
+    const t = tris(m), c = ST.check(t, 1e-4);
+    assert.ok(c.closed && c.volume > 0, "piece open " + c.open + ", volume " + c.volume);
+    all.push(...t);
+  }
+  plain.push(...tris(B3.shaftMesh(outline, -10, 10, null, null)));
+  /* the hole: about a cylinder of its width across the shaft */
+  const taken = ST.check(plain, 1e-4).volume - ST.check(all, 1e-4).volume, across = Math.PI * r * r * 2 * R;
+  assert.ok(taken > 0.9 * across && taken < 1.05 * across, "taken " + taken + " vs " + across);
+  /* no stair steps: every corner near the hole is on its circle, or well clear of it */
+  let on = 0, step = 0;
+  for (let k = 0; k < all.length; k += 3) {
+    const d = Math.hypot(all[k], all[k + 2] - at);
+    if (Math.abs(d - Rc) < 1e-6) on++; else if (d > r - 1e-6 && d < Rc + 0.15) step++;
+  }
+  assert.ok(on > 0 && step === 0, on + " on the circle, " + step + " step corners");
+});

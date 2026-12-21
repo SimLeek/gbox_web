@@ -87,24 +87,57 @@ function gearMesh(g, make, bl, bore, rh, hEnd, mat) {
 /* a gear's frame as a three.js basis: (e1, y, u) */
 function basisOf(F) { return new THREE.Matrix4().makeBasis(new THREE.Vector3(...F.e1), new THREE.Vector3(...F.e2), new THREE.Vector3(...F.u)); }
 /* the shaft: its outline [[x, y]] from height h0 to h1 along the gear's axis, gear frame.
- * hole {at (height), d (mm)}: a round hole across it along y, centred on the axis; cut as
- * the planks of the housing's holes: the stretch the hole spans in HOLE_LAYERS slices,
- * each the outline less the band |x| < the hole's half width there (the widest in the
- * slice), so every piece is a closed solid. */
-const HOLE_LAYERS = 12;
+ * hole {at (height), d (mm)}: a round hole across it along y, centred on the axis. Below
+ * and above the hole, and either side of a band |x| <= W round it, plain prisms. In the
+ * band, the band less the hole (corners on its circle, holeArc), across y from the
+ * shaft's surface to its surface at each corner's x: a round hole, closed pieces. */
 function shaftMesh(outline, h0, h1, mat, hole) {
   const piece = (pts, a, b) => {
     const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), {depth: b - a, bevelEnabled: false, curveSegments: 24});
     g.translate(0, 0, a); return new THREE.Mesh(g, mat);
   };
-  const r = hole && hole.d > 0 ? hole.d / 2 : 0;
-  if (!r || hole.at - r <= h0 || hole.at + r >= h1) return piece(outline, h0, h1);
-  const grp = new THREE.Group(), clip = root.gbox.bevelHousing.clip;
-  grp.add(piece(outline, h0, hole.at - r), piece(outline, hole.at + r, h1));
-  for (let j = 0; j < HOLE_LAYERS; j++) {
-    const a = hole.at - r + 2 * r * j / HOLE_LAYERS, b = hole.at - r + 2 * r * (j + 1) / HOLE_LAYERS;
-    const near = a <= hole.at && b >= hole.at ? 0 : Math.min(Math.abs(a - hole.at), Math.abs(b - hole.at)), hw = Math.sqrt(Math.max(0, r * r - near * near));
-    for (const q of [clip(outline, [1, 0], -hw), clip(outline, [-1, 0], -hw)]) if (q.length > 2) grp.add(piece(q, a, b));
+  /* W: the band's half width, the hole's corner radius; H: its half height, a little more */
+  const r = hole && hole.d > 0 ? hole.d / 2 : 0, W = r ? r / Math.cos(Math.PI / facetsFor(r)) : 0, H = W + Math.max(0.2, 0.25 * r);
+  if (!r || hole.at - H <= h0 || hole.at + H >= h1) return piece(outline, h0, h1);
+  const grp = new THREE.Group(), clip = root.gbox.bevelHousing.clip, z0 = hole.at - H, z1 = hole.at + H;
+  grp.add(piece(outline, h0, z0), piece(outline, z1, h1));
+  for (const q of [clip(outline, [1, 0], -W), clip(outline, [-1, 0], -W)]) if (q.length > 2) grp.add(piece(q, z0, z1));
+  /* the outline's span in y at x (its lowest and highest crossing) */
+  const spanAt = x => {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < outline.length; i++) {
+      const p = outline[i], q = outline[(i + 1) % outline.length];
+      if ((p[0] - x) * (q[0] - x) > 0 || p[0] === q[0]) continue;
+      const y = p[1] + (x - p[0]) / (q[0] - p[0]) * (q[1] - p[1]);
+      lo = Math.min(lo, y); hi = Math.max(hi, y);
+    }
+    return hi > lo ? [lo, hi] : [0, 0];
+  };
+  /* each half (above and below the hole's middle) built strip by strip at the hole's
+   * corners' x, so its top and bottom follow the shaft's surface closely */
+  const arc = holeArc(0, 0, r, Math.PI, 0);
+  arc[0] = [-W, 0]; arc[arc.length - 1] = [W, 0];
+  for (const sgn of [1, -1]) {
+    const pos = [], P = (x, y, z) => [x, y, hole.at + z], quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+    const col = arc.map(([x, z]) => { const [lo, hi] = spanAt(x); return {x, z: sgn * Math.abs(z), lo, hi}; });
+    for (let i = 0; i + 1 < col.length; i++) {
+      const a = col[i], b = col[i + 1];
+      quad(P(a.x, a.hi, a.z), P(b.x, b.hi, b.z), P(b.x, b.hi, sgn * H), P(a.x, a.hi, sgn * H));   /* top of the shaft */
+      quad(P(a.x, a.lo, sgn * H), P(b.x, b.lo, sgn * H), P(b.x, b.lo, b.z), P(a.x, a.lo, a.z));   /* bottom */
+      quad(P(a.x, a.lo, a.z), P(b.x, b.lo, b.z), P(b.x, b.hi, b.z), P(a.x, a.hi, a.z));           /* the hole's wall */
+      quad(P(a.x, a.hi, sgn * H), P(b.x, b.hi, sgn * H), P(b.x, b.lo, sgn * H), P(a.x, a.lo, sgn * H));   /* the band's end */
+    }
+    const c0 = col[0], c1 = col[col.length - 1];   /* the band's sides, x = -W and W */
+    quad(P(c0.x, c0.lo, 0), P(c0.x, c0.hi, 0), P(c0.x, c0.hi, sgn * H), P(c0.x, c0.lo, sgn * H));
+    quad(P(c1.x, c1.lo, sgn * H), P(c1.x, c1.hi, sgn * H), P(c1.x, c1.hi, 0), P(c1.x, c1.lo, 0));
+    /* wind every face outward: flip all if the volume comes out negative */
+    let vol = 0;
+    for (let k = 0; k < pos.length; k += 9) vol += pos[k] * (pos[k + 4] * pos[k + 8] - pos[k + 5] * pos[k + 7]) - pos[k + 1] * (pos[k + 3] * pos[k + 8] - pos[k + 5] * pos[k + 6]) + pos[k + 2] * (pos[k + 3] * pos[k + 7] - pos[k + 4] * pos[k + 6]);
+    if (vol < 0) for (let k = 0; k < pos.length; k += 9) for (let m = 0; m < 3; m++) { const t = pos[k + 3 + m]; pos[k + 3 + m] = pos[k + 6 + m]; pos[k + 6 + m] = t; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    grp.add(new THREE.Mesh(g, mat));
   }
   return grp;
 }
@@ -162,7 +195,6 @@ function bandOut(poly, t, lo, hi) {
  * With a pulley (layout.pulley): its guard walls, a hole in each that the output shaft
  * passes, the room's footprint out of the top or bottom plate, and the front window out
  * of the wall opposite the input. */
-const LAYERS = 16;
 function housingHalf(H, side, mat) {
   const P = H.layout, sc = H.screws, grp = new THREE.Group(), span = (a, b) => (side > 0 ? [a, b] : [-b, -a]);
   const add2 = (x, y) => [x[0] + y[0], x[1] + y[1]], scale = (x, k) => [x[0] * k, x[1] * k];
@@ -197,17 +229,19 @@ function housingHalf(H, side, mat) {
       if (deep < P.Yin) grp.add(prismY(w.cell, -P.Yin, -deep + 0.01, mat));
     }
   }
-  /* guard walls; the output shaft's hole through the output's (and idler d's) in layers,
-   * as the bosses' walls (the shaft's axis is t . p = 0 along the wall) */
+  /* guard walls; the output shaft's hole through the output's (and idler d's), round as
+   * the walls' (the shaft's axis is t . p = 0, across the guard along n): the ends either
+   * side of a band round the axis as plain prisms, the band as wallHole */
   if (PR) for (const gw of PR.guards) {
     if (gw.poly.length < 3) continue;
     if (!gw.hole) { grp.add(prismY(gw.poly, ...span(0, P.Yin), mat)); continue; }
-    const t = [-gw.n[1], gw.n[0]];
-    for (let j = 0; j < LAYERS; j++) {
-      const y0 = gw.hole * j / LAYERS, y1 = gw.hole * (j + 1) / LAYERS, hw = Math.sqrt(Math.max(0, gw.hole * gw.hole - y0 * y0));
-      for (const q of bandOut(gw.poly, t, -hw, hw)) grp.add(prismY(q, ...span(y0, y1), mat));
-    }
-    grp.add(prismY(gw.poly, ...span(gw.hole, P.Yin), mat));
+    const t = [-gw.n[1], gw.n[0]], along = p => p[0] * gw.n[0] + p[1] * gw.n[1], across = p => p[0] * t[0] + p[1] * t[1];
+    const reach = Math.min(...gw.poly.map(across).map(Math.abs).filter(x => x > 1e-9).concat([Infinity]));
+    const hw = Math.min(gw.hole / Math.cos(Math.PI / facetsFor(gw.hole)) + Math.max(0.5, 0.25 * gw.hole), 0.98 * reach);
+    const band = root.gbox.bevelHousing.clip(root.gbox.bevelHousing.clip(gw.poly, t, hw), [-t[0], -t[1]], hw);
+    const d0 = Math.min(...band.map(along)), d1 = Math.max(...band.map(along));
+    for (const q of bandOut(gw.poly, t, -hw, hw)) grp.add(prismY(q, ...span(0, P.Yin), mat));
+    grp.add(wallHole([gw.n[0] * d0, gw.n[1] * d0], t, gw.n, gw.hole, hw, P.Yin, side, d1 - d0, mat));
   }
   for (const key of Object.keys(P.bosses)) {
     const B = P.bosses[key], F = root.gbox.bevelHousing.frameOf(B.u), sh = new THREE.Shape();
@@ -235,7 +269,7 @@ function screwMeshes(H, mat) {
   }
   return grp;
 }
-const api = {toothLoop, rayRadius, gearRings, tube, gearMesh, basisOf, shaftMesh, prismY, bandOut, housingHalf, screwMeshes, facetsFor, holeArc, wallHole, FACET_TOL, FACETS_MIN, LAYERS, HOLE_LAYERS};
+const api = {toothLoop, rayRadius, gearRings, tube, gearMesh, basisOf, shaftMesh, prismY, bandOut, housingHalf, screwMeshes, facetsFor, holeArc, wallHole, FACET_TOL, FACETS_MIN};
 root.gbox = root.gbox || {};
 root.gbox.bevelSolids = api;
 if (typeof module !== "undefined") module.exports = api;
