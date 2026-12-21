@@ -96,8 +96,10 @@ function basisOf(F) { return new THREE.Matrix4().makeBasis(new THREE.Vector3(...
  * the view can show a seam where they meet (each piece shades on its own), and the band's
  * top and bottom cut straight between corners, up to about 0.004 mm under the shaft's
  * curve (0.002 mm^3 on a 1.4 mm hole). The housing halves are built the same way.
- * TODO (STEP export): union the pieces into one solid per part (or build each as one
- * B-rep with true cylinder faces) before writing STEP. */
+ * TODO (STEP export, docs/README.md): replace this three.js geometry building with
+ * OpenCascade in the browser, a CAD kernel with true cylinders and booleans, so each part
+ * is one solid. That fixes the holes' look and makes STEP export simple; STEP export
+ * waits on it. */
 function shaftMesh(outline, h0, h1, mat, hole) {
   const piece = (pts, a, b) => {
     const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), {depth: b - a, bevelEnabled: false, curveSegments: 24});
