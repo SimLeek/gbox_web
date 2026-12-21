@@ -95,7 +95,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
       <div class="row">
         ${field("t", "Wall", "Box wall. Auto: 1.5 modules (1.2 to 3 mm), thicker where the screws and their driver holes need it", "2 mm", false)}
         ${field("tsf", "Target SF", "Safety factor = limit / stress. 1.5 = 50% margin", "1.5")}
-        <span id="ksbox">${field("ks", "Load sharing, x", "Box: busiest mesh's load vs an even half. 1 = even, 2 = one path takes it all. Sleeves on a and c could even it", "1.3")}</span>
+        <span id="ksbox">${field("ks", "Load sharing, x", "Box: the busier path's load vs an even half. 1 = even, 2 = one path takes it all. Auto: from the meshes' and sleeve's give and the loop error. The direct path (1 mesh) is stiffer than the long way round (3)", "", false)}${field("kse", "Loop error, mm", "Box: error round the four meshes, so one path closes first. Auto: 0.05 mm printed, 0.01 mm milled", "", false)}</span>
       </div>
       <div class="row">
         <label><span class="tip" title="Print: the nozzle rounds tooth tips. CNC: the end mill fills tooth roots">Made by</span><select id="make"><option value="print" selected>Print</option><option value="cnc">CNC</option><option value="print+cnc">Print, then CNC</option></select></label>

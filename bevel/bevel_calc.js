@@ -21,8 +21,9 @@
  * Box (90 deg): a = c and b = d. Power from a reaches b two ways, a -> b and a -> d ->
  * c -> b, so each mesh carries about half, and the pushes off each axis come from two
  * opposite sides and cancel; the axial pushes add. Load sharing x is the busiest mesh's
- * load over an even share (1 = even, 2 = one path carries all): the tooth and bearing
- * checks use it, the efficiency the even split. Idlers c and d are bent one way by one
+ * load over an even share (1 = even, 2 = one path carries all), worked out from each
+ * path's give and the loop error (boxShare) unless given: the tooth and bearing checks
+ * use it, the efficiency the even split. Idlers c and d are bent one way by one
  * mate and the other way by the other, so they get the reversed bending allowable.
  *
  * Pulley (p.pulley): the wire wraps the output shaft in a room across the box
@@ -209,7 +210,19 @@
     const made = GP.madeMesh(ga.zv, gb.zv, ga.mInner, sh, p.make);
     const mu = p.mu || 0, eta = GP.meshEta(mu, ga.zv, gb.zv, made ? made.g : sh.g);
     const ratio = geo.ratio, win = (p.rpm || 0) * Math.PI / 30, w = {a: win, b: win / ratio, c: win, d: win / ratio};
-    const Ks = box ? Math.min(2, Math.max(1, p.loadShare || 1)) : 1, sDir = box ? Ks / 2 : 1, sOther = 1 - sDir;
+    /* the box's load sharing: given (p.loadShare), or worked out from each path's give and
+     * the loop error (boxShare); the output sleeve's give is found at the share it gets */
+    const sleeveSpec = p.sleeve && p.sleeve.mat && p.sleeve.t > 0 ? p.sleeve : null, Ft0 = Tout / (gb.rMid * mm);
+    const v0 = win * ga.rMid * mm, Kv0 = GL.speedFactor(v0);
+    const sleeveAt = Fb => sleeveOf(sleeveSpec, {ga, gb, Fbusy: Fb, Kv: Kv0, b: p.b, eta, v: v0, wOut: w.b, nMesh: 2, FtEven: 0.5 * Ft0, mate: gear, make: p.make});
+    const loopError = p.loopError >= 0 && p.loopError !== null && p.loopError !== undefined && p.loopError !== "" ? +p.loopError : loopErrorOf(p.make);
+    let share = {Ks: 1, given: false, loopError: 0};
+    if (box && p.loadShare > 0) share = {Ks: Math.min(2, Math.max(1, p.loadShare)), given: true, loopError};
+    else if (box) {
+      share = boxShare({Ft: Ft0, E: gear.E, b: p.b, loopError, sleeve: null});
+      for (let i = 0; i < 2 && sleeveSpec; i++) share = boxShare({Ft: Ft0, E: gear.E, b: p.b, loopError, sleeve: sleeveAt(Ft0 * share.Ks / 2)});
+    }
+    const Ks = share.Ks, sDir = box ? Ks / 2 : 1, sOther = 1 - sDir;
     const shafts = p.shafts || {}, wallMin = MT.smallestWallOf(p);
     const rhOf = k => { const s = shafts[k === "c" ? "a" : k === "d" ? "b" : k]; return s && s.rh > 0 ? s.rh : Math.max(2, 0.4 * G[k].rc); };
     /* the box round the gears; each boss wall as its hub's load needs (bossWalls, mm by
@@ -413,7 +426,7 @@
         /* the sleeve sits on the output's teeth: their heat plus its own hysteresis, against its softening */
         if (k === "b" && sleeve) {
           const st = tot + sleeve.hysW / (n * cool(gb)), sa = sleeve.mat.heat - amb;
-          checks.push({name: "Output sleeve heat (" + sleeve.mat.name + ")", kind: "heat", stress: st, allow: sa, sf: sa / st, temp: amb + st, limit: sleeve.mat.heat, ambient: amb});
+          checks.push({name: "Output sleeve heat (" + sleeve.mat.name + ")", kind: "heat", stress: st, allow: sa, sf: sa / st, temp: amb + st, limit: sleeve.mat.heat, ambient: amb, sized: true});
         }
       }
     }
@@ -424,10 +437,44 @@
     /* and the far bearing's share of a wire pulling up or down */
     if (wire) { const fy = wire.Ffar * Math.max(0, ...wire.ways.map(v => Math.abs(v[1]))); up += fy; down += fy; }
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
-    return {p, geo, gears: G, shift: sh, made, eta, meshEff, ratio, Ft, Ks, checks, flags, worst, layout: H, bearings: brg, shafts,
+    return {p, geo, gears: G, shift: sh, made, eta, meshEff, ratio, Ft, Ks, share, checks, flags, worst, layout: H, bearings: brg, shafts,
             torqueIn, torqueOut: Tout, Fsep: Math.max(up, down), pulley, sleeve, lossW, meshW, heat, housingRise,
             eff: {forward: effForward, mesh: meshEff}, diameterIn: 2 * ga.rTip, diameterOut: 2 * gb.rTip, volume: H.volume,
             size: {width: H.width, depth: H.depth, height: H.height}, phases: phases(geo)};
+  }
+
+  /* Box load sharing. The two paths, a -> b (one mesh) and a -> d -> c -> b (three),
+   * carry the same normal force through each of their meshes (a = c and b = d in size), so
+   * each path is its meshes' compliances in series. Both end at the output, so
+   * F1 C1 = F2 C2 +- e, F1 + F2 = W: e the loop error (print or cut error round the four
+   * meshes, which one path closes first), W the normal force at the output. A path that
+   * would pull goes slack (backlash). Ks = the busier path's force over W / 2.
+   * A rigid mesh: c_gamma = 20 N / (mm um) for steel, the usual mean mesh stiffness per
+   * face width (ISO 6336-1), scaled by E / 206 GPa for other materials (an approximation:
+   * a plastic tooth is near steel's shape). A sleeved mesh adds the sleeve's squeeze
+   * beyond its preload per newton (lib/sleeve.js), at that path's load. c: {Ft (N), E (Pa),
+   * b (mm), loopError (mm), sleeve (sleeveOf's result or null, on the output)} */
+  const MESH_STIFFNESS = 20e9, STEEL_E = 206e9, LOOP_ERROR_MM = {print: 0.05, cnc: 0.01};
+  const loopErrorOf = make => (make && make.method === "cnc" ? LOOP_ERROR_MM.cnc : LOOP_ERROR_MM.print);
+  function boxShare(c) {
+    const mm = 1e-3, W = c.Ft / Math.cos(ALPHA), e = Math.max(0, c.loopError || 0) * mm;
+    if (!(W > 0)) return {Ks: e > 0 ? 2 : 1, given: false, loopError: c.loopError, direct: 0.5};
+    const rigid = 1 / (MESH_STIFFNESS * (c.E > 0 ? c.E : 2e9) / STEEL_E * c.b * mm);
+    const s = c.sleeve, q = s ? SL.mesh({h: s.t * mm, mat: s.mat, R: s.R, L: c.b * mm, d0: s.preload * mm}) : null;
+    const give = F => (q && F > 0 ? Math.max(0, q.at(F).drive - s.preload * mm) / F : 0);   /* m/N */
+    let worst = null;
+    for (const sign of [1, -1]) {
+      let F1 = W / 2;
+      for (let i = 0; i < 60; i++) {
+        const C1 = rigid + give(F1), C2 = 3 * rigid + give(W - F1);
+        const next = Math.min(W, Math.max(0, (W * C2 + sign * e) / (C1 + C2)));
+        if (Math.abs(next - F1) < 1e-9 * W) { F1 = next; break; }
+        F1 = (F1 + next) / 2;
+      }
+      const busy = Math.max(F1, W - F1);
+      if (!worst || busy > worst.busy) worst = {busy, direct: F1 / W};
+    }
+    return {Ks: Math.min(2, Math.max(1, worst.busy / (W / 2))), given: false, loopError: c.loopError, direct: worst.direct, rigid, sleeveGive: give(worst.busy)};
   }
 
   /* Output sleeve (lib/sleeve.js has the contact law and its sources; the split ring's
@@ -480,7 +527,7 @@
 
   /* what a module can fix: teeth, the tool, the hubs' bearings and the shafts' fit */
   const SIZED = ["bend", "contact", "made", "bearing", "thrust", "fit", "sleeve"];
-  const sizeGate = c => SIZED.includes(c.kind);
+  const sizeGate = c => SIZED.includes(c.kind) || !!c.sized;
   const minSf = SZ.minSf;
   /* auto wall: two smallest walls, 1.2 mm at least, 1.5 modules up to 3 mm */
   const wallOf = (m, p) => Math.ceil(100 * Math.max(1.2, 2 * MT.smallestWallOf(p), Math.min(3, 1.5 * m)) - 1e-9) / 100;
@@ -599,7 +646,7 @@
   }
 
   const api = {DEG, ANGLE_MIN, ANGLE_MAX, DELTA_MAX, FACE_MAX, FACE_MIN, FACE_AUTO, BOX_ANGLE, NAMES, WITHIN, SIZED, isBoxAngle, axes, coneAngles, ratioOf, body, geometry, phases,
-               netModulus, shaftsFor, growShafts, designWithShafts, analyse, sleeveOf, lipOf, SLEEVE_TOL_MM, stageOf, size, autoDesign, toolFloor, wallOf, coneDistance, search, minSf, sizeGate};
+               netModulus, boxShare, loopErrorOf, MESH_STIFFNESS, LOOP_ERROR_MM, shaftsFor, growShafts, designWithShafts, analyse, sleeveOf, lipOf, SLEEVE_TOL_MM, stageOf, size, autoDesign, toolFloor, wallOf, coneDistance, search, minSf, sizeGate};
   root.gbox = root.gbox || {};
   root.gbox.bevel = api;
   if (typeof module !== "undefined") module.exports = api;

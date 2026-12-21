@@ -18,10 +18,10 @@ const NAMES = BV.NAMES;
 const fx = v => String(+v.toFixed(2));
 
 /* ---------- fields: units, locks ---------- */
-const KIND = {dmi: "length", dmo: "length", tin: "torque", tout: "torque", m: "length", h: "length", t: "length", tsf: "plain", ks: "plain", tool: "length", rpm: "speed", mu: "plain",
+const KIND = {dmi: "length", dmo: "length", tin: "torque", tout: "torque", m: "length", h: "length", t: "length", tsf: "plain", ks: "plain", kse: "length", tool: "length", rpm: "speed", mu: "plain",
               amb: "temp", hcool: "plain", xs: "plain", sa: "angle", shsi: "length", shso: "length", shli: "length", shlo: "length", tgt: "plain", drv: "length", pwd: "length", slvt: "length", slvp: "length", slvtol: "length", slvlip: "length"};
 const UNIT = {};
-const LOCK = {tin: false, tout: true, m: false, h: false, t: false, dmi: false, dmo: false, shpi: false, shsi: false, shpo: false, shso: false, drv: false, slvp: false};
+const LOCK = {tin: false, tout: true, m: false, h: false, t: false, dmi: false, dmo: false, shpi: false, shsi: false, shpo: false, shso: false, drv: false, slvp: false, ks: false, kse: false};
 const PAIRS = {tin: "tout", tout: "tin"};
 function setLock(f, on) {
   LOCK[f] = on;
@@ -100,7 +100,7 @@ function inputs() {
   $("pulrow").hidden = !pul; $("pulf").hidden = !pul; $("pofl").hidden = box;
   const gearMat = MA.resolve($("gmat").value), rpm = val("rpm"), mu = $("oil").checked && !String($("mu").value).trim() ? 0.04 : val("mu");
   const tool = val("tool"), method = $("make").value, md = maxDiameters();
-  const p = {zIn, zOut, angle, box, m: val("m") || 1, b: val("h") || 6, t: val("t") || 2, target: val("tsf") || 1.5, loadShare: val("ks") || 1.3,
+  const p = {zIn, zOut, angle, box, m: val("m") || 1, b: val("h") || 6, t: val("t") || 2, target: val("tsf") || 1.5, loadShare: LOCK.ks ? val("ks") : null, loopError: LOCK.kse ? val("kse") : null,
              nearTip: $("tip").checked, gearMat, rpm: rpm > 0 ? rpm : 0, mu: mu > 0 ? mu : 0, ambient: Number.isFinite(val("amb")) ? val("amb") : 25, heatLimit: gearMat.heat,
              housingH: val("hcool") > 0 ? val("hcool") : 0, make: {method, tool: tool > 0 ? tool : 0}, smallestWall: 0, maxIn: md.maxIn, maxOut: md.maxOut,
              shaftIn: {kind: LOCK.shpi ? $("shpi").value : null, size: LOCK.shsi ? val("shsi") : null},
@@ -123,7 +123,8 @@ function sizeDesign() {
   p.x1 = p.autoShift ? 0 : val("xs") || 0;
   const choice = {screw: $("scr").value || null, insert: $("ins").checked, driver: LOCK.drv ? val("drv") : null};
   let q = null, a = null, H = null, wall = null;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
+    let moved = false;
     /* first pass: the shafts sized with the gears (a bigger shaft can beat bigger gears);
      * later passes keep those shafts as minimums */
     const pi = wall ? Object.assign({}, p, {t: wall}) : p, lock = {m: LOCK.m, b: LOCK.h, t: LOCK.t || !!wall};
@@ -133,7 +134,7 @@ function sizeDesign() {
     /* shafts again for the torques the sized design really takes */
     const shafts = BV.shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa);
     if (shafts.a.size !== q.shafts.a.size || shafts.b.size !== q.shafts.b.size || shafts.a.kind !== q.shafts.a.kind || shafts.b.kind !== q.shafts.b.kind) {
-      q = Object.assign({}, q, {shafts}); a = BV.analyse(q);
+      q = Object.assign({}, q, {shafts}); p.shafts = shafts; a = BV.analyse(q); moved = true;
     }
     /* at this wall and module, any unlocked shaft whose own checks (hub bearing, the
      * wire's bend) still fail grows to the smallest that passes, and stays at least that */
@@ -142,19 +143,23 @@ function sizeDesign() {
       if (grow.a) p.shaftIn = Object.assign({}, p.shaftIn, {min: grow.a});
       if (grow.b) p.shaftOut = Object.assign({}, p.shaftOut, {min: grow.b});
       q = Object.assign({}, q, {shaftIn: p.shaftIn, shaftOut: p.shaftOut});
-      q.shafts = BV.shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa); p.shafts = q.shafts; a = BV.analyse(q);
+      q.shafts = BV.shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa); p.shafts = q.shafts; a = BV.analyse(q); moved = true;
     }
     /* the box screws; the walls thicken to hold them and their driver holes, and the
      * gears are sized again at that wall (it moves the bearings a little) */
     H = BH.design(a.layout, a.Fsep, q.target, yieldPa, choice);
-    if (LOCK.t || H.screws.wallNeeded <= q.t + 1e-9) break;
-    wall = Math.ceil(100 * H.screws.wallNeeded - 1e-9) / 100;
+    /* new shafts can tip a check under the target: size the gears again round them */
+    const settled = !moved || BV.minSf(a, BV.sizeGate) >= q.target - 1e-9;
+    if ((LOCK.t || H.screws.wallNeeded <= q.t + 1e-9) && settled) break;
+    if (!LOCK.t && H.screws.wallNeeded > q.t + 1e-9) wall = Math.ceil(100 * H.screws.wallNeeded - 1e-9) / 100;
   }
   if (!LOCK.drv) show("drv", H.screws.driver);
   show("xs", q.x1); $("xo").value = fx(-q.x1);
   if (!LOCK.h) show("h", q.b);
   if (!LOCK.m) show("m", q.m);
   if (!LOCK.t) show("t", q.t);
+  if (q.box && !LOCK.ks) show("ks", a.Ks);
+  if (q.box && !LOCK.kse) show("kse", a.share.loopError);
   if (a.sleeve && !LOCK.slvp) show("slvp", a.sleeve.preload);
   if (LOCK.tout) show("tin", a.torqueIn); else show("tout", a.torqueOut);
   for (const [k, sh] of [["i", q.shafts.a], ["o", q.shafts.b]]) {
@@ -458,7 +463,7 @@ function exportStl() {
 
 /* ---------- save, restore, refresh ---------- */
 const INPUTS = ["tgt", "dmi", "dmo", "lo", "hi", "fs", "cnt", "wt", "sa", "lay", "tin", "tout", "m", "h", "t", "tsf", "ks", "make", "tool", "rpm", "mu", "oil", "amb", "hcool",
-                "gmat", "tip", "zi", "zo", "xs", "xbest", "scr", "drv", "ins", "shpi", "shsi", "shli", "shpo", "shso", "shlo", "pul", "pfar", "pwd", "pot", "pob", "pof", "ptie", "slv", "slvmat", "slvt", "slvp", "slvtol", "slvlip", "spd"];
+                "gmat", "tip", "zi", "zo", "xs", "xbest", "scr", "drv", "ins", "shpi", "shsi", "shli", "shpo", "shso", "shlo", "pul", "pfar", "pwd", "pot", "pob", "pof", "ptie", "slv", "slvmat", "slvt", "slvp", "slvtol", "slvlip", "kse", "spd"];
 function savedState() { const o = {}; for (const i of INPUTS) o[i] = $(i).type === "checkbox" ? $(i).checked : $(i).value; o.locks = LOCK; o.units = UNIT; return o; }
 function save() { try { localStorage.setItem("bevel", JSON.stringify(savedState())); } catch (e) { /* storage off */ } }
 function restore() {

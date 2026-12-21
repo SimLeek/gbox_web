@@ -437,3 +437,41 @@ test("page: sleeve on: a sleeve STL beside the output core, both closed; the lip
   const flat = ctx.bevelPage.exportStl();
   assert.ok(part(flat, "output_sleeve").check.closed && part(flat, "output_sleeve").check.volume < part(out, "output_sleeve").check.volume, "no lip, less sleeve");
 });
+
+test("box load sharing: worked out from each path's give and the loop error", () => {
+  const box = o => BV.analyse(withShafts(Object.assign({}, base, {box: true}, o)));
+  /* no error, rigid meshes: the direct path (1 mesh) takes 3/4, the long way (3) 1/4 */
+  const exact = box({loopError: 0});
+  assert.ok(near(exact.share.direct, 0.75, 1e-6) && near(exact.Ks, 1.5, 1e-6), "Ks " + exact.Ks);
+  /* the direct path closes first by the loop error, and takes more, up to all of it */
+  const small = box({loopError: 0.005}), printed = box({});
+  assert.ok(small.Ks > exact.Ks && small.Ks < 2, "Ks " + small.Ks);
+  assert.equal(printed.share.loopError, BV.LOOP_ERROR_MM.print);
+  assert.ok(printed.Ks >= small.Ks && printed.Ks <= 2);
+  assert.equal(box({make: {method: "cnc", tool: 0}}).share.loopError, BV.LOOP_ERROR_MM.cnc);
+  /* by hand: F1 C1 = F2 C2 + e, F1 + F2 = W, C2 = 3 C1 for rigid meshes */
+  const s = BV.boxShare({Ft: 100, E: 2e9, b: 10, loopError: 0.001, sleeve: null}), W = 100 / Math.cos(20 * Math.PI / 180), C = s.rigid;
+  const F1 = (W * 3 * C + 1e-6) / (4 * C);
+  assert.ok(near(s.Ks, Math.max(F1, W - F1) / (W / 2), 1e-6), s.Ks + " vs " + Math.max(F1, W - F1) / (W / 2));
+  /* given: kept, between 1 and 2 */
+  assert.ok(box({loadShare: 1.2}).Ks === 1.2 && box({loadShare: 5}).Ks === 2 && box({loadShare: 1.2}).share.given);
+  /* the pair has one path */
+  assert.equal(BV.analyse(withShafts(base)).Ks, 1);
+});
+
+test("box load sharing: the output sleeve's give eases the direct path; the page shows the share and locks it", () => {
+  const SLm = require("../lib/sleeve.js");
+  const sl = {mat: SLm.resolveSleeve("Pebax 2533 (77A)"), t: 0.4, preload: 0, tol: 0.05, lip: 0};
+  const p = o => withShafts(Object.assign({}, base, {box: true, loopError: 0}, o));
+  const rigid = BV.analyse(p({})), sleeved = BV.analyse(p({sleeve: sl}));
+  assert.ok(sleeved.Ks < rigid.Ks && sleeved.share.sleeveGive > 0, rigid.Ks + " > " + sleeved.Ks);
+  const {ctx, els} = page();
+  els.lay.value = "box"; els.lay.fire("change");
+  const S = ctx.bevelPage.strength();
+  assert.ok(near(parseFloat(els.ks.value), S.result.Ks, 1e-3), els.ks.value + " vs " + S.result.Ks);
+  assert.match(els.kse.value, /^0\.05/);
+  assert.equal(els.sizeerr.textContent, "");
+  /* a typed loop error is kept, and the share follows it */
+  const box0 = page(JSON.stringify({lay: "box", kse: "0", locks: {kse: true}}));
+  assert.ok(near(box0.ctx.bevelPage.strength().result.Ks, 1.5, 1e-6));
+});
