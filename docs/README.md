@@ -13,15 +13,21 @@
   several shells). Replace that geometry building with OpenCascade in the browser (a real
   CAD kernel: true cylinders, booleans, one solid per part). That should also fix the odd
   look of the holes, and it makes STEP export simple. STEP export waits on this change.
-  - **Checking the conversion:** for each model and each function that builds one, export
-    the OpenCascade part as STEP, convert it to STL, and compare it with today's three.js
-    STL using a 3D model comparison, at least a voxel octree similarity score.
-  - **Backup check, to show where a match fails:** put both meshes in one pose first: the
-    principal axes of the solid (not raw vertices, so a finely meshed face does not pull
-    them) turned onto x, y, z, scaled so the longest is about 1, centred on the solid's
-    centroid. Guard three cases: a principal axis can come out flipped (try all 8 sign
+  - **Checking the conversion:** for each model and each function that builds one, compare
+    the new part with today's three.js part in JavaScript, from the same code that builds
+    them, so both sit in the same coordinates. The main check: exact booleans with
+    manifold-3d (npm, WASM), old minus new and new minus old. The leftover pieces show
+    where they differ, and their volume is the score. A STEP to STL export plus a voxel
+    octree similarity score stays a fallback.
+  - **Backup check, if the parts don't line up:** put both in one pose first: volume,
+    centre of mass and principal axes from OpenCascade.js GProp_GProps on the solid (by
+    volume, so a finely meshed face can't pull them), axes turned onto x, y, z, scaled so
+    the longest is about 1. Guard three cases: an axis can come out flipped (try all 8 sign
     flips, or point each axis to the heavier side); near-equal axes on round parts like
-    gears and shafts spin freely (align them by ICP, or try turns about the symmetry
-    axis); and weight by area or voxels, never by vertex count. Use a library that does
-    this rather than our own code: trimesh (Python) has principal inertia axes,
-    voxelization and ICP registration; Open3D also has voxel grids and ICP.
+    gears and shafts spin freely (align them by ICP, or try turns about the symmetry axis);
+    and never weight by vertex count.
+  - **ICP:** no solid JavaScript library found yet. If none turns up, write our own, with
+    tests for the ways ICP gets stuck: a bad starting pose and local minima, symmetric
+    parts like gears, sign flips, parts that only partly overlap, and never settling (an
+    iteration cap that reports it). It should rarely be needed, since both versions share
+    coordinates.
