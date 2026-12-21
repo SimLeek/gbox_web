@@ -194,3 +194,43 @@ test("auto face: searched on a continuous range of the cone distance, no list; u
   assert.ok(big.params.b > 30, "big face " + big.params.b);
   assert.ok(!("FACES" in BV), "no list of fractions");
 });
+
+/* ---------- boss walls and shafts sized with the gears ---------- */
+test("boss wall: sized from its hub's push, not the box wall; thicker where the push needs it", () => {
+  const p = withShafts(Object.assign({}, base, {t: 7.67, Tout: 0.1}));
+  const a = BV.analyse(p), wallMin = 2 * 2 * 0.4;   /* 2 smallest walls, 2 lines each at a 0.4 mm nozzle */
+  for (const B of [a.layout.bosses.input, a.layout.bosses.output]) assert.ok(B.rbo - B.bore < 2 && B.rbo - B.bore >= wallMin - 1e-9, "boss wall " + (B.rbo - B.bore));
+  assert.ok(a.checks.filter(c => c.kind === "boss").every(c => c.sf >= 1.5 - 1e-9));
+  /* a big push on a short boss: the wall grows until its hoop pull holds */
+  const big = BV.analyse(withShafts(Object.assign({}, base, {m: 1, b: 3, Tout: 6, target: 10})));
+  const B = big.layout.bosses.output, hoop = big.checks.find(c => c.name === "Output boss wall: hub push");
+  assert.ok(hoop && hoop.sf >= 10 - 1e-6, "hoop SF " + (hoop && hoop.sf));
+  assert.ok(B.rbo - B.bore > 2 * 0.8 + 1e-9, "grown boss wall " + (B.rbo - B.bore));
+});
+
+test("grow shafts: a check a bigger shaft eases is met by the smallest shaft that passes it", () => {
+  /* a tiny milled 10-20 pair at 1 N*m: the shafts hold the torque, but the hubs round
+   * them are too small for the tooth push */
+  const p = withShafts(Object.assign({}, base, {zIn: 10, zOut: 20, m: 0.15, b: 0.45, Tout: 1, make: {method: "cnc", tool: 0}}));
+  const before = BV.analyse(p).checks.find(c => c.name === "Input hub in its boss: bearing pressure");
+  assert.ok(before.grows === "a" && before.sf < 1.5, "bearing SF " + before.sf);
+  const g = BV.growShafts(p, yieldPa);
+  assert.ok(g.a > p.shafts.a.size, "grown " + g.a + " from " + p.shafts.a.size);
+  const at = s => { const q = Object.assign({}, p, {shaftIn: {size: s}}); q.shafts = Object.assign({}, p.shafts, {a: BV.shaftsFor(q, yieldPa).a}); return BV.analyse(q).checks.find(c => c.name === before.name).sf; };
+  assert.ok(at(g.a) >= 1.5 - 1e-9 && at(+(g.a - 0.01).toFixed(2)) < 1.5, "the smallest to 0.01 mm: " + at(g.a) + ", " + at(+(g.a - 0.01).toFixed(2)));
+});
+
+test("page: the 90 deg 16-32 PETG pair at 0.1 N*m (Dec 21): no boss error, gears sized by their teeth", () => {
+  const state = {lay: "pair", sa: "90", zi: "16", zo: "32", tout: ".1", gmat: "PETG (Ultimaker)", make: "print", tool: "0.4", rpm: "1000", mu: "0.04", oil: true,
+    amb: "25", hcool: "10", tsf: "1.5", dmo: "50", shpi: "d", shpo: "trilobe", xbest: true,
+    locks: {tout: true, tin: false, dmo: true, shpi: true, shpo: false, shsi: false, shso: false, m: false, h: false, t: false, drv: false}};
+  const {ctx, els} = page(JSON.stringify(state));
+  const S = ctx.bevelPage.strength(), q = S.params, a = S.result;
+  assert.equal(els.sizeerr.textContent, ""); assert.equal(els.holeerr.textContent, "");
+  assert.ok(q.t > 5, "the box wall grew for the 5 mm driver hole: " + q.t);
+  for (const B of [a.layout.bosses.input, a.layout.bosses.output]) assert.ok(B.rbo - B.bore < 2, "boss wall " + (B.rbo - B.bore) + " mm, not the box wall");
+  assert.ok(q.m < 1.3, "module " + q.m + " (1.436 mm when the boss grew the gears)");
+  assert.ok(a.checks.every(c => c.sf >= 1.5 - 1e-9), a.checks.filter(c => c.sf < 1.5).map(c => c.name).join());
+  /* the shafts are solved, not from a list */
+  assert.ok([q.shafts.a.size, q.shafts.b.size].every(s => Math.abs(100 * s - Math.round(100 * s)) < 1e-9));
+});

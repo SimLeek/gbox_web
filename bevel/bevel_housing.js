@@ -8,7 +8,8 @@
  *   bosses   a tube through the wall round each gear's hub: its bore is the hub's plain
  *            bearing, its inner end the thrust face (bevel teeth push each gear away from
  *            the cone apex, so that end takes the thrust). Long enough for a bearing about
- *            as long as the hub is wide.
+ *            as long as the hub is wide. Its wall carries the hub's load, not the box's:
+ *            2 smallest walls, thicker where the hub's push would pull it apart.
  *   corners  where two walls meet, a screw down through the wall: from the top half's
  *            outer face a driver hole (wide enough for the head and the screwdriver) down
  *            to the screw's head, then the screw's own clearance hole to the split, and in
@@ -59,14 +60,17 @@
     return [(d1 * n2[1] - d2 * n1[1]) / det, (n1[0] * d2 - n2[0] * d1) / det];
   }
 
-  /* g: {gears: [{key, u, body, rh}], t (wall), limits}; body as bevel_calc.js geometry
-   * gives it, rh the hub radius. Returns walls, corners, bosses, heights and problems. */
+  /* g: {gears: [{key, u, body, rh, bossWall}], t (wall), limits}; body as bevel_calc.js
+   * geometry gives it, rh the hub radius, bossWall the boss wall its load needs (mm).
+   * Returns walls, corners, bosses, heights and problems. */
   function layout(g) {
     const lim = Object.assign({}, DEFAULTS, g.limits || {}), tw = g.t, problems = [];
     const pts = g.gears.map(bodyPoints), all = [].concat(...pts);
     const bosses = {};
     for (const gr of g.gears) {
-      const b = gr.body, bore = gr.rh + L.hubClear / 2, rbo = bore + Math.max(tw, 2 * lim.smallestWall);
+      /* the boss wall: what it carries, not the box wall (that grows for the screws'
+       * driver holes): 2 smallest walls, or gr.bossWall (mm, the hub load's need) */
+      const b = gr.body, bore = gr.rh + L.hubClear / 2, rbo = bore + Math.max(2 * lim.smallestWall, gr.bossWall || 0);
       bosses[gr.key] = {key: gr.key, u: gr.u, rh: gr.rh, bore, rbo, sIn: b.hPlane + L.play, thrustRi: bore, thrustRo: Math.min(rbo, b.rc)};
     }
     /* one wall per axis direction; each gear's own direction carries its boss */

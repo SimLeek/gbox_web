@@ -105,8 +105,12 @@ function sizeDesign() {
   const choice = {screw: $("scr").value || null, insert: $("ins").checked, driver: LOCK.drv ? val("drv") : null};
   let q = null, a = null, H = null, wall = null;
   for (let i = 0; i < 3; i++) {
-    const pi = wall ? Object.assign({}, p, {t: wall}) : p, s = BV.autoDesign(pi, {m: LOCK.m, b: LOCK.h, t: LOCK.t || !!wall}, p.target);
+    /* first pass: the shafts sized with the gears (a bigger shaft can beat bigger gears);
+     * later passes keep those shafts as minimums */
+    const pi = wall ? Object.assign({}, p, {t: wall}) : p, lock = {m: LOCK.m, b: LOCK.h, t: LOCK.t || !!wall};
+    const s = i === 0 ? BV.designWithShafts(pi, lock, p.target, yieldPa) : BV.autoDesign(pi, lock, p.target);
     q = s.params; a = s.result;
+    if (i === 0) { p.shaftIn = q.shaftIn; p.shaftOut = q.shaftOut; p.shafts = q.shafts; }
     /* shafts again for the torques the sized design really takes */
     const shafts = BV.shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa);
     if (shafts.a.size !== q.shafts.a.size || shafts.b.size !== q.shafts.b.size || shafts.a.kind !== q.shafts.a.kind || shafts.b.kind !== q.shafts.b.kind) {
