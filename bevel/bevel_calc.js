@@ -1,0 +1,451 @@
+/* Bevel only: straight bevel gears on shafts at any angle, as a pair (input a, output b)
+ * or, at 90 degrees only, a box of four (a, b and two idlers c, d on the other two sides,
+ * as in a car differential). Every tooth formula comes from lib/gear_pair.js on the
+ * pair's two virtual spur gears; this file adds the cone geometry, the bevel forces, the
+ * bearings on each hub and the box's load split. No DOM.
+ *
+ * Cones (shaft angle S, apex at the origin): tan(d_in) = sin S / (z_out / z_in + cos S),
+ * d_out = S - d_in; outer cone distance R = m z / (2 sin d), m the outer module. Face b
+ * up to R / 3 (the usual bevel limit: past it the inner teeth get too small to print).
+ * Tredgold: each gear acts as a spur gear of z / cos d teeth (its virtual gear) at the
+ * mid face module m (R - b / 2) / R; bending, surface, contact ratio, efficiency and the
+ * tool floor are those of that pair (lib/gear_pair.js), as ISO 10300 rates bevels. Shifts
+ * are opposite (output = -input): no center distance to hold, the angle stays 20 deg.
+ * The tool floor is set by the inner end, where the teeth are smallest.
+ *
+ * Forces at the mid face, Ft the tooth force there: each gear is pushed off its axis by
+ * Ft tan(a) cos d and along it, away from the apex, by Ft tan(a) sin d. Each gear turns
+ * on its own hub in a boss of the housing (bevel_housing.js): two plain bearings at the
+ * boss's ends (lib/shaft_bearings.js), the axial push on the boss's inner end.
+ *
+ * Box (90 deg): a = c and b = d. Power from a reaches b two ways, a -> b and a -> d ->
+ * c -> b, so each mesh carries about half, and the pushes off each axis come from two
+ * opposite sides and cancel; the axial pushes add. Load sharing x is the busiest mesh's
+ * load over an even share (1 = even, 2 = one path carries all): the tooth and bearing
+ * checks use it, the efficiency the even split. Idlers c and d are bent one way by one
+ * mate and the other way by the other, so they get the reversed bending allowable. */
+(function (root) {
+  "use strict";
+  const U = root.gbox || {};
+  const need = (file, name) => (typeof module !== "undefined" ? require("../lib/" + file) : U[name]);
+  const GP = need("gear_pair.js", "gearPair"), GL = need("gear_losses.js", "gearLosses"), SB = need("shaft_bearings.js", "shaftBearings");
+  const SZ = need("sizing.js", "sizing"), MT = need("make_tools.js", "makeTools"), IS = need("input_shaft.js", "inputShaft");
+  const BH = typeof module !== "undefined" ? require("./bevel_housing.js") : U.bevelHousing;
+  const DEG = Math.PI / 180, ALPHA = 20 * DEG, mm = 1e-3;
+  /* shaft angles allowed, and the largest cone angle (near 90 the gear is a crown gear,
+   * whose teeth are not this file's) */
+  const ANGLE_MIN = 10, ANGLE_MAX = 170, DELTA_MAX = 85;
+  /* face width as a fraction of the cone distance: the limit (past it the inner teeth get
+   * too small to print), the least auto searches, and where auto starts (the shifts are
+   * compared there). Narrower than a fifth, the gears only grow: the hub bearings carry
+   * less as they do, so efficiency keeps rising, and the pick would chase it to wide thin
+   * gears */
+  const FACE_MAX = 1 / 3, FACE_MIN = 1 / 5, FACE_AUTO = 0.3;
+  const BOX_ANGLE = 90;
+  const NAMES = {a: "input", b: "output", c: "idler c", d: "idler d"};
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const isBoxAngle = deg => Math.abs(deg - BOX_ANGLE) < 1e-9;
+
+  /* each gear's axis, from the apex toward the gear, in the split plane (x, z) */
+  function axes(deg) {
+    const s = deg * DEG;
+    return {a: [-1, 0, 0], b: [-Math.cos(s), 0, Math.sin(s)], c: [1, 0, 0], d: [Math.cos(s), 0, -Math.sin(s)]};
+  }
+  function coneAngles(zIn, zOut, deg) {
+    const s = deg * DEG, d1 = Math.atan2(Math.sin(s), zOut / zIn + Math.cos(s));
+    return [d1, s - d1];
+  }
+  /* input turns per output turn */
+  const ratioOf = (zIn, zOut) => zOut / zIn;
+  /* one gear's blank (mm, along its own axis from the apex: radius r, height h): tips and
+   * roots at the outer end (on the back cone, square to the pitch cone), a flat back face
+   * just under the outer roots, the inner end scaled toward the apex by k = (R - b) / R */
+  function body(z, delta, R, m, b, x) {
+    const c = Math.cos(delta), s = Math.sin(delta), rp = R * s, k = (R - b) / R;
+    const rTip = rp + m * (1 + x) * c, hTip = R * c - m * (1 + x) * s;
+    const rRoot = rp - m * (1.25 - x) * c, rc = 0.995 * rRoot, hPlane = R * c + (rp - rc) * Math.tan(delta);
+    const Rm = R - b / 2, mMid = m * Rm / R;
+    return {z, delta, R, m, b, x, k, rp, rTip, hTip, rRoot, rc, hPlane, hFront: k * hPlane, rTipIn: k * rTip, hTipIn: k * hTip,
+            zv: z / c, Rm, mMid, rMid: mMid * z / 2, hMid: Rm * c, mInner: m * k};
+  }
+  /* p: {zIn, zOut, angle (deg), m (mm), b (mm), x1, box} */
+  function geometry(p) {
+    const [d1, d2] = coneAngles(p.zIn, p.zOut, p.angle), R = p.m * p.zIn / (2 * Math.sin(d1)), u = axes(p.angle);
+    const x1 = +p.x1 || 0, b = p.b, problems = [];
+    const gears = {a: Object.assign(body(p.zIn, d1, R, p.m, b, x1), {key: "a", u: u.a}), b: Object.assign(body(p.zOut, d2, R, p.m, b, -x1), {key: "b", u: u.b})};
+    if (p.box) { gears.c = Object.assign(body(p.zIn, d1, R, p.m, b, x1), {key: "c", u: u.c}); gears.d = Object.assign(body(p.zOut, d2, R, p.m, b, -x1), {key: "d", u: u.d}); }
+    if (!(p.angle >= ANGLE_MIN && p.angle <= ANGLE_MAX)) problems.push("Shaft angle " + p.angle + " deg: " + ANGLE_MIN + " to " + ANGLE_MAX + " deg.");
+    if (!(d2 > 0) || d2 / DEG > DELTA_MAX) problems.push("Output cone angle " + (+(d2 / DEG).toFixed(1)) + " deg, over " + DELTA_MAX + ": that is a crown gear (later). A smaller angle or ratio.");
+    if (!(d1 > 0) || d1 / DEG > DELTA_MAX) problems.push("Input cone angle " + (+(d1 / DEG).toFixed(1)) + " deg, over " + DELTA_MAX + ": a smaller angle.");
+    if (p.box && !isBoxAngle(p.angle)) problems.push("Box needs 90 deg: its four cone angles add to 2 x the angle one way and to 360 deg - 2 x the angle the other.");
+    if (b > FACE_MAX * R * (1 + 1e-9)) problems.push("Face " + (+b.toFixed(2)) + " mm is over cone distance / 3 (" + (+(FACE_MAX * R).toFixed(2)) + " mm): the inner teeth get too small.");
+    /* meshes, driver first: the pair, or the box's two paths */
+    const meshes = p.box ? [["a", "b"], ["a", "d"], ["d", "c"], ["c", "b"]] : [["a", "b"]];
+    return {d1, d2, R, gears, meshes, problems, ratio: ratioOf(p.zIn, p.zOut), box: !!p.box};
+  }
+
+  /* Tooth phases and speeds for the 3D view: gear k turned by psi_k (rad) meshes with
+   * every mate, and turns spin_k x the input's angle. At a mesh the contact lies in the
+   * split plane, at angle phi_w = 0 or pi in each gear's frame (bevel_housing.js frameOf),
+   * where a turn moves the teeth along y by sigma = cos(phi_w). A tooth's place there,
+   * in pitches along y, is t = sigma (psi - phi_w) / p (p = 2 pi / z); mating teeth
+   * need t_j = t_k + 1/2, and turning keeps that when spin_j = sigma_k sigma_j z_k / z_j
+   * spin_k. ok: every mesh holds (the box closes its loop). */
+  function phases(geo) {
+    const G = geo.gears, keys = Object.keys(G), F = {}, psi = {a: 0}, spin = {a: 1};
+    for (const k of keys) F[k] = BH.frameOf(G[k].u);
+    const face = (k, j) => {
+      const u = G[k].u, v = G[j].u, c = v[0] * u[0] + v[1] * u[1] + v[2] * u[2], w = [v[0] - c * u[0], v[1] - c * u[1], v[2] - c * u[2]];
+      const phi = Math.atan2(w[0] * F[k].e2[0] + w[1] * F[k].e2[1] + w[2] * F[k].e2[2], w[0] * F[k].e1[0] + w[1] * F[k].e1[1] + w[2] * F[k].e1[2]);
+      return {phi, sigma: Math.cos(phi) >= 0 ? 1 : -1};
+    };
+    const pitch = k => 2 * Math.PI / G[k].z, frac = v => v - Math.floor(v);
+    const tOf = (k, j) => { const f = face(k, j); return f.sigma * (psi[k] - f.phi) / pitch(k); };
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const [m1, m2] of geo.meshes) for (const [k, j] of [[m1, m2], [m2, m1]]) {
+        if (!(k in psi) || j in psi) continue;
+        const fk = face(k, j), fj = face(j, k), tj = tOf(k, j) + 0.5;
+        psi[j] = fj.phi + fj.sigma * pitch(j) * tj;
+        spin[j] = fk.sigma * fj.sigma * G[k].z / G[j].z * spin[k];
+        changed = true;
+      }
+    }
+    const ok = geo.meshes.every(([k, j]) => { const d = frac(tOf(j, k) - tOf(k, j) - 0.5 + 1e-9); return d < 1e-6 || d > 1 - 1e-6; });
+    return {psi, spin, ok};
+  }
+
+  /* both shafts for the torques the design is asked for (input: the ideal share) */
+  function shaftsFor(p, yieldPa) {
+    const r = ratioOf(p.zIn, p.zOut), Tout = p.Tout > 0 ? p.Tout : (p.Tin || 0) * r, Tin = p.Tin > 0 ? p.Tin : Tout / r;
+    const wall = MT.smallestWallOf(p), common = {target: p.target || 1.5, yield: yieldPa, rpm: p.rpm || 0, tool: p.make && p.make.tool, wall};
+    const si = p.shaftIn || {}, so = p.shaftOut || {};
+    /* each shaft and the hub round it, sized together (lib/input_shaft.js inHub) */
+    return {a: IS.inHub(Object.assign({T: Tin, ratio: r, kind: si.kind, size: si.size, min: si.min, hubName: "the input gear"}, common)),
+            b: IS.inHub(Object.assign({T: Tout, ratio: 1 / r, kind: so.kind, size: so.size, min: so.min, hubName: "the output gear"}, common))};
+  }
+  /* the smallest unlocked shafts (mm by key a, b) that pass every check a bigger shaft
+   * eases (c.grows) at design p, from the sizes holding needs up; null where none grows
+   * or none up to 10 x passes */
+  function growShafts(p, yieldPa) {
+    const target = p.target || 1.5, out = {a: null, b: null}, lockOf = {a: p.shaftIn || {}, b: p.shaftOut || {}};
+    const easedOk = (q, k) => analyse(q).checks.filter(c => c.grows === k).every(c => c.sf >= target - 1e-9);
+    for (const k of ["a", "b"]) {
+      if (lockOf[k].size > 0 || easedOk(p, k)) continue;
+      const at = s => { const L = Object.assign({}, lockOf[k], {size: s}), q = Object.assign({}, p, k === "a" ? {shaftIn: L} : {shaftOut: L});
+                        return Object.assign(q, {shafts: Object.assign({}, p.shafts, {[k]: shaftsFor(q, yieldPa)[k]})}); };
+      const s0 = p.shafts[k].size;
+      out[k] = IS.solveSize(s => easedOk(at(s), k), s0, 10 * s0);
+    }
+    return out;
+  }
+  /* auto design with the shafts sized alongside the gears: the gears sized with the
+   * shafts' own checks set aside, the shafts grown to pass those at that size, then
+   * sized again with them; the smaller box of that and the plain auto design wins (a
+   * bigger shaft can beat bigger gears). Unlocked shafts' sizes come back as minimums in
+   * params.shaftIn.min / shaftOut.min. */
+  function designWithShafts(p, lock, target, yieldPa) {
+    target = target || p.target || 1.5;
+    const plain = autoDesign(p, lock, target);
+    if ((p.shaftIn || {}).size > 0 && (p.shaftOut || {}).size > 0) return plain;
+    const teeth = autoDesign(Object.assign({}, p, {gate: c => sizeGate(c) && !c.grows}), lock, target);
+    const grow = growShafts(Object.assign({}, teeth.params, {gate: undefined}), yieldPa);
+    if (!grow.a && !grow.b) return plain;
+    const withMin = (L, m) => (m ? Object.assign({}, L, {min: m}) : L);
+    const p2 = Object.assign({}, p, {shaftIn: withMin(p.shaftIn || {}, grow.a), shaftOut: withMin(p.shaftOut || {}, grow.b)});
+    p2.shafts = shaftsFor(p2, yieldPa);
+    const grown = autoDesign(p2, lock, target), fits = fitsOf(p);
+    const okOf = c => c.ok && fits(c) && c.result.checks.filter(x => x.grows).every(x => x.sf >= target - 1e-9);
+    if (okOf(grown) && (!okOf(plain) || grown.result.volume < plain.result.volume)) return Object.assign(grown, {grown: true});
+    return plain;
+  }
+
+  /* Loads and checks. p: {zIn, zOut, angle, box, m, b, t (wall), x1, Tout | Tin, rpm, mu,
+   * loadShare, nearTip, gearMat, make, target, ambient, heatLimit, housingH, shafts (from
+   * shaftsFor), smallestWall}. With Tin given, the output torque is solved so the input
+   * pays every loss (as the planetary page does). */
+  function analyse(p) {
+    const given = p.Tout !== undefined && p.Tout !== null ? null : p.Tin;
+    if (!(given > 0)) return analyseAt(p, p.Tout);
+    const r = ratioOf(p.zIn, p.zOut);
+    let x0 = given * r, y0 = analyseAt(p, x0), f0 = y0.torqueIn - given, x1 = x0 * given / y0.torqueIn, best = y0;
+    for (let i = 0; i < 8; i++) {
+      const y = analyseAt(p, x1), f1 = y.torqueIn - given;
+      best = y;
+      if (Math.abs(f1) <= 1e-9 * given) break;
+      const x2 = f1 === f0 ? x1 : x1 - f1 * (x1 - x0) / (f1 - f0);
+      x0 = x1; f0 = f1; x1 = x2 > 0 ? x2 : x1 / 4;
+    }
+    return best;
+  }
+  function analyseAt(p, Tout) {
+    Tout = Math.abs(Tout || 0);
+    const geo = geometry(p), G = geo.gears, ga = G.a, gb = G.b, box = geo.box, gear = p.gearMat, target = p.target || 1.5;
+    const sh = GP.shiftSet(ga.zv, gb.zv, ga.x, gb.x, ["Input", "Output"]);
+    const made = GP.madeMesh(ga.zv, gb.zv, ga.mInner, sh, p.make);
+    const mu = p.mu || 0, eta = GP.meshEta(mu, ga.zv, gb.zv, made ? made.g : sh.g);
+    const ratio = geo.ratio, win = (p.rpm || 0) * Math.PI / 30, w = {a: win, b: win / ratio, c: win, d: win / ratio};
+    const Ks = box ? Math.min(2, Math.max(1, p.loadShare || 1)) : 1, sDir = box ? Ks / 2 : 1, sOther = 1 - sDir;
+    const shafts = p.shafts || {}, wallMin = MT.smallestWallOf(p);
+    const rhOf = k => { const s = shafts[k === "c" ? "a" : k === "d" ? "b" : k]; return s && s.rh > 0 ? s.rh : Math.max(2, 0.4 * G[k].rc); };
+    /* the box round the gears; each boss wall as its hub's load needs (bossWalls, mm by
+     * gear key), found after a first pass with the thinnest */
+    const layoutOf = bossWalls => BH.layout({gears: Object.keys(G).map(k => ({key: NAMES[k], u: G[k].u, body: G[k], rh: rhOf(k), bossWall: bossWalls[k] || 0})), t: p.t, limits: {smallestWall: wallMin}});
+    let H = layoutOf({});
+    const bossOf = k => H.bosses[NAMES[k]];
+    const checks = [], flags = geo.problems.slice();
+    if (gear && gear.cnc && p.make && p.make.method && p.make.method !== "cnc") flags.push(gear.name + " gears are milled, not printed: set Made by to CNC.");
+
+    /* each gear's meshes: [mate, share of Ft for the checks and bearings] */
+    const meshShare = box ? {ab: sDir, ad: sOther, dc: sOther, cb: sOther} : {ab: 1};
+    const matesOf = k => geo.meshes.filter(([x, y]) => x === k || y === k).map(([x, y]) => ({mate: x === k ? y : x, share: meshShare[x + y]}));
+    const dirTo = (k, j) => { const u = G[k].u, v = G[j].u, c = u[0] * v[0] + u[2] * v[2], wx = v[0] - c * u[0], wz = v[2] - c * u[2], n = Math.hypot(wx, wz); return [wx / n, 0, wz / n]; };
+    /* bearing loads and friction torque (N*m) on gear k for output tooth force Ft (N) */
+    function bearingsOf(k, Ft) {
+      const g = G[k], B = bossOf(k), ms = matesOf(k), uDir = dirTo(k, ms[0].mate), loads = [];
+      for (const {mate, share} of ms) {
+        const sgn = dirTo(k, mate)[0] * uDir[0] + dirTo(k, mate)[2] * uDir[2] > 0 ? 1 : -1, F = share * Ft;
+        loads.push({s: g.hMid * mm, ru: sgn * g.rMid * mm, Fu: -sgn * F * Math.tan(ALPHA) * Math.cos(g.delta), Fv: sgn * F, Fs: F * Math.tan(ALPHA) * Math.sin(g.delta)});
+      }
+      const r = SB.reactions(loads, B.s1 * mm, B.s2 * mm), d = 2 * B.bore * mm, lw = B.land * mm;
+      const journal = SB.journalTorque(mu, r.r1, d) + SB.journalTorque(mu, r.r2, d), thrust = SB.thrustTorque(mu, r.axial, B.thrustRi * mm, B.thrustRo * mm);
+      const wind = w[k] > 0 ? GL.windage(w[k], g.rTip * mm) / w[k] : 0;
+      return {r, press: SB.pressure(Math.max(r.r1, r.r2), d, lw), thrustPress: SB.thrustPressure(r.axial, B.thrustRi * mm, B.thrustRo * mm),
+              journal, thrust, wind, torque: journal + thrust + wind, loads};
+    }
+    /* output tooth force: the output torque plus the output's own friction (which grows
+     * with the force a little), to convergence; then every bearing at that force */
+    const forceOf = () => {
+      let F = Tout / (gb.rMid * mm);
+      for (let pass = 0; pass < 30; pass++) {
+        const next = (Tout + bearingsOf("b", F).torque) / (gb.rMid * mm);
+        if (Math.abs(next - F) <= 1e-13 * Math.max(1, F)) { F = next; break; }
+        F = next;
+      }
+      return F;
+    };
+    const allowB = gear.bendAllow;
+    let Ft = forceOf();
+    const brg = {};
+    for (const k of Object.keys(G)) brg[k] = bearingsOf(k, Ft);
+    /* boss walls: the hub's larger bearing reaction R pushes on half the bore and pulls
+     * the boss apart across its two sides: hoop stress R / (2 t land), so t = target R /
+     * (2 land allow); where that is over 2 smallest walls, the box is laid out again */
+    const hoopWall = k => target * Math.max(brg[k].r.r1, brg[k].r.r2) / (2 * bossOf(k).land * mm * allowB) / mm;
+    const need = {};
+    for (const k of Object.keys(G)) if (hoopWall(k) > bossOf(k).rbo - bossOf(k).bore + 1e-9) need[k] = Math.ceil(100 * hoopWall(k)) / 100;
+    if (Object.keys(need).length) {
+      H = layoutOf(need); Ft = forceOf();
+      for (const k of Object.keys(G)) brg[k] = bearingsOf(k, Ft);
+    }
+    /* efficiency at the even split (box), driver force = driven force / eta per mesh */
+    const ra = ga.rMid * mm, rb = gb.rMid * mm;
+    let Fa;
+    if (!box) Fa = Ft / eta;
+    else {
+      const half = 0.5 * Ft, Fcb = half / eta, Fdc = Fcb / eta + brg.c.torque / (eta * ra), Fad = (Fdc * rb + brg.d.torque) / (eta * rb);
+      Fa = half / eta + Fad;
+    }
+    const torqueIn = Fa * ra + brg.a.torque, effForward = Tout > 0 ? Tout / (torqueIn * ratio) : (box ? 0.5 * eta + 0.5 * Math.pow(eta, 3) : eta);
+    const meshEff = box ? 0.5 * eta + 0.5 * Math.pow(eta, 3) : eta;
+
+    /* teeth: the busiest mesh (Ft x its share), at the mid face of the virtual gears */
+    const v = win * ra, Kv = GL.speedFactor(v), Fbusy = Ft * (box ? Math.max(sDir, sOther) : 1);
+    const tq = {Ft: Fbusy, Kv, b: p.b * mm, m: ga.mMid * mm, z1: ga.zv, z2: gb.zv, mat1: gear, mat2: gear, nearTip: p.nearTip !== false};
+    const main = GP.toothChecks(Object.assign({}, tq, {names: ["Input", "Output"], mesh: "Input / output"}));
+    checks.push(...main.checks); flags.push(...main.flags);
+    if (box) {
+      const idle = GP.toothChecks(Object.assign({}, tq, {names: ["Idler c", "Idler d"], mesh: "Idler c / idler d", reversed: [true, true]}));
+      checks.push(...idle.checks.filter(c => c.kind === "bend"));
+    }
+    checks.push(...GP.madeChecks(made, ["Input", "Output"], "Input / output", target));
+    /* hubs in their bosses; grows: the shaft whose hub a bigger shaft widens */
+    const shaftKey = k => (k === "c" ? "a" : k === "d" ? "b" : k);
+    for (const k of Object.keys(G)) {
+      const b = brg[k], nm = cap(NAMES[k]), B = bossOf(k);
+      /* an idler's two meshes push from opposite sides: no load, no check */
+      if (b.press > 0) checks.push({name: nm + " hub in its boss: bearing pressure", kind: "bearing", stress: b.press, allow: allowB, sf: allowB / b.press, exp: 1, grows: shaftKey(k)});
+      const R = Math.max(b.r.r1, b.r.r2), hoop = R > 0 ? R / (2 * (B.rbo - B.bore) * mm * B.land * mm) : 0;
+      if (hoop > 0) checks.push({name: nm + " boss wall: hub push", kind: "boss", stress: hoop, allow: allowB, sf: allowB / hoop, exp: 1});
+      if (b.thrustPress > 0) checks.push({name: nm + " back face on its boss: thrust", kind: "thrust", stress: b.thrustPress, allow: allowB, sf: allowB / b.thrustPress, exp: 1});
+      if (isFinite(B.room)) checks.push({name: nm + " boss clears the " + B.nearest + " gear", kind: "fit", stress: 1, allow: B.room, sf: target * B.room, exp: 1});
+    }
+    /* shafts: hold in their hubs, and fit the gears: the bore through the inner end
+     * keeps a smallest wall, and the back face reaches 2 smallest walls past the boss's
+     * bore, so it has a thrust face */
+    for (const k of ["a", "b"]) {
+      const s = shafts[k];
+      if (!s) continue;
+      const g = G[k], room = Math.min((g.k * g.rc - wallMin) / s.rOut, g.rc / (bossOf(k).bore + 2 * wallMin));
+      checks.push({name: cap(NAMES[k]) + " shaft: fits its gear", kind: "fit", stress: 1, allow: room, sf: target * room, exp: 1});
+      checks.push({name: cap(NAMES[k]) + " shaft " + s.name + " " + (+s.size.toFixed(2)) + " mm in its hub", kind: "shaft", stress: 1, allow: s.sf, sf: s.sf, exp: 1});
+    }
+    /* heat: each gear's mesh losses at its tooth roots (VDI 2736), plus the housing */
+    /* each mesh's loss (W): its driver's force x (1 - eta) x the pitch speed, at the even split */
+    const meshLoss = {ab: 0, ad: 0, dc: 0, cb: 0};
+    if (win > 0) for (const key of Object.keys(meshShare)) meshLoss[key] = (box ? 0.5 : 1) * Ft / eta * (1 - eta) * v;
+    const meshW = Object.values(meshLoss).reduce((s, x) => s + x, 0);
+    const lossW = Math.max(0, torqueIn * win - Tout * w.b), heat = [];
+    let housingRise = 0;
+    if (mu > 0 && win > 0) {
+      const amb = p.ambient === undefined ? 25 : p.ambient, lim = p.heatLimit === undefined ? Infinity : p.heatLimit, allow = lim - amb, h = p.housingH || 0;
+      const areaM2 = H.area * mm * mm;
+      if (h > 0 && lossW > 0) {
+        housingRise = lossW / (h * areaM2);
+        checks.push({name: "Housing heat", kind: "heat", stress: housingRise, allow, sf: allow / housingRise, temp: amb + housingRise, limit: lim, ambient: amb});
+      }
+      const cool = g => 1 / GL.rootTempRise(1, p.b, g.zv, v, g.mMid);
+      for (const k of Object.keys(G)) {
+        const P = geo.meshes.filter(([x, y]) => x === k || y === k).reduce((s, [x, y]) => s + meshLoss[x + y], 0);
+        const n = matesOf(k).length, rise = P > 0 ? P / (n * cool(G[k])) : 0;
+        if (!(rise > 0)) continue;
+        const tot = rise + housingRise;
+        heat.push({gear: cap(NAMES[k]), rise: tot, temp: amb + tot});
+        checks.push({name: cap(NAMES[k]) + " tooth root heat", kind: "heat", stress: tot, allow, sf: allow / tot, temp: amb + tot, limit: lim, ambient: amb});
+      }
+    }
+    for (const pr of sh.problems) flags.push(pr.text + ".");
+    /* what the hubs push across the split, either turning direction: the screws' load */
+    let up = 0, down = 0;
+    for (const k of Object.keys(G)) for (const R of [brg[k].r.R1, brg[k].r.R2]) { const f = -R[1]; if (f > 0) up += f; else down -= f; }
+    let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
+    return {p, geo, gears: G, shift: sh, made, eta, meshEff, ratio, Ft, Ks, checks, flags, worst, layout: H, bearings: brg, shafts,
+            torqueIn, torqueOut: Tout, Fsep: Math.max(up, down), lossW, meshW, heat, housingRise,
+            eff: {forward: effForward, mesh: meshEff}, diameterIn: 2 * ga.rTip, diameterOut: 2 * gb.rTip, volume: H.volume,
+            size: {width: H.width, depth: H.depth, height: H.height}, phases: phases(geo)};
+  }
+
+  /* for chaining later (a general solver): what this stage takes and gives */
+  function stageOf(r) {
+    const rpm = r.p.rpm || 0;
+    return {type: "bevel", ratio: r.ratio, angle: r.p.angle, box: !!r.p.box, inputRpm: rpm, outputRpm: rpm / r.ratio, torqueIn: r.torqueIn, torqueOut: r.torqueOut,
+            efficiency: r.eff.forward, diameterIn: r.diameterIn, diameterOut: r.diameterOut, size: r.size};
+  }
+
+  /* what a module can fix: teeth, the tool, the hubs' bearings and the shafts' fit */
+  const SIZED = ["bend", "contact", "made", "bearing", "thrust", "fit"];
+  const sizeGate = c => SIZED.includes(c.kind);
+  const minSf = SZ.minSf;
+  /* auto wall: two smallest walls, 1.2 mm at least, 1.5 modules up to 3 mm */
+  const wallOf = (m, p) => Math.ceil(100 * Math.max(1.2, 2 * MT.smallestWallOf(p), Math.min(3, 1.5 * m)) - 1e-9) / 100;
+  const coneDistance = (p, m) => m * p.zIn / (2 * Math.sin(coneAngles(p.zIn, p.zOut, p.angle)[0]));
+  /* Sizing: lock = {m, b, t}. Unlocked module: the smallest (0.001 mm steps) whose sized
+   * checks reach the target, at or above p.minModule. Unlocked face: p.faceFrac (else
+   * FACE_AUTO) x the cone distance, 0.01 mm steps. Unlocked wall: wallOf. */
+  function size(p, lock, target) {
+    lock = lock || {}; target = target || p.target || 1.5;
+    const f = p.faceFrac > 0 ? p.faceFrac : FACE_AUTO, mFloor = p.minModule > 0 ? p.minModule : 0.1;
+    const params = mod => Object.assign({}, p, {m: mod, b: lock.b ? p.b : Math.floor(100 * f * coneDistance(p, mod) + 1e-9) / 100, t: lock.t ? p.t : wallOf(mod, p)});
+    const gate = p.gate || sizeGate, ok = mod => minSf(analyse(params(mod)), gate) >= target;
+    let mod = p.m;
+    if (!lock.m) {
+      let lo = mFloor, hi = Math.max(mFloor, 1);
+      if (ok(lo)) hi = lo;
+      else {
+        for (let i = 0; i < 40 && !ok(hi); i++) { lo = hi; hi *= 1.5; }
+        for (let i = 0; i < 22 && hi - lo > 5e-4; i++) { const mid = (lo + hi) / 2; if (ok(mid)) hi = mid; else lo = mid; }
+      }
+      mod = Math.ceil(hi * 1000 - 1e-9) / 1000;
+    }
+    const q = params(mod), result = analyse(q);
+    return {params: q, result, ok: minSf(result, gate) >= target - 1e-9};
+  }
+
+  /* Auto design, as the planetary page's: shifts (when p.autoShift) tried in a spread,
+   * each with its own tool floor (bigger shifts sharpen the pinion's tips), sized and
+   * compared on driven efficiency; within EFF_BAND of the best, the smallest box
+   * (lib/sizing.js). An unlocked face is then searched from FACE_MIN to FACE_MAX of the
+   * cone distance, no list (lib/sizing.js searchSize), at two smallest walls or more.
+   * p.maxIn, p.maxOut: largest gear outer diameters (mm, 0 = none). Returns size()'s
+   * result plus tried. */
+  const FLOORS = new Map();
+  function toolFloor(p, x1, faceFrac) {
+    const mk = p.make || {}, method = mk.method === "print" ? "print" : "cnc";
+    if (!(mk.tool > 0) || (mk.method !== "print" && mk.method !== "cnc" && mk.method !== "print+cnc")) return 0;
+    const [d1, d2] = coneAngles(p.zIn, p.zOut, p.angle), zv1 = p.zIn / Math.cos(d1), zv2 = p.zOut / Math.cos(d2);
+    const key = [zv1, zv2, x1, mk.method, mk.tool].join();
+    if (!FLOORS.has(key)) FLOORS.set(key, GP.smallestModule(zv1, zv2, GP.shiftSet(zv1, zv2, x1, -x1), method, mk.tool));
+    return FLOORS.get(key) / (1 - faceFrac);   /* the floor holds at the inner end */
+  }
+  const fitsOf = p => c => (!(p.maxIn > 0) || c.result.diameterIn <= p.maxIn + 1e-6) && (!(p.maxOut > 0) || c.result.diameterOut <= p.maxOut + 1e-6);
+  function autoDesign(p, lock, target) {
+    lock = lock || {}; target = target || p.target || 1.5;
+    const [d1, d2] = coneAngles(p.zIn, p.zOut, p.angle), zv1 = p.zIn / Math.cos(d1), zv2 = p.zOut / Math.cos(d2);
+    const sizeAt = (x1, f) => Object.assign(size(Object.assign({}, p, {x1, faceFrac: f, minModule: Math.max(p.minModule || 0, toolFloor(p, x1, lock.b ? FACE_AUTO : f))}), lock, target), {x1, faceFrac: f});
+    let shifts = [+p.x1 || 0];
+    if (p.autoShift) {
+      const all = GP.validShifts(zv1, zv2, p.mu, true);
+      const byEff = all.slice().sort((u, w) => w.eta - u.eta), byLeast = all.slice().sort((u, w) => u.sum - w.sum);
+      const seen = new Set();
+      shifts = [];
+      for (const c of byEff.slice(0, 3).concat(byLeast.slice(0, 2), byEff.filter((c, i) => i % 3 === 0))) if (!seen.has(c.x1)) { seen.add(c.x1); shifts.push(c.x1); }
+      if (!shifts.length) shifts = [0];
+    }
+    const fits = fitsOf(p), vol = r => r.volume, cands = shifts.map(x => sizeAt(x, FACE_AUTO));
+    let best = SZ.pick(cands, fits, vol, vol);
+    if (!lock.b) {
+      const thinnest = 2 * MT.smallestWallOf(p), fitsFace = c => fits(c) && c.params.b >= thinnest - 1e-9;
+      best = SZ.searchSize(f => sizeAt(best.x1, f), FACE_MIN, FACE_MAX, c => SZ.pick(c, fitsFace, vol, vol), [best]);
+    }
+    best.tried = cands.length;
+    best.effBand = SZ.EFF_BAND;
+    return best;
+  }
+
+  /* Search: every input and output tooth count in lo..hi (input fixed when q.zIn > 0),
+   * ratio z_out / z_in. q: {target, angle, box, lo, hi, zIn, w, mu, count, make, maxIn,
+   * maxOut}. With a tool, each pair's smallest outer module is estimated from its smaller
+   * virtual gear (the inner end sets it), and pairs whose gears cannot fit the max
+   * diameters at that module are left out. Ranked as the planetary search: (1 - w) x %
+   * off + w x % lost, eff% at the best opposite shift. */
+  const WITHIN = 0.02;
+  const PER_TEETH = new Map();
+  function floorOfTeeth(method, tool, zv) {
+    const z = Math.round(zv * 2) / 2, key = method + "," + z;
+    if (!PER_TEETH.has(key)) {
+      let best = Infinity;
+      for (const c of GP.leastShifts(z, z, true, 2)) best = Math.min(best, GP.smallestModule(z, z, GP.shiftSet(z, z, c.x1, c.x2), method, 1));
+      PER_TEETH.set(key, best);
+    }
+    return PER_TEETH.get(key) * tool;
+  }
+  function search(q) {
+    const lo = Math.max(5, q.lo || 10), hi = Math.max(lo, q.hi || 60), w = q.w > 0 ? Math.min(1, q.w) : 0, target = Math.abs(q.target);
+    const mu = q.mu > 0 ? q.mu : 0.04, mk = q.make || {}, tool = mk.tool > 0 ? mk.tool : 0, method = mk.method === "print" ? "print" : "cnc";
+    const angle = q.angle || 90, box = !!q.box;
+    let out = [], checked = 0, tooBig = 0;
+    if (box && !isBoxAngle(angle)) return Object.assign([], {checked, tooBig, boxAngle: true});
+    for (let zi = lo; zi <= hi; zi++) {
+      if (q.zIn > 0 && zi !== q.zIn) continue;
+      for (let zo = lo; zo <= hi; zo++) {
+        const r = ratioOf(zi, zo), off = Math.abs(r - target) / target;
+        checked++;
+        if (w > 0 && off > WITHIN) continue;
+        const [d1, d2] = coneAngles(zi, zo, angle);
+        if (!(d2 > 0) || d2 / DEG > DELTA_MAX || d1 / DEG > DELTA_MAX) continue;
+        const zv1 = zi / Math.cos(d1), zv2 = zo / Math.cos(d2);
+        const floor = tool ? floorOfTeeth(method, tool, Math.min(zv1, zv2)) / (1 - FACE_AUTO) : 0;
+        if (!isFinite(floor)) continue;
+        const dIn = floor * (zi + 2 * Math.cos(d1)), dOut = floor * (zo + 2 * Math.cos(d2));
+        if ((q.maxIn > 0 && dIn > q.maxIn) || (q.maxOut > 0 && dOut > q.maxOut)) { tooBig++; continue; }
+        out.push({zIn: zi, zOut: zo, ratio: r, off, module: Math.ceil(1000 * floor - 1e-9) / 1000, dIn, dOut, zv1, zv2});
+      }
+    }
+    const order = list => {
+      const top = Math.max(...list.map(b => b.eff === undefined ? 0 : b.eff));
+      for (const b of list) b.rank = (1 - w) * b.off + w * Math.max(0, top - (b.eff || 0) - SZ.EFF_BAND);
+      return list.sort((a, b) => a.rank - b.rank || a.off - b.off || a.dOut - b.dOut || a.zIn - b.zIn);
+    };
+    const count = q.count > 0 ? q.count : 10;
+    for (const b of out) { const s = GP.bestShift(b.zv1, b.zv2, mu, true), eta = s ? s.eta : 0; b.eff = box ? 0.5 * eta + 0.5 * Math.pow(eta, 3) : eta; b.x1 = s ? s.x1 : 0; }
+    out = order(out).slice(0, count);
+    return Object.assign(out, {checked, tooBig});
+  }
+
+  const api = {DEG, ANGLE_MIN, ANGLE_MAX, DELTA_MAX, FACE_MAX, FACE_MIN, FACE_AUTO, BOX_ANGLE, NAMES, WITHIN, SIZED, isBoxAngle, axes, coneAngles, ratioOf, body, geometry, phases,
+               shaftsFor, growShafts, designWithShafts, analyse, stageOf, size, autoDesign, toolFloor, wallOf, coneDistance, search, minSf, sizeGate};
+  root.gbox = root.gbox || {};
+  root.gbox.bevel = api;
+  if (typeof module !== "undefined") module.exports = api;
+})(typeof window !== "undefined" ? window : globalThis);

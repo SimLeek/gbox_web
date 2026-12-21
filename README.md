@@ -1,12 +1,15 @@
 # gbox_web
 
 Designs 3D printable gearboxes in the browser: tooth counts, strength, heat, and STL
-files for every part. Two types so far:
+files for every part. Three types so far:
 
 - Split ring (compound planetary): sun 1 drives planet P1 inside a fixed ring 1, and each
   P1 is joined to a planet P2 that drives ring 2. High ratios in one box.
 - Planetary: one stage of sun, planets and ring, about 3:1 to 10:1. Housing and STL files
   for sun in, ring held, carrier out for now.
+- Bevel: straight bevel gears on shafts at any angle from 10 to 170 deg, as a pair, or at
+  90 deg as a box of four (two idlers, like a car differential) that splits the load and
+  cancels the side loads. A screwed box housing, shaft in, shaft out.
 
 ## Use it
 

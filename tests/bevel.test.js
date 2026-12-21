@@ -1,0 +1,236 @@
+/* node --test tests/ : the bevel designer (bevel/): cones, virtual gears, loads, the box of
+ * four, phases, search, sizing, the housing, its solids, and the page mounted without a
+ * browser */
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const path = require("path");
+const BV = require("../bevel/bevel_calc.js");
+const BH = require("../bevel/bevel_housing.js");
+const BS = require("../bevel/bevel_solids.js");
+const GP = require("../lib/gear_pair.js");
+const MA = require("../lib/materials.js");
+const {load} = require("./page_shim.js");
+
+const petg = MA.resolve("PETG (Ultimaker)"), yieldPa = petg.bendAllow / MA.BEND_OF_YIELD;
+const near = (a, b, tol) => Math.abs(a - b) <= (tol || 1e-9) * Math.max(1, Math.abs(b));
+const base = {zIn: 16, zOut: 32, angle: 90, box: false, m: 2.5, b: 9, t: 3, x1: 0, Tout: 1, rpm: 1000, mu: 0.04, nearTip: true, gearMat: petg,
+              make: {method: "print", tool: 0.4}, target: 1.5, ambient: 25, heatLimit: petg.heat, housingH: 10};
+const withShafts = p => Object.assign({}, p, {shafts: BV.shaftsFor(p, yieldPa)});
+
+test("cones: the two cone angles add to the shaft angle; at 90 deg tan(d_in) = z_in / z_out", () => {
+  const [d1, d2] = BV.coneAngles(16, 32, 90);
+  assert.ok(near(Math.tan(d1), 0.5) && near(d1 + d2, Math.PI / 2));
+  for (const a of [30, 60, 120, 150]) {
+    const [e1, e2] = BV.coneAngles(15, 40, a);
+    assert.ok(near(e1 + e2, a * BV.DEG), a + " deg");
+    assert.ok(near(15 / Math.sin(e1), 40 / Math.sin(e2)), "one cone distance for both");
+  }
+});
+
+test("virtual gears: z / cos d teeth at the mid face module, rated by the shared pair", () => {
+  const g = BV.geometry(base), a = g.gears.a, b = g.gears.b;
+  assert.ok(near(a.zv, 16 / Math.cos(a.delta)) && near(b.zv, 32 / Math.cos(b.delta)));
+  assert.ok(near(a.R, 2.5 * 16 / (2 * Math.sin(a.delta))) && near(a.mMid, 2.5 * (a.R - 4.5) / a.R));
+  const r = BV.analyse(withShafts(base)), F = r.Ft * r.checks[0].Kv;
+  const ref = GP.toothChecks({Ft: r.Ft, Kv: r.checks[0].Kv, b: 9e-3, m: a.mMid * 1e-3, z1: a.zv, z2: b.zv, mat1: petg, mat2: petg});
+  assert.ok(near(r.checks[0].stress, ref.checks[0].stress) && near(r.checks[2].stress, ref.checks[2].stress), "bending and surface");
+  assert.ok(F > 0 && near(r.Ft * b.rMid * 1e-3, 1 + r.bearings.b.torque, 1e-6), "output teeth carry the output torque plus the output's own friction");
+});
+
+test("pair: each gear's thrust is Ft tan(a) sin(d), and the input pays every loss", () => {
+  const r = BV.analyse(withShafts(base)), t = Math.tan(20 * BV.DEG);
+  for (const k of ["a", "b"]) assert.ok(near(r.bearings[k].r.axial, r.Ft * t * Math.sin(r.gears[k].delta), 1e-9), k);
+  assert.ok(r.eff.forward < r.meshEff && r.eff.forward > 0.5);
+  assert.ok(near(r.torqueIn, r.torqueOut / (r.ratio * r.eff.forward), 1e-9));
+  const lossless = BV.analyse(withShafts(Object.assign({}, base, {mu: 0, rpm: 0})));
+  assert.ok(near(lossless.torqueIn, 0.5, 1e-9), "ideal: out / 2");
+  const back = BV.analyse(withShafts(Object.assign({}, base, {Tout: undefined, Tin: lossless.torqueIn})));
+  assert.ok(near(back.torqueIn, 0.5, 1e-6) && back.torqueOut < 1, "input torque given: the output is solved");
+});
+
+test("box: four gears only at 90 deg; even sharing cancels the side loads and beats the pair", () => {
+  assert.ok(BV.geometry(Object.assign({}, base, {box: true, angle: 60})).problems.some(t => /90 deg/.test(t)));
+  const pair = BV.analyse(withShafts(base)), box = BV.analyse(withShafts(Object.assign({}, base, {box: true, loadShare: 1})));
+  for (const k of ["a", "b", "c", "d"]) {
+    assert.ok(box.bearings[k].r.r1 < 1e-6 * box.Ft && box.bearings[k].r.r2 < 1e-6 * box.Ft, k + ": no side load");
+    assert.ok(box.bearings[k].r.axial > 0, k + ": the thrust stays");
+  }
+  assert.ok(box.eff.forward > pair.eff.forward, "box " + box.eff.forward + " vs pair " + pair.eff.forward);
+  assert.ok(box.meshEff < pair.meshEff, "the teeth alone lose more: four meshes");
+  const uneven = BV.analyse(withShafts(Object.assign({}, base, {box: true, loadShare: 1.4})));
+  const bend = r => r.checks.find(c => c.name === "Input / output mesh: input bending").stress / r.Ft;
+  assert.ok(near(bend(uneven) / bend(box), 1.4, 1e-6), "load sharing scales the busiest mesh");
+  assert.ok(uneven.checks.some(c => c.name === "Idler c / idler d mesh: idler c bending" && c.reversed), "idlers bend both ways");
+});
+
+test("phases: every mesh lines up, and the gears' surfaces move together at each contact", () => {
+  for (const p of [base, Object.assign({}, base, {box: true}), Object.assign({}, base, {angle: 60}), Object.assign({}, base, {angle: 135, zIn: 13, zOut: 21})]) {
+    const g = BV.geometry(p), ph = BV.phases(g);
+    assert.ok(ph.ok, "teeth line up at " + p.angle + (p.box ? " box" : ""));
+    for (const [k, j] of g.meshes) {
+      const gk = g.gears[k], gj = g.gears[j], u = gk.u, v = gj.u;
+      /* the pitch point between them: along each pitch cone, in the plane of both axes */
+      const c = u[0] * v[0] + u[2] * v[2], w = [v[0] - c * u[0], 0, v[2] - c * u[2]], n = Math.hypot(w[0], w[2]);
+      const P = [0, 1, 2].map(i => gk.R * (Math.cos(gk.delta) * u[i] + Math.sin(gk.delta) * w[i] / n));
+      const vel = (s, a) => [s * (a[1] * P[2] - a[2] * P[1]), s * (a[2] * P[0] - a[0] * P[2]), s * (a[0] * P[1] - a[1] * P[0])];
+      const vk = vel(ph.spin[k], u), vj = vel(ph.spin[j], v);
+      for (let i = 0; i < 3; i++) assert.ok(near(vk[i], vj[i], 1e-9), k + "-" + j + " at " + p.angle);
+    }
+    assert.ok(near(ph.spin.b, -p.zIn / p.zOut), "output turns z_in / z_out as fast");
+  }
+});
+
+test("search: exact ratios first, max diameters and the box's angle respected", () => {
+  const out = BV.search({target: 3, angle: 90, lo: 10, hi: 60, count: 10, make: {method: "print", tool: 0.4}});
+  assert.ok(out.length && out[0].off === 0 && out[0].zOut === 3 * out[0].zIn);
+  const small = BV.search({target: 3, angle: 90, lo: 10, hi: 60, count: 10, make: {method: "print", tool: 0.4}, maxIn: 15, maxOut: 30});
+  assert.ok(small.every(b => b.dIn <= 15 && b.dOut <= 30) && small.tooBig > 0);
+  assert.equal(BV.search({target: 2, angle: 60, box: true}).length, 0);
+});
+
+test("sizing: the sized checks reach the target, and only just", () => {
+  const p = withShafts(base), s = BV.size(p, {}, 1.5);
+  assert.ok(s.ok);
+  const worst = BV.minSf(s.result, BV.sizeGate);
+  assert.ok(worst >= 1.5 - 1e-6 && worst < 1.5 * 1.02, "worst " + worst);
+  assert.ok(BV.minSf(BV.analyse(Object.assign({}, s.params, {m: s.params.m * 0.97})), BV.sizeGate) < 1.5, "3% smaller fails");
+  assert.ok(s.params.b <= BV.FACE_MAX * s.result.gears.a.R + 1e-9, "face within cone distance / 3");
+  const auto = BV.autoDesign(Object.assign({}, p, {autoShift: true}), {}, 1.5);
+  assert.ok(auto.ok && auto.tried > 1);
+});
+
+test("housing: walls square to each axis, a boss per gear, screws hold the split", () => {
+  for (const p of [base, Object.assign({}, base, {box: true}), Object.assign({}, base, {angle: 60})]) {
+    const s = BV.size(withShafts(p), {}, 1.5), r = s.result, P = r.layout;
+    assert.equal(P.walls.length, 4);
+    assert.equal(Object.keys(P.bosses).length, p.box ? 4 : 2);
+    for (const B of Object.values(P.bosses)) assert.ok(B.sOut > B.sIn && B.thrustRo > B.thrustRi && B.room >= 1, B.key);
+    for (const w of P.walls) {
+      const n3 = [w.n[0], 0, w.n[1]];
+      for (const gr of Object.values(r.gears)) for (const q of BH.bodyPoints({u: gr.u, body: gr})) assert.ok(q[0] * n3[0] + q[2] * n3[2] < w.dIn, "every gear inside the walls");
+    }
+    const H = BH.design(P, r.Fsep, 1.5, yieldPa);
+    assert.ok(H.screws.sf >= 1.5 && H.screws.s.d >= BH.AUTO_MIN_D && H.screws.at.length === 4);
+    /* at this wall the screw may need more: the page thickens it until it doesn't */
+    const thick = BV.analyse(Object.assign({}, s.params, {t: Math.max(s.params.t, H.screws.wallNeeded)})), H2 = BH.design(thick.layout, thick.Fsep, 1.5, yieldPa);
+    assert.deepEqual(H2.problems, [], p.angle + (p.box ? " box" : ""));
+  }
+});
+
+test("box screws: down through thicker walls, centred on the split, a driver hole above the head", () => {
+  const s = BV.size(withShafts(base), {}, 1.5), P = BV.analyse(Object.assign({}, s.params, {t: 8})).layout;
+  for (const insert of [false, true]) {
+    const H = BH.design(P, 400, 1.5, yieldPa, {insert}), sc = H.screws, need = sc.hole.engage;
+    assert.ok(sc.length / 2 >= need - 1e-9 && sc.half === sc.length / 2, "the lower half of the screw holds its whole thread");
+    assert.ok(sc.driver >= sc.s.dk, "the head passes the driver hole");
+    assert.ok(sc.wallNeeded >= sc.driver + 2 * Math.max(0.8, 2 * sc.s.d / 3) - 1e-9 && sc.wallNeeded >= sc.hole.d + 2 * sc.hole.wall - 1e-9);
+    if (insert) assert.equal(sc.hole.kind, "insert");
+    for (const [i, c] of sc.at.entries()) {
+      const w = P.walls[i];
+      const toFace = d => Math.abs(w.n[0] * c[0] + w.n[1] * c[1] - d);
+      assert.ok(near(toFace(w.dIn), P.tw / 2, 1e-9) && near(toFace(w.dIn + P.tw), P.tw / 2, 1e-9), "screw in the middle of the wall");
+    }
+  }
+  const wide = BH.design(P, 400, 1.5, yieldPa, {driver: 7});
+  assert.equal(wide.screws.driver, 7);
+  const thin = BH.design(BV.analyse(Object.assign({}, s.params, {t: 2})).layout, 400, 1.5, yieldPa, {driver: 7});
+  assert.ok(thin.problems.some(t => /thinner than/.test(t)), "a wall too thin for the driver hole is named");
+});
+
+test("solids: the tooth ring goes once round, between root and tip", () => {
+  const g = BV.geometry(base);
+  for (const k of ["a", "b"]) {
+    const gr = g.gears[k], T = BS.toothLoop(gr, {method: "print", tool: 0.4}, 0.25);
+    assert.ok(T.every((q, i) => i === 0 || q.phi > T[i - 1].phi), k + ": angle rises");
+    assert.ok(T[T.length - 1].phi - T[0].phi < 2 * Math.PI);
+    assert.ok(T.every(q => q.r >= gr.rRoot - 1e-6 && q.r <= gr.rTip + 1e-6));
+    const tb = BS.tube(BS.gearRings(gr, {method: "print", tool: 0.4}, 0.25, 2, 5, gr.hPlane + 10));
+    assert.ok(tb.volume > 0);
+  }
+  assert.ok(near(BS.rayRadius([[1, -1], [1, 1], [-1, 1], [-1, -1]], Math.PI / 4), Math.SQRT2, 1e-12), "a square's corner");
+});
+
+const page = (saved, before) => load(path.join(__dirname, "..", "index.html"), saved, before, {libraries: true, markup: "bevelMarkup", page: "bevelPage"});
+
+test("page: mounts from the landing page, sizes the default pair, and its STL parts are closed", () => {
+  const {ctx, els} = page();
+  const S = ctx.bevelPage.strength();
+  assert.ok(S && S.result.eff.forward > 0.5);
+  assert.ok(S.params.t >= S.housing.screws.wallNeeded - 1e-9, "the walls thickened for the screws");
+  assert.equal(els.sizeerr.textContent, ""); assert.equal(els.holeerr.textContent, "");
+  assert.match(els.strength.innerHTML, /Input hub in its boss/);
+  const out = ctx.bevelPage.exportStl();
+  assert.deepEqual(out.list.map(p => p.file), ["input_gear", "output_gear", "box_top", "box_bottom", "shaft_in", "shaft_out"]);
+  assert.ok(out.list.every(p => p.check.closed && p.check.volume > 0), out.list.filter(p => !p.check.closed).map(p => p.file).join());
+  assert.ok(out.files["assembly.html"] && out.files["design/design.json"]);
+  const turn = ctx.bevelPage.pose(90), ph = S.result.phases;
+  assert.ok(near(turn.b - ph.psi.b, -0.5 * Math.PI / 2, 1e-9), "output turns half as far, the other way");
+});
+
+test("page: Box sets 90 deg and exports four gears; one max diameter fills the other", () => {
+  const {ctx, els} = page();
+  els.sa.value = "70"; els.sa.fire("change");
+  els.lay.value = "box"; els.lay.fire("change");
+  assert.equal(els.sa.value, "90");
+  assert.equal(els.ksbox.hidden, false);
+  const out = ctx.bevelPage.exportStl();
+  assert.ok(["idler_c", "idler_d"].every(f => out.list.some(p => p.file === f)) && out.list.every(p => p.check.closed));
+  els.dmo.value = "80"; els.dmo.fire("change");
+  assert.equal(els.dmi.value, "80 mm");
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.bevelPage.maxDiameters())), {maxIn: 80, maxOut: 80});
+  els.dmo.value = ""; els.dmo.fire("change");
+  assert.equal(els.dmi.value, "");
+});
+
+test("auto face: searched on a continuous range of the cone distance, no list; under 3 mm for a tiny torque, over 30 mm for a big one", () => {
+  const auto = o => { const p = withShafts(Object.assign({}, base, {autoShift: true}, o)); return BV.autoDesign(p, {}, 1.5); };
+  const tiny = auto({Tout: 0.005, rpm: 3000, make: {method: "print", tool: 0.2}}), big = auto({Tout: 40, rpm: 100});
+  for (const A of [tiny, big]) {
+    assert.ok(A.ok && A.faceFrac >= BV.FACE_MIN - 1e-12 && A.faceFrac <= BV.FACE_MAX + 1e-12, "fraction " + A.faceFrac);
+    assert.ok(Math.abs(A.params.b - Math.floor(100 * A.faceFrac * BV.coneDistance(A.params, A.params.m) + 1e-9) / 100) < 1e-9);
+  }
+  assert.ok(tiny.params.b < 3, "tiny face " + tiny.params.b);
+  assert.ok(big.params.b > 30, "big face " + big.params.b);
+  assert.ok(!("FACES" in BV), "no list of fractions");
+});
+
+/* ---------- boss walls and shafts sized with the gears ---------- */
+test("boss wall: sized from its hub's push, not the box wall; thicker where the push needs it", () => {
+  const p = withShafts(Object.assign({}, base, {t: 7.67, Tout: 0.1}));
+  const a = BV.analyse(p), wallMin = 2 * 2 * 0.4;   /* 2 smallest walls, 2 lines each at a 0.4 mm nozzle */
+  for (const B of [a.layout.bosses.input, a.layout.bosses.output]) assert.ok(B.rbo - B.bore < 2 && B.rbo - B.bore >= wallMin - 1e-9, "boss wall " + (B.rbo - B.bore));
+  assert.ok(a.checks.filter(c => c.kind === "boss").every(c => c.sf >= 1.5 - 1e-9));
+  /* a big push on a short boss: the wall grows until its hoop pull holds */
+  const big = BV.analyse(withShafts(Object.assign({}, base, {m: 1, b: 3, Tout: 6, target: 10})));
+  const B = big.layout.bosses.output, hoop = big.checks.find(c => c.name === "Output boss wall: hub push");
+  assert.ok(hoop && hoop.sf >= 10 - 1e-6, "hoop SF " + (hoop && hoop.sf));
+  assert.ok(B.rbo - B.bore > 2 * 0.8 + 1e-9, "grown boss wall " + (B.rbo - B.bore));
+});
+
+test("grow shafts: a check a bigger shaft eases is met by the smallest shaft that passes it", () => {
+  /* a tiny milled 10-20 pair at 1 N*m: the shafts hold the torque, but the hubs round
+   * them are too small for the tooth push */
+  const p = withShafts(Object.assign({}, base, {zIn: 10, zOut: 20, m: 0.15, b: 0.45, Tout: 1, make: {method: "cnc", tool: 0}}));
+  const before = BV.analyse(p).checks.find(c => c.name === "Input hub in its boss: bearing pressure");
+  assert.ok(before.grows === "a" && before.sf < 1.5, "bearing SF " + before.sf);
+  const g = BV.growShafts(p, yieldPa);
+  assert.ok(g.a > p.shafts.a.size, "grown " + g.a + " from " + p.shafts.a.size);
+  const at = s => { const q = Object.assign({}, p, {shaftIn: {size: s}}); q.shafts = Object.assign({}, p.shafts, {a: BV.shaftsFor(q, yieldPa).a}); return BV.analyse(q).checks.find(c => c.name === before.name).sf; };
+  assert.ok(at(g.a) >= 1.5 - 1e-9 && at(+(g.a - 0.01).toFixed(2)) < 1.5, "the smallest to 0.01 mm: " + at(g.a) + ", " + at(+(g.a - 0.01).toFixed(2)));
+});
+
+test("page: the 90 deg 16-32 PETG pair at 0.1 N*m (Dec 21): no boss error, gears sized by their teeth", () => {
+  const state = {lay: "pair", sa: "90", zi: "16", zo: "32", tout: ".1", gmat: "PETG (Ultimaker)", make: "print", tool: "0.4", rpm: "1000", mu: "0.04", oil: true,
+    amb: "25", hcool: "10", tsf: "1.5", dmo: "50", shpi: "d", shpo: "trilobe", xbest: true,
+    locks: {tout: true, tin: false, dmo: true, shpi: true, shpo: false, shsi: false, shso: false, m: false, h: false, t: false, drv: false}};
+  const {ctx, els} = page(JSON.stringify(state));
+  const S = ctx.bevelPage.strength(), q = S.params, a = S.result;
+  assert.equal(els.sizeerr.textContent, ""); assert.equal(els.holeerr.textContent, "");
+  assert.ok(q.t > 5, "the box wall grew for the 5 mm driver hole: " + q.t);
+  for (const B of [a.layout.bosses.input, a.layout.bosses.output]) assert.ok(B.rbo - B.bore < 2, "boss wall " + (B.rbo - B.bore) + " mm, not the box wall");
+  assert.ok(q.m < 1.3, "module " + q.m + " (1.436 mm when the boss grew the gears)");
+  assert.ok(a.checks.every(c => c.sf >= 1.5 - 1e-9), a.checks.filter(c => c.sf < 1.5).map(c => c.name).join());
+  /* the shafts are solved, not from a list */
+  assert.ok([q.shafts.a.size, q.shafts.b.size].every(s => Math.abs(100 * s - Math.round(100 * s)) < 1e-9));
+});

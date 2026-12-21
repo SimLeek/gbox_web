@@ -78,6 +78,18 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
     <p class="sub">One stage. 3:1 to 10:1, efficient.</p>
     <button type="button" class="go" data-open="planetary">Open designer</button>
   </article>
+  <article class="card">
+    <!-- Bevel: a section through a 90 deg pair, the input cone (yellow) meeting the output
+         cone at their apex, shafts out of each. -->
+    <svg viewBox="-80 -80 100 100" width="72" height="72" aria-hidden="true">
+      <path d="M-64.4 -32.2 L-42.9 -21.5 L-42.9 21.5 L-64.4 32.2 Z" fill="#ffd84a" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M-64.4 -32.2 L-42.9 -21.5 L42.9 -21.5 L64.4 -32.2 Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M-78 0 H-64.4 M0 -78 V-32.2" stroke="currentColor" stroke-width="5"/>
+    </svg>
+    <h2>Bevel</h2>
+    <p class="sub">Turns a corner. Pair, or a box of 4.</p>
+    <button type="button" class="go" data-open="bevel">Open designer</button>
+  </article>
 </div></main>
 
 <footer class="band sub" style="padding-top:0"><div class="wrap" style="display:flex;gap:20px">
@@ -95,6 +107,12 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
   <div class="dlgbar"><b>Planetary gearbox</b><button type="button" data-close aria-label="Close" title="Close (Esc)">&times;</button></div>
   <div id="planetary-err" class="err" hidden></div>
   <div id="planetary-host" class="dlgbody"><p class="sub">Loading</p></div>
+</dialog>
+
+<dialog id="bevel" aria-label="Bevel gear designer">
+  <div class="dlgbar"><b>Bevel gears</b><button type="button" data-close aria-label="Close" title="Close (Esc)">&times;</button></div>
+  <div id="bevel-err" class="err" hidden></div>
+  <div id="bevel-host" class="dlgbody"><p class="sub">Loading</p></div>
 </dialog>
 
 <!-- Loaded on first open, in this order (later scripts use earlier ones). The same list
@@ -120,7 +138,7 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="lib/epicyclic.js?v=3d4b511c9e"></script>
 <script src="lib/screws.js?v=4372b0b1df"></script>
 <script src="lib/report.js?v=7c446dcdbe"></script>
-<script src="lib/input_shaft.js?v=efeea5351e"></script>
+<script src="lib/input_shaft.js?v=ee5705954e"></script>
 <script src="lib/designer_style.js?v=0fbac2d5d0"></script>
 <script src="lib/designer_kit.js?v=472b511507"></script>
 <script src="lib/solids.js?v=a056c31662"></script>
@@ -128,7 +146,7 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="split_ring/split_ring_housing.js?v=2cca3c28b6"></script>
 <script src="split_ring/split_ring_assembly.js?v=0e51f7c7a9"></script>
 <script src="split_ring/split_ring_markup.js?v=fee0932e60"></script>
-<script src="split_ring/split_ring_page.js?v=b31e7c3bf7"></script>
+<script src="split_ring/split_ring_page.js?v=ca7d617eef"></script>
 </template>
 <!-- The planetary designer's scripts: the same libraries, then planetary/. -->
 <template id="planetary-scripts">
@@ -152,7 +170,7 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="lib/epicyclic.js?v=3d4b511c9e"></script>
 <script src="lib/screws.js?v=4372b0b1df"></script>
 <script src="lib/report.js?v=7c446dcdbe"></script>
-<script src="lib/input_shaft.js?v=efeea5351e"></script>
+<script src="lib/input_shaft.js?v=ee5705954e"></script>
 <script src="lib/designer_style.js?v=0fbac2d5d0"></script>
 <script src="lib/designer_kit.js?v=472b511507"></script>
 <script src="lib/solids.js?v=a056c31662"></script>
@@ -160,7 +178,42 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="planetary/planetary_calc.js?v=484206490e"></script>
 <script src="planetary/planetary_housing.js?v=27b0555f5f"></script>
 <script src="planetary/planetary_markup.js?v=ba5e040cef"></script>
-<script src="planetary/planetary_page.js?v=338f76bbd7"></script>
+<script src="planetary/planetary_page.js?v=88f6bd5f68"></script>
+</template>
+<!-- The bevel designer's scripts: the same libraries, the gear pair ones, then bevel/. -->
+<template id="bevel-scripts">
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/exporters/STLExporter.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
+<script src="lib/units.js?v=e47b57ce5c"></script>
+<script src="lib/materials.js?v=1553c7698f"></script>
+<script src="lib/gear_strength.js?v=a7bf647b7b"></script>
+<script src="lib/housing.js?v=b171bfb5e4"></script>
+<script src="lib/profile_shift.js?v=a47d27eda4"></script>
+<script src="lib/made_shape.js?v=532fe64a57"></script>
+<script src="lib/gear_losses.js?v=f546ae0e40"></script>
+<script src="lib/stl.js?v=eab4ed65de"></script>
+<script src="lib/sleeve.js?v=62c928cf76"></script>
+<script src="lib/make_tools.js?v=422e60153a"></script>
+<script src="lib/carrier_pins.js?v=6ef49f1103"></script>
+<script src="lib/epicyclic.js?v=3d4b511c9e"></script>
+<script src="lib/screws.js?v=4372b0b1df"></script>
+<script src="lib/report.js?v=7c446dcdbe"></script>
+<script src="lib/input_shaft.js?v=ee5705954e"></script>
+<script src="lib/designer_style.js?v=0fbac2d5d0"></script>
+<script src="lib/designer_kit.js?v=472b511507"></script>
+<script src="lib/solids.js?v=a056c31662"></script>
+<script src="lib/sizing.js?v=31b9b90c16"></script>
+<script src="lib/gear_pair.js?v=9eeb6f7d20"></script>
+<script src="lib/shaft_bearings.js?v=2196ce90e5"></script>
+<script src="bevel/bevel_housing.js?v=d25fd1dabb"></script>
+<script src="bevel/bevel_calc.js?v=3264deb42c"></script>
+<script src="bevel/bevel_solids.js?v=6639e98b04"></script>
+<script src="bevel/bevel_markup.js?v=431bda7a68"></script>
+<script src="bevel/bevel_page.js?v=308fa21fdf"></script>
 </template>
 
 <script>
@@ -174,7 +227,8 @@ window.addEventListener("error", e => showError($("pageerr"), "Page error: " + (
  * so this page can drive it later, e.g. from a clicked part. */
 const designers = {
   "split-ring": {scripts: "split-ring-scripts", mount: host => window.gbox.splitRingPage.mountIn(host)},
-  "planetary": {scripts: "planetary-scripts", mount: host => window.gbox.planetaryPage.mountIn(host)}
+  "planetary": {scripts: "planetary-scripts", mount: host => window.gbox.planetaryPage.mountIn(host)},
+  "bevel": {scripts: "bevel-scripts", mount: host => window.gbox.bevelPage.mountIn(host)}
 };
 
 /* Adds the template's scripts to the page. async = false runs them in list order while
@@ -217,7 +271,7 @@ for (const name of Object.keys(designers)) {
   dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => { if (location.hash === "#" + name) setHash(""); });
 }
-/* a link to index.html#split-ring (or #planetary) opens with that designer up */
+/* a link to index.html#split-ring (or #planetary, #bevel) opens with that designer up */
 const linked = location.hash.slice(1);
 if (designers[linked]) openDesigner(linked);
 window.gboxSite = {designers, open: openDesigner};

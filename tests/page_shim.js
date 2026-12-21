@@ -38,7 +38,7 @@ const ctx = {console, Math, Number, String, Object, Array, JSON, BigInt, isFinit
 ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
 for (const m of html.matchAll(/<script src="([^"?]+)(?:\?v=[0-9a-f]*)?"><\/script>/g)) {
-  if (/^(lib|split_ring|planetary)\//.test(m[1])) vm.runInContext(fs.readFileSync(path.join(dir, m[1]), "utf8"), ctx, {filename: m[1]});
+  if (/^(lib|split_ring|planetary|bevel)\//.test(m[1])) vm.runInContext(fs.readFileSync(path.join(dir, m[1]), "utf8"), ctx, {filename: m[1]});
   else if (libraries) vm.runInContext(fs.readFileSync(npmFile(m[1]), "utf8"), ctx, {filename: m[1]});
 }
 const markup = ctx.gbox[(options && options.markup) || "splitRingMarkup"].html;
