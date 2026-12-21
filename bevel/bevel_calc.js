@@ -116,30 +116,14 @@
     return {psi, spin, ok};
   }
 
-  /* Shaft into a gear's hub (lib/input_shaft.js): the hub is 1.6 x the shaft, and at
-   * least 2 walls round it; the shaft holds over 2 hub widths. The smallest standard size
-   * from the auto pick up whose hub holds at the target. o: {T, target, yield, ratio, rpm,
-   * tool, wall, kind (locked), size (locked), name} */
-  const hubOf = (rOut, wall) => Math.max(1.6 * rOut, rOut + 2 * wall);
-  function shaftFor(o) {
-    const base = {Tin: o.T, target: o.target, yield: o.yield, ratio: o.ratio, rpm: o.rpm, tool: o.tool, wall: o.wall, kind: o.kind || null, fit: 0, sunName: "the " + o.name + " gear"};
-    const first = IS.design(Object.assign({}, base, {sunRoot: 1000, depth: 10, size: o.size || null}));
-    const kind = o.kind || first.kind, sizes = o.size ? [o.size] : IS.SIZES.filter(s => s >= first.size - 1e-9);
-    let d = null;
-    for (const s of sizes.length ? sizes : [first.size]) {
-      const rOut = IS.acrossOf(kind, s, o.tool) / 2, rh = hubOf(rOut, o.wall);
-      d = Object.assign(IS.design(Object.assign({}, base, {kind, size: s, sunRoot: rh, depth: 2 * rh})), {rh});
-      if (d.sf >= o.target) break;
-    }
-    return d;
-  }
   /* both shafts for the torques the design is asked for (input: the ideal share) */
   function shaftsFor(p, yieldPa) {
     const r = ratioOf(p.zIn, p.zOut), Tout = p.Tout > 0 ? p.Tout : (p.Tin || 0) * r, Tin = p.Tin > 0 ? p.Tin : Tout / r;
     const wall = MT.smallestWallOf(p), common = {target: p.target || 1.5, yield: yieldPa, rpm: p.rpm || 0, tool: p.make && p.make.tool, wall};
     const si = p.shaftIn || {}, so = p.shaftOut || {};
-    return {a: shaftFor(Object.assign({T: Tin, ratio: r, kind: si.kind, size: si.size, name: "input"}, common)),
-            b: shaftFor(Object.assign({T: Tout, ratio: 1 / r, kind: so.kind, size: so.size, name: "output"}, common))};
+    /* each shaft and the hub round it, sized together (lib/input_shaft.js inHub) */
+    return {a: IS.inHub(Object.assign({T: Tin, ratio: r, kind: si.kind, size: si.size, hubName: "the input gear"}, common)),
+            b: IS.inHub(Object.assign({T: Tout, ratio: 1 / r, kind: so.kind, size: so.size, hubName: "the output gear"}, common))};
   }
 
   /* Loads and checks. p: {zIn, zOut, angle, box, m, b, t (wall), x1, Tout | Tin, rpm, mu,
@@ -405,7 +389,7 @@
   }
 
   const api = {DEG, ANGLE_MIN, ANGLE_MAX, DELTA_MAX, FACE_MAX, FACE_MIN, FACE_AUTO, BOX_ANGLE, NAMES, WITHIN, SIZED, isBoxAngle, axes, coneAngles, ratioOf, body, geometry, phases,
-               hubOf, shaftFor, shaftsFor, analyse, stageOf, size, autoDesign, toolFloor, wallOf, coneDistance, search, minSf, sizeGate};
+               shaftsFor, analyse, stageOf, size, autoDesign, toolFloor, wallOf, coneDistance, search, minSf, sizeGate};
   root.gbox = root.gbox || {};
   root.gbox.bevel = api;
   if (typeof module !== "undefined") module.exports = api;

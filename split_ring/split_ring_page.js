@@ -149,16 +149,19 @@ function teethAuto() {
 let TEETH = null;
 /* sun 1's smallest root diameter for the motor shaft (mm): the shaft at its widest, its fit,
  * and 2 smallest walls each side, as the shaft check needs. The search box's shaft is the
- * input shaft's size: auto, the smallest standard size of the allowed profiles */
+ * input shaft's size: auto, the narrowest of the allowed profiles at the smallest the tool forms */
 let ROOT = {min: 0};
 function sunRootMin() {
   const SS = G.splitShaft, method = $("make").value, tool = searchTool();
   if (!SS) return ROOT = {min: 0};
   setSoft("sshs", SOFT.shs);
-  const size = SOFT.shs && val("shs") > 0 ? val("shs") : SS.SIZES[0];
-  $("sshs").value = SOFT.shs ? $("shs").value : fx(size); $("sshs").classList.remove("badin");
   const kinds = SOFT.shp ? [$("shp").value] : SHAFT_KINDS.filter(k => $("sha_" + k).checked && !($("shprint").checked && !SS.printable(k)));
-  const across = kinds.length ? Math.min(...kinds.map(k => SS.acrossOf(k, size, tool))) : size;
+  /* auto: the smallest each profile forms with this tool; the box shows the narrowest */
+  const sizeOf = k => (SOFT.shs && val("shs") > 0 ? val("shs") : SS.smallestSize(k, tool));
+  const narrowest = kinds.length ? kinds.reduce((x, k) => (SS.acrossOf(k, sizeOf(k), tool) < SS.acrossOf(x, sizeOf(x), tool) ? k : x)) : null;
+  const size = narrowest ? sizeOf(narrowest) : SS.SIZE_FLOOR;
+  $("sshs").value = SOFT.shs ? $("shs").value : fx(size); $("sshs").classList.remove("badin");
+  const across = narrowest ? SS.acrossOf(narrowest, size, tool) : size;
   const fitIn = softVal("shf"), fit = Number.isFinite(fitIn) ? fitIn : (method === "cnc" ? 0.01 : 0);
   const wall = 2 * (SOFT.swall && val("swall") > 0 ? val("swall") : SR.smallestWallOf({make: {method, nozzle: method === "cnc" ? 0 : tool}}));
   const auto = across + fit + 2 * wall;
@@ -1058,7 +1061,7 @@ function shaftOf(s, p, gearMat) {
   const pos = id => { const v = softVal(id); return Number.isFinite(v) && v > 0 ? v : null; };
   const fitIn = softVal("shf"), fit = Number.isFinite(fitIn) ? fitIn : (MAKE.method === "cnc" ? 0.01 : 0);
   const r = SS.design({Tin: a.torqueIn, target: p.target, yield: gearMat.bendAllow / MA.BEND_OF_YIELD, ratio: 1 / Math.abs(SR.ratioOf(SR.kOf(p.S1, p.P1, p.S2, p.P2), p.drive)),
-                       rpm: p.rpm || 0, sunRoot, wall: 2 * p.smallestWall, depth, tool: (MAKE.method === "print" ? MAKE.nozzle : MAKE.mill || MAKE.nozzle) || 0, allowed, kind: SOFT.shp ? $("shp").value : null, size: pos("shs"), detail: pos("shd"), fit, printFlat});
+                       rpm: p.rpm || 0, hubRoot: sunRoot, hubName: "sun 1", wall: 2 * p.smallestWall, depth, tool: (MAKE.method === "print" ? MAKE.nozzle : MAKE.mill || MAKE.nozzle) || 0, allowed, kind: SOFT.shp ? $("shp").value : null, size: pos("shs"), detail: pos("shd"), fit, printFlat});
   r.fit = fit;
   r.most = most;
   if (depth > most + 1e-9) r.problems.push("Shaft hole " + fx(depth) + " mm deep reaches " + (pinned ? "the sun pin's hole" : "sun 1's top") + ": " + fx(most) + " mm max.");

@@ -92,12 +92,12 @@ function inputs() {
 }
 
 /* the sun's smallest root diameter round the motor shaft (mm), as the split ring's sun 1:
- * the shaft at its widest (locked profile, else the narrowest printable one), and 2
- * smallest walls each side */
+ * the shaft at its widest (locked size, else the smallest the tool forms; locked
+ * profile, else the narrowest printable one), and 2 smallest walls each side */
 function sunRootMin(method, tool) {
-  const size = LOCK.shs && val("shs") > 0 ? val("shs") : IS.SIZES[0];
   const kinds = LOCK.shp ? [$("shp").value] : Object.keys(IS.PROFILES).filter(k => method !== "print" || IS.printable(k));
-  const across = kinds.length ? Math.min(...kinds.map(k => IS.acrossOf(k, size, tool))) : size;
+  const sizeOf = k => (LOCK.shs && val("shs") > 0 ? val("shs") : IS.smallestSize(k, tool));
+  const across = kinds.length ? Math.min(...kinds.map(k => IS.acrossOf(k, sizeOf(k), tool))) : IS.SIZE_FLOOR;
   return across + 4 * MT.smallestWallOf({make: {method, tool}});
 }
 
@@ -128,8 +128,8 @@ function sunRootOf(q, sh) { return Math.min(...SO.gearOutlinePts(q.S, q.m, false
 function shaftDesign(s) {
   const q = s.params, a = s.result, sh = a.shift;
   return IS.design({Tin: a.torqueIn, target: q.target, yield: q.gearMat.bendAllow / MA.BEND_OF_YIELD, ratio: Math.abs(PL.inOverOut(PL.kOf(q.S, q.P), q.drive)),
-                    rpm: q.rpm, sunRoot: sunRootOf(q, sh), wall: 0.8, depth: q.b - 1, tool: q.make.tool, kind: LOCK.shp ? $("shp").value : null,
-                    size: LOCK.shs ? val("shs") : null, fit: 0, sunName: "the sun"});
+                    rpm: q.rpm, hubRoot: sunRootOf(q, sh), wall: 0.8, depth: q.b - 1, tool: q.make.tool, kind: LOCK.shp ? $("shp").value : null,
+                    size: LOCK.shs ? val("shs") : null, fit: 0, hubName: "the sun"});
 }
 function shaftOf(s) {
   const r = shaftDesign(s);

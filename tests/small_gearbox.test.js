@@ -278,8 +278,8 @@ test("page: the search leaves sun 1 room for the motor shaft: shaft + fit + 2 wa
     for (const i of ["hs1", "hs2", "hr2", "hcar"]) els[i].checked = false;
     els.hr1.checked = true;
     const best = ctx.splitRing.search(), min = parseFloat(els.sroot.value);
-    assert.strictEqual(els.sshs.value, "2", "auto: the smallest standard shaft");
-    assert.match(els.srootnote.textContent, /^= 2 shaft \+ 0 fit \+ 2 \u00d7 [0-9.]+ wall$/);
+    assert.strictEqual(els.sshs.value, "1", "auto: the smallest shaft the tool forms (no list)");
+    assert.match(els.srootnote.textContent, /^= 1 shaft \+ 0 fit \+ 2 \u00d7 [0-9.]+ wall$/);
     assert.ok(best.length >= 5, tool + ": " + els.msg.textContent);
     for (let i = 0; i < best.length; i++) {
       ctx.splitRing.loadResult(i); set("tin", "0.74 mN*m"); set("rpm", "9710");
