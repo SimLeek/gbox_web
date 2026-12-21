@@ -109,6 +109,8 @@ function sizeDesign() {
    * design that passes, within 0.5%, then the smallest (planetary_calc.js autoDesign) */
   p.autoShift = $("xbest").checked;
   p.shift = p.autoShift ? {s: 0, p: 0} : {s: val("xs") || 0, p: val("xp") || 0};
+  /* an auto face must also hold the input shaft in the sun (its depth is the face) */
+  if (p.drive.inp === "s") p.faceOk = c => !shaftDesign(c).problems.length;
   const s = PL.autoDesign(p, {m: LOCK.m, t: LOCK.t, b: LOCK.h}, p.target);
   const q = s.params, a = s.result;
   show("xs", q.shift.s); show("xp", q.shift.p);
@@ -122,11 +124,15 @@ function sizeDesign() {
   S = s;
 }
 function sunRootOf(q, sh) { return Math.min(...SO.gearOutlinePts(q.S, q.m, false, sh.x.s, sh.ha.s, q.make, BL * q.m).map(([x, y]) => Math.hypot(x, y))); }
-function shaftOf(s) {
+/* the input shaft in the sun of sized design s (no fields touched) */
+function shaftDesign(s) {
   const q = s.params, a = s.result, sh = a.shift;
-  const r = IS.design({Tin: a.torqueIn, target: q.target, yield: q.gearMat.bendAllow / MA.BEND_OF_YIELD, ratio: Math.abs(PL.inOverOut(PL.kOf(q.S, q.P), q.drive)),
-                       rpm: q.rpm, sunRoot: sunRootOf(q, sh), wall: 0.8, depth: q.b - 1, tool: q.make.tool, kind: LOCK.shp ? $("shp").value : null,
-                       size: LOCK.shs ? val("shs") : null, fit: 0, sunName: "the sun"});
+  return IS.design({Tin: a.torqueIn, target: q.target, yield: q.gearMat.bendAllow / MA.BEND_OF_YIELD, ratio: Math.abs(PL.inOverOut(PL.kOf(q.S, q.P), q.drive)),
+                    rpm: q.rpm, sunRoot: sunRootOf(q, sh), wall: 0.8, depth: q.b - 1, tool: q.make.tool, kind: LOCK.shp ? $("shp").value : null,
+                    size: LOCK.shs ? val("shs") : null, fit: 0, sunName: "the sun"});
+}
+function shaftOf(s) {
+  const r = shaftDesign(s);
   if (!LOCK.shp) $("shp").value = r.kind;
   if (!LOCK.shs) $("shs").value = fx(r.size);
   return r;

@@ -158,6 +158,17 @@ test("search with a max diameter: only sets the nozzle makes inside it, and a fr
   assert.ok(none.smallest && none.smallest.diameter > 25 && none.smallest.diameter < 27, "smallest " + JSON.stringify(none.smallest));
 });
 
+test("auto face width: no list; under 3 mm for a tiny motor, over 30 mm for a big torque, within 5 circular pitches", () => {
+  const tiny = PL.autoDesign(Object.assign({}, base, {S: 18, P: 18, Tout: undefined, Tin: 0.0008, rpm: 10000, make: {method: "print", tool: 0.4}, autoShift: true, maxDiameter: 26.5}), {}, 1.5);
+  assert.ok(tiny.ok && tiny.params.b < 3 && tiny.params.b >= PL.faceMin(tiny.params) - 1e-9, "face " + tiny.params.b);
+  const big = PL.autoDesign(Object.assign({}, base, {Tout: 20, rpm: 100, make: {method: "print", tool: 0.4}, maxDiameter: 140, shift: {s: 0, p: 0}}), {}, 1.5);
+  assert.ok(big.ok && big.params.b > 30 && big.result.outerDiameter <= 140, "face " + big.params.b + ", OD " + big.result.outerDiameter);
+  assert.ok(big.params.b <= PL.FACE_PITCHES * Math.PI * big.params.m * (1 + 1e-9), "within 5 pitches");
+  /* a locked face past 5 pitches is allowed, with a note */
+  const long = PL.analyse(Object.assign({}, base, {b: 60, m: 1}));
+  assert.ok(long.flags.some(t => /over 5 circular pitches/.test(t)));
+});
+
 test("auto design keeps the body inside the max diameter", () => {
   const p = Object.assign({}, base, {S: 18, P: 18, Tout: undefined, Tin: 0.0008, rpm: 10000, make: {method: "print", tool: 0.4}, autoShift: true, maxDiameter: 26.5});
   const A = PL.autoDesign(p, {}, 1.5);

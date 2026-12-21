@@ -17,7 +17,7 @@
   const need = (file, name) => (typeof module !== "undefined" ? require("../lib/" + file) : U[name]);
   const GS = need("gear_strength.js", "gearStrength"), HS = need("housing.js", "housing"), GL = need("gear_losses.js", "gearLosses");
   const PS = need("profile_shift.js", "profileShift"), MS = need("made_shape.js", "madeShape"), CP = need("carrier_pins.js", "carrierPins");
-  const EP = need("epicyclic.js", "epicyclic"), MT = need("make_tools.js", "makeTools");
+  const EP = need("epicyclic.js", "epicyclic"), MT = need("make_tools.js", "makeTools"), SZ = need("sizing.js", "sizing");
   const {CARRIER, plateThicknessOf, liningOf, linT, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H, rimFactor, bearingInteg, bearingLoads, AXLE_OF_PLANET_ROOT} = CP;
   const {MIN_CONTACT, MAX_SHIFT, MIN_TIP} = PS;
   const mm = 1e-3;
@@ -279,6 +279,7 @@
     const v = {}, Kv = {}; for (const mb of MESHED) { v[mb] = Math.abs(rp[mb] * k[mb] * qw); Kv[mb] = GL.speedFactor(v[mb]); }
     const checks = [], flags = [];
     if (gear && gear.cnc && p.make && p.make.method && p.make.method !== "cnc") flags.push(gear.name + " gears are milled, not printed: set Made by to CNC.");
+    if (b > FACE_PITCHES * Math.PI * m * (1 + 1e-9)) flags.push("Face " + +b.toFixed(2) + " mm is over " + FACE_PITCHES + " circular pitches (" + +(FACE_PITCHES * Math.PI * m).toFixed(2) + " mm): the load bunches at one end of the teeth. A bigger module or a narrower face.");
     /* planet teeth meet the sun on one flank and the ring on the other: bent both ways */
     const rev = Fp.s !== 0 && Fp.r !== 0 && Math.sign(Fp.s) === Math.sign(Fp.r);
     function bend(name, mem, z, internal, reversed) {
@@ -469,9 +470,9 @@
             torqueIn: r.torqueIn, torqueOut: r.torqueOut, efficiency: r.eff.forward, outerDiameter: r.outerDiameter, length: r.length};
   }
 
-  /* the smallest checks pass at the target: everything but those a size cannot fix */
-  const gates = c => c.kind !== "lock";
-  const minSf = (r, f) => r.checks.filter(f || gates).reduce((x, c) => Math.min(x, c.sf), Infinity);
+  /* the smallest checks pass at the target: everything but those a size cannot fix
+   * (lib/sizing.js) */
+  const {gates, minSf} = SZ;
   /* Sizing, simpler than the split ring's: lock = {m, t}. Unlocked module: the smallest
    * (0.001 mm steps) whose gear checks all reach the target, at or above the tool's
    * smallest module (p.minModule). Unlocked wall: the smallest (0.01 mm steps) whose ring
@@ -509,10 +510,18 @@
    * nozzle or end mill makes with those shifts: big shifts sharpen the tips, so they need
    * a bigger module) bounds the auto module. A spread of shifts is sized, and they are
    * compared on the sized design's driven efficiency (drag and bearing losses grow with
-   * the module): within EFF_BAND of the best, the smallest box. An unlocked face width is picked the same way from
-   * FACES_MM. lock: {m, t, b}. Returns size()'s result plus tried (shifts compared). */
-  const FACES_MM = [3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30];
-  const EFF_BAND = 0.005;   /* within 0.5% of the best driven efficiency, the smaller box wins */
+   * the module): within EFF_BAND of the best, the smallest box. An unlocked face width is picked the same way,
+   * searched on a continuous range (lib/sizing.js searchSize), no list: from two smallest
+   * walls (FACE_MIN_WALLS), the thinnest gear that holds together, to FACE_MAX mm. A
+   * sized face counts only up to FACE_PITCHES circular pitches (pi m): past about 5 the
+   * load bunches at one end of the teeth (Shigley's rule of thumb, 3 to 5 pitches), which
+   * the checks here do not model, while the efficiency keeps rising as the module shrinks.
+   * p.faceOk(candidate): what else a face must hold that these checks do not see (the
+   * page's input shaft in the sun, whose depth is the face): a face it fails counts as
+   * failing. lock: {m, t, b}. Returns size()'s result plus tried (shifts compared). */
+  const {EFF_BAND} = SZ;   /* lib/sizing.js */
+  const FACE_MIN_WALLS = 2, FACE_MAX = 1000, FACE_PITCHES = 5;
+  const faceMin = p => FACE_MIN_WALLS * MT.smallestWallOf(p);
   const FLOORS = new Map();
   function toolFloor(p, x) {
     const mk = p.make || {}, method = mk.method === "print" ? "print" : "cnc";
@@ -524,15 +533,20 @@
   const volumeOf = r => r.outerDiameter * r.outerDiameter * r.length;
   /* of the sized candidates: those that pass and fit p.maxDiameter (mm, 0 = none),
    * within EFF_BAND of the most efficient, the smallest box. None: of those that fit, the
-   * one closest to passing; none fit: the smallest */
-  function pick(cands, maxDiameter) {
-    const fits = c => !(maxDiameter > 0) || c.result.outerDiameter <= maxDiameter + 1e-6;
-    const ok = cands.filter(c => c.ok && fits(c)), room = cands.filter(fits);
-    if (!ok.length && room.length) return room.reduce((u, w) => (minSf(w.result) > minSf(u.result) ? w : u));
-    if (!ok.length) return cands.reduce((u, w) => (w.result.outerDiameter < u.result.outerDiameter ? w : u));
-    const top = Math.max(...ok.map(c => c.result.eff.forward));
-    return ok.filter(c => c.result.eff.forward >= top - EFF_BAND).reduce((u, w) => (volumeOf(w.result) < volumeOf(u.result) ? w : u));
+   * one closest to passing; none fit: the smallest (lib/sizing.js) */
+  function pick(cands, maxDiameter, faceFree) {
+    const fits = c => (!(maxDiameter > 0) || c.result.outerDiameter <= maxDiameter + 1e-6) && (!faceFree || c.params.b <= FACE_PITCHES * Math.PI * c.params.m * (1 + 1e-9));
+    return SZ.pick(cands, fits, volumeOf, r => r.outerDiameter);
   }
+  /* the face pick: as pick, within FACE_PITCHES; when no passing size that fits stays
+   * within it (the max diameter forces a long gear), the passing one that fits with the
+   * fewest pitches of face */
+  const pitchesOf = c => c.params.b / (Math.PI * c.params.m);
+  const chooseFace = maxDiameter => cands => {
+    const fitsD = c => !(maxDiameter > 0) || c.result.outerDiameter <= maxDiameter + 1e-6, ok = cands.filter(c => c.ok && fitsD(c));
+    if (!ok.length || ok.some(c => pitchesOf(c) <= FACE_PITCHES * (1 + 1e-9))) return pick(cands, maxDiameter, true);
+    return ok.reduce((u, w) => (pitchesOf(w) < pitchesOf(u) ? w : u));
+  };
   /* p.maxDiameter (mm): the round body across the ring, ears aside. p.sunRootMin (mm):
    * with the sun as input, its root round the motor shaft, a module floor */
   function autoDesign(p, lock, target) {
@@ -560,13 +574,16 @@
     }
     const cands = shifts.map(x => sizeAt(x, p.b)), dmax = p.maxDiameter > 0 ? p.maxDiameter : 0;
     let best = pick(cands, dmax);
-    if (!lock.b) best = pick([best].concat(FACES_MM.map(b => sizeAt(best.shiftTried, b))), dmax);
+    if (!lock.b) {
+      const faceOk = typeof p.faceOk === "function" ? p.faceOk : () => true, held = c => { if (c.ok && !faceOk(c)) c.ok = false; return c; };
+      best = SZ.searchSize(b => held(sizeAt(best.shiftTried, b)), faceMin(p), FACE_MAX, chooseFace(dmax), [held(best)]);
+    }
     best.tried = cands.length;
     best.effBand = EFF_BAND;
     return best;
   }
 
-  const api = {autoDesign, FACES_MM, EFF_BAND, WITHIN, toolFloor, leastShifts, teethFloor, floorOfTeeth, MEMBERS, MESHED, NAMES, HOUSED_DRIVE, isHousedDrive, DRIVES, ringOf, kOf, inOverOut, shiftSet, meshEtas, bestShifts, assembles, tipsClear,
+  const api = {autoDesign, FACE_MIN_WALLS, FACE_MAX, FACE_PITCHES, faceMin, EFF_BAND, WITHIN, toolFloor, leastShifts, teethFloor, floorOfTeeth, MEMBERS, MESHED, NAMES, HOUSED_DRIVE, isHousedDrive, DRIVES, ringOf, kOf, inOverOut, shiftSet, meshEtas, bestShifts, assembles, tipsClear,
                search, madeMeshes, toolLimits, smallestModule, carrierPlate, analyse, stageOf, size, minSf};
   root.gbox = root.gbox || {};
   root.gbox.planetary = api;
