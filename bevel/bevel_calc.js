@@ -26,13 +26,15 @@
  * mate and the other way by the other, so they get the reversed bending allowable.
  *
  * Pulley (p.pulley): the wire wraps the output shaft in a room across the box
- * (bevel_housing.js pulleyRoom); its pull loads the output's hub and a far bearing. */
+ * (bevel_housing.js pulleyRoom); its pull loads the output's hub and a far bearing.
+ * Sleeve (p.sleeve): an elastomer shell on the output gear's teeth (sleeveOf). */
 (function (root) {
   "use strict";
   const U = root.gbox || {};
   const need = (file, name) => (typeof module !== "undefined" ? require("../lib/" + file) : U[name]);
   const GP = need("gear_pair.js", "gearPair"), GL = need("gear_losses.js", "gearLosses"), SB = need("shaft_bearings.js", "shaftBearings");
   const SZ = need("sizing.js", "sizing"), MT = need("make_tools.js", "makeTools"), IS = need("input_shaft.js", "inputShaft"), SC = need("screws.js", "screws");
+  const SL = need("sleeve.js", "sleeve"), PS = need("profile_shift.js", "profileShift");
   const BH = typeof module !== "undefined" ? require("./bevel_housing.js") : U.bevelHousing;
   const DEG = Math.PI / 180, ALPHA = 20 * DEG, mm = 1e-3;
   /* shaft angles allowed, and the largest cone angle (near 90 the gear is a crown gear,
@@ -213,7 +215,8 @@
     /* the box round the gears; each boss wall as its hub's load needs (bossWalls, mm by
      * gear key), found after a first pass with the thinnest */
     const pulleyOf = bossWalls => (p.pulley && shafts.b ? Object.assign({}, p.pulley, {rShaft: shafts.b.rOut, farWall: bossWalls.far || 0}) : null);
-    const layoutOf = bossWalls => BH.layout({gears: Object.keys(G).map(k => ({key: NAMES[k], u: G[k].u, body: G[k], rh: rhOf(k), bossWall: bossWalls[k] || 0})), t: p.t, limits: {smallestWall: wallMin}, pulley: pulleyOf(bossWalls)});
+    const lipOut = p.sleeve && p.sleeve.mat && p.sleeve.t > 0 ? lipOf(p.sleeve) : 0;
+    const layoutOf = bossWalls => BH.layout({gears: Object.keys(G).map(k => ({key: NAMES[k], u: G[k].u, body: G[k], rh: rhOf(k), bossWall: bossWalls[k] || 0, lip: k === "b" ? lipOut : 0})), t: p.t, limits: {smallestWall: wallMin}, pulley: pulleyOf(bossWalls)});
     let H = layoutOf({});
     const bossOf = k => H.bosses[NAMES[k]];
     const checks = [], flags = geo.problems.slice();
@@ -304,7 +307,7 @@
       const half = 0.5 * Ft, Fcb = half / eta, Fdc = Fcb / eta + brg.c.torque / (eta * ra), Fad = (Fdc * rb + brg.d.torque) / (eta * rb);
       Fa = half / eta + Fad;
     }
-    const torqueIn = Fa * ra + brg.a.torque, effForward = Tout > 0 ? Tout / (torqueIn * ratio) : (box ? 0.5 * eta + 0.5 * Math.pow(eta, 3) : eta);
+    let torqueIn = Fa * ra + brg.a.torque, effForward = Tout > 0 ? Tout / (torqueIn * ratio) : (box ? 0.5 * eta + 0.5 * Math.pow(eta, 3) : eta);
     const meshEff = box ? 0.5 * eta + 0.5 * Math.pow(eta, 3) : eta;
 
     /* teeth: the busiest mesh (Ft x its share), at the mid face of the virtual gears */
@@ -317,6 +320,22 @@
       checks.push(...idle.checks.filter(c => c.kind === "bend"));
     }
     checks.push(...GP.madeChecks(made, ["Input", "Output"], "Input / output", target));
+    /* output sleeve: its core bends the output's teeth harder, the input's flank meets the
+     * shell (not rigid teeth), and its squeeze and rubbing are paid at the input */
+    let sleeve = null;
+    if (p.sleeve && p.sleeve.mat && p.sleeve.t > 0) {
+      sleeve = sleeveOf(p.sleeve, {ga, gb, Fbusy, Kv, b: p.b, eta, v, wOut: w.b, nMesh: box ? 2 : 1, FtEven: box ? 0.5 * Ft : Ft, mate: gear, make: p.make});
+      const bend = checks.find(c => c.kind === "bend" && c.name === "Input / output mesh: output bending"), f = sleeve.core.factor;
+      if (bend) { bend.stress *= f; bend.sf = bend.allow / bend.stress; bend.core = f; }
+      const surface = checks.findIndex(c => c.kind === "contact" && c.name === "Input / output mesh: surface");
+      if (surface >= 0) checks.splice(surface, 1);
+      checks.push({name: "Input flank on the output sleeve", kind: "contact", stress: sleeve.peak, allow: gear.contactAllow, sf: gear.contactAllow / sleeve.peak, exp: 1.25, Kv, sleeve: true});
+      checks.push({name: "Output sleeve squeeze", kind: "sleeve", stress: sleeve.strain, allow: sleeve.mat.strainLim, sf: sleeve.limit > 0 ? sleeve.limit / sleeve.Wd : 0, exp: 1});
+      if (win > 0) {
+        torqueIn += (sleeve.hysW + sleeve.dragW) / win;
+        if (Tout > 0) effForward = Tout / (torqueIn * ratio);
+      }
+    }
     /* hubs in their bosses; grows: the shaft whose hub a bigger shaft widens */
     const shaftKey = k => (k === "c" ? "a" : k === "d" ? "b" : k);
     const gearOnlyB = wire ? bearingsAt("b", Ft, null) : null;
@@ -391,6 +410,11 @@
         const tot = rise + housingRise;
         heat.push({gear: cap(NAMES[k]), rise: tot, temp: amb + tot});
         checks.push({name: cap(NAMES[k]) + " tooth root heat", kind: "heat", stress: tot, allow, sf: allow / tot, temp: amb + tot, limit: lim, ambient: amb});
+        /* the sleeve sits on the output's teeth: their heat plus its own hysteresis, against its softening */
+        if (k === "b" && sleeve) {
+          const st = tot + sleeve.hysW / (n * cool(gb)), sa = sleeve.mat.heat - amb;
+          checks.push({name: "Output sleeve heat (" + sleeve.mat.name + ")", kind: "heat", stress: st, allow: sa, sf: sa / st, temp: amb + st, limit: sleeve.mat.heat, ambient: amb});
+        }
       }
     }
     for (const pr of sh.problems) flags.push(pr.text + ".");
@@ -401,9 +425,50 @@
     if (wire) { const fy = wire.Ffar * Math.max(0, ...wire.ways.map(v => Math.abs(v[1]))); up += fy; down += fy; }
     let worst = null; for (const c of checks) if (!worst || c.sf < worst.sf) worst = c;
     return {p, geo, gears: G, shift: sh, made, eta, meshEff, ratio, Ft, Ks, checks, flags, worst, layout: H, bearings: brg, shafts,
-            torqueIn, torqueOut: Tout, Fsep: Math.max(up, down), pulley, lossW, meshW, heat, housingRise,
+            torqueIn, torqueOut: Tout, Fsep: Math.max(up, down), pulley, sleeve, lossW, meshW, heat, housingRise,
             eff: {forward: effForward, mesh: meshEff}, diameterIn: 2 * ga.rTip, diameterOut: 2 * gb.rTip, volume: H.volume,
             size: {width: H.width, depth: H.depth, height: H.height}, phases: phases(geo)};
+  }
+
+  /* Output sleeve (lib/sleeve.js has the contact law and its sources; the split ring's
+   * planet sleeves work the same way). s: {mat (resolved), t: shell (mm), preload: squeeze
+   * per flank (mm, 0 or missing = auto), tol: print error (mm), lip (mm, 0 = none)}. The
+   * output is the slow, high torque side, where a shell's rubbing and heat cost least.
+   * Rated at the mid face on the virtual gears: contact radius 1/R = 1/(r_out sin a) +
+   * 1/(r_in sin a), r the virtual pitch radii, a = 20 deg (the shifts are opposite).
+   * Each of the output's meshes (the pair's one, the box's two) is rated at the busiest
+   * mesh's load. Auto preload: the least squeeze that keeps both flanks touching at that
+   * load x Kv. Losses at the even split, per mesh: hysteresis, (1 - rebound) of each
+   * squeeze cycle, one per output tooth pass; and the back flank's force rubbing.
+   * Core: the tooth less t - d0 on each flank (as made), so Lewis bending goes as
+   * (s_b / s_core)^2 at the base circle (mid face); it must stay above 0 at the inner end
+   * too, where the teeth are smallest. Lip: the shell runs on over the back face, from
+   * the root down by lip mm (2 t at least), in a recess t deep so the back face stays
+   * flat; the core's teeth are t shorter at the back (bending x b / (b - t)), and the
+   * boss's thrust bears only inside the lip (bevel_housing.js). */
+  const SLEEVE_TOL_MM = 0.05, SLEEVE_NOZZLE_MM = 0.4;
+  const lipOf = s => (s.lip > 0 ? Math.max(s.lip, 2 * s.t) : 0);
+  function sleeveOf(s, c) {
+    const mm = 1e-3, mat = s.mat, h = s.t * mm, L = c.b * mm, tol = (s.tol >= 0 ? s.tol : SLEEVE_TOL_MM) * mm, problems = [];
+    const rv = g => g.mMid * g.zv / 2 * mm, R = 1 / (1 / (rv(c.gb) * Math.sin(ALPHA)) + 1 / (rv(c.ga) * Math.sin(ALPHA)));
+    const W = c.Fbusy / Math.cos(ALPHA), Wd = W * c.Kv, auto = !(s.preload > 0);
+    const d0 = auto ? SL.crossing(x => L * SL.lineLoad(2 * x, h, mat, R) - Wd, 0, h / 2, 1e-12 * h) : s.preload * mm;
+    const q = SL.mesh({h, mat, R, L, d0}), at = q.at(Wd), tight = SL.mesh({h, mat, R, L, d0: d0 + tol});
+    const at0 = q.at(c.FtEven / Math.cos(ALPHA)), rate = c.wOut * c.gb.z / (2 * Math.PI), loss = 1 - mat.rebound;
+    const hysW = c.nMesh * rate * loss * (q.energy(at0.drive) + q.energy(at0.back));
+    const dragW = c.nMesh * (1 - c.eta) * 2 * q.F(at0.back) * Math.cos(ALPHA) * c.v;
+    const sbOf = mod => mod * c.gb.zv * Math.cos(ALPHA) * ((Math.PI / 2 + 2 * c.gb.x * Math.tan(ALPHA)) / c.gb.zv + PS.inv(ALPHA));
+    const thin = 2 * (s.t - d0 / mm), sb = sbOf(c.gb.mMid), sc = sb - thin, scIn = sbOf(c.gb.mInner) - thin;
+    const lip = lipOf(s), face = lip ? c.b - s.t : c.b, ok = sc > 0 && scIn > 0 && face > 0;
+    const factor = ok ? Math.pow(sb / sc, 2) * c.b / face : Infinity, tightPeak = tight.peak(tight.at(Wd).drive);
+    const fmm = v => (+v.toFixed(3)) + " mm";
+    const nozzle = c.make && c.make.method === "print" && c.make.tool > 0 ? c.make.tool : SLEEVE_NOZZLE_MM;
+    if (!mat.cast && s.t < nozzle - 1e-9) problems.push("Sleeve " + fmm(s.t) + " is thinner than one " + fmm(nozzle) + " nozzle line: print it thicker or cast it.");
+    if (d0 / h > mat.strainLim) problems.push("Preload " + fmm(d0 / mm) + " squeezes the " + fmm(s.t) + " sleeve past its " + Math.round(100 * mat.strainLim) + "% limit: a thicker sleeve or less preload.");
+    if (tightPeak > c.mate.contactAllow) problems.push("A " + fmm(tol / mm) + " print error can squeeze the sleeve to " + fmm(d0 / mm + tol / mm) + ": input flank pressure " + (tightPeak / 1e6).toFixed(0) + " MPa, over its " + (c.mate.contactAllow / 1e6).toFixed(0) + " MPa. A softer or thicker sleeve.");
+    if (!ok) problems.push("No core left under a " + fmm(s.t) + " sleeve at the output's inner end: a thinner sleeve or a bigger module.");
+    return {mat, t: s.t, preload: d0 / mm, auto, tol: tol / mm, lip, R, W, Wd, Fp: q.Fp, lift: q.lift, limit: q.limit, strain: at.drive / h, drive: at.drive / mm, back: at.back / mm,
+            peak: q.peak(at.drive), tightPeak, hysW, dragW, core: {sb, sc, scIn, face, factor}, problems};
   }
 
   /* for chaining later (a general solver): what this stage takes and gives */
@@ -414,7 +479,7 @@
   }
 
   /* what a module can fix: teeth, the tool, the hubs' bearings and the shafts' fit */
-  const SIZED = ["bend", "contact", "made", "bearing", "thrust", "fit"];
+  const SIZED = ["bend", "contact", "made", "bearing", "thrust", "fit", "sleeve"];
   const sizeGate = c => SIZED.includes(c.kind);
   const minSf = SZ.minSf;
   /* auto wall: two smallest walls, 1.2 mm at least, 1.5 modules up to 3 mm */
@@ -534,7 +599,7 @@
   }
 
   const api = {DEG, ANGLE_MIN, ANGLE_MAX, DELTA_MAX, FACE_MAX, FACE_MIN, FACE_AUTO, BOX_ANGLE, NAMES, WITHIN, SIZED, isBoxAngle, axes, coneAngles, ratioOf, body, geometry, phases,
-               netModulus, shaftsFor, growShafts, designWithShafts, analyse, stageOf, size, autoDesign, toolFloor, wallOf, coneDistance, search, minSf, sizeGate};
+               netModulus, shaftsFor, growShafts, designWithShafts, analyse, sleeveOf, lipOf, SLEEVE_TOL_MM, stageOf, size, autoDesign, toolFloor, wallOf, coneDistance, search, minSf, sizeGate};
   root.gbox = root.gbox || {};
   root.gbox.bevel = api;
   if (typeof module !== "undefined") module.exports = api;

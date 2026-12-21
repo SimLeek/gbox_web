@@ -1,5 +1,5 @@
 /* Bevel only: the bevel designer's markup (its own fields: shaft angle, pair or box, input
- * and output teeth, shafts in and out). Its style is lib/designer_style.js, as the other
+ * and output teeth, shafts in and out, pulley, output sleeve). Its style is lib/designer_style.js, as the other
  * designers'; the boxes follow theirs. bevel_page.js puts both in a shadow root. */
 "use strict";
 (function (root) {
@@ -112,6 +112,21 @@ const html = `<div id="pageerr" class="err" hidden></div>
       </div>
       <label>Material<select id="gmat"></select></label>
       <label class="chk"><input id="tip" type="checkbox" checked> <span class="tip" title="On: tooth load at the tip (worst case)">Tip load</span></label>
+    </fieldset>
+    <fieldset><legend>Output sleeve</legend>
+      <div id="slverr" class="err" hidden></div>
+      <label class="chk"><input id="slv" type="checkbox"> <span class="tip" title="Elastomer shell on the output gear's teeth (the slow, high torque side), squeezed on both flanks: no play there, and the input's flank meets a soft layer. The output prints thinner by the shell">Sleeve</span></label>
+      <div id="slvrow" hidden>
+        <label>Material<select id="slvmat"></select></label>
+        <div class="row">
+          ${field("slvt", "Sleeve, mm", "Shell thickness on each flank. At least one nozzle line", "0.4")}
+          ${field("slvp", "Preload, mm", "Squeeze on each flank when assembled. Auto: the least that keeps both flanks touching at the working torque", "", false)}
+        </div>
+        <div class="row">
+          ${field("slvtol", "Print error, mm", "Pitch and profile error of your printed parts. The squeeze swings by this much", "0.05")}
+          ${field("slvlip", "Lip, mm", "Shell runs on over the back face, this far down from the tooth roots, in a recess as deep as the shell, to hold it on. 0 = no lip (glue or print it on). At least 2 x the shell", "2")}
+        </div>
+      </div>
     </fieldset>
     <fieldset><legend>Teeth</legend>
       <div id="designerr" class="err" hidden></div>

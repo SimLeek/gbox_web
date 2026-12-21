@@ -398,3 +398,42 @@ test("round tie hole: corners on its circle, the shaft's surface kept, closed pi
   }
   assert.ok(on > 0 && step === 0, on + " on the circle, " + step + " step corners");
 });
+
+/* ---------- output sleeve ---------- */
+const SL = require("../lib/sleeve.js");
+const sleeveOf = o => Object.assign({mat: SL.resolveSleeve("Pebax 2533 (77A)"), t: 0.4, preload: 0, tol: 0.05, lip: 2}, o || {});
+
+test("sleeve: the core bends harder, the input's flank meets the shell, auto preload lifts off at the working load, and it costs a little efficiency", () => {
+  for (const box of [false, true]) {
+    const plain = BV.analyse(withShafts(Object.assign({}, base, {box}))), r = BV.analyse(withShafts(Object.assign({}, base, {box, sleeve: sleeveOf()}))), s = r.sleeve;
+    const bend = c => c.find(x => x.name === "Input / output mesh: output bending");
+    assert.ok(s.core.factor > 1 && near(bend(r.checks).stress, bend(plain.checks).stress * s.core.factor, 1e-9), "core factor");
+    assert.ok(near(s.core.factor, Math.pow(s.core.sb / s.core.sc, 2) * base.b / (base.b - 0.4), 1e-12), "lip: core t shorter");
+    assert.ok(!r.checks.some(c => c.name === "Input / output mesh: surface") && r.checks.some(c => c.name === "Input flank on the output sleeve"));
+    assert.ok(near(s.lift, s.Wd, 1e-6), "auto preload: the back flank lifts off just at the working load");
+    assert.ok(s.preload > 0 && s.preload < 0.4 && s.strain > 0 && s.strain < s.mat.strainLim);
+    assert.ok(s.hysW > 0 && s.dragW > 0 && r.eff.forward < plain.eff.forward && r.eff.forward > plain.eff.forward - 0.05, (box ? "box " : "pair ") + r.eff.forward);
+    const B = r.layout.bosses.output, g = r.gears.b;
+    assert.ok(near(B.thrustRo, Math.min(B.rbo, g.rc - 2), 1e-12), "thrust only inside the lip");
+  }
+  const noLip = BV.analyse(withShafts(Object.assign({}, base, {sleeve: sleeveOf({lip: 0})})));
+  assert.ok(noLip.sleeve.lip === 0 && near(noLip.sleeve.core.factor, Math.pow(noLip.sleeve.core.sb / noLip.sleeve.core.sc, 2), 1e-12));
+  assert.equal(BV.analyse(withShafts(Object.assign({}, base, {sleeve: sleeveOf({lip: 0.3})}))).sleeve.lip, 0.8, "a lip is 2 shells at least");
+  const fat = BV.analyse(withShafts(Object.assign({}, base, {sleeve: sleeveOf({t: 3})})));
+  assert.ok(fat.sleeve.problems.some(t => /No core left/.test(t)) && bend(fat.checks).sf === 0);
+  function bend(c) { return c.find(x => x.name === "Input / output mesh: output bending"); }
+});
+
+test("page: sleeve on: a sleeve STL beside the output core, both closed; the lip adds to it; auto preload shown", () => {
+  const {ctx, els} = page();
+  els.slv.checked = true; els.slv.fire("change");
+  const S = ctx.bevelPage.strength();
+  assert.ok(S.result.sleeve && Number.parseFloat(els.slvp.value) > 0, els.slvp.value);
+  assert.match(els.strength.innerHTML, /Output sleeve/);
+  const out = ctx.bevelPage.exportStl(), part = (o, f) => o.list.find(p => p.file === f);
+  assert.ok(part(out, "output_sleeve") && out.list.every(p => p.check.closed && p.check.volume > 0), out.list.filter(p => !p.check.closed).map(p => p.file).join());
+  assert.match(new TextDecoder().decode(out.files["assembly.html"]), /Stretch the sleeve over the output gear's teeth, its lip/);
+  els.slvlip.value = "0"; els.slvlip.fire("change");
+  const flat = ctx.bevelPage.exportStl();
+  assert.ok(part(flat, "output_sleeve").check.closed && part(flat, "output_sleeve").check.volume < part(out, "output_sleeve").check.volume, "no lip, less sleeve");
+});

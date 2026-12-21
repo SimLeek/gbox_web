@@ -11,6 +11,7 @@ files for every part. Three types so far:
   90 deg as a box of four (two idlers, like a car differential) that splits the load and
   cancels the side loads. A screwed box housing, shaft in, shaft out, or a pulley: the
   wire wraps the output shaft in a walled room and leaves by the top, bottom or front.
+  An elastomer sleeve on the output gear's teeth, with a lip over its back face.
 
 ## Use it
 

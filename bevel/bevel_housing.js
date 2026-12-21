@@ -71,7 +71,7 @@
       /* the boss wall: what it carries, not the box wall (that grows for the screws'
        * driver holes): 2 smallest walls, or gr.bossWall (mm, the hub load's need) */
       const b = gr.body, bore = gr.rh + L.hubClear / 2, rbo = bore + Math.max(2 * lim.smallestWall, gr.bossWall || 0);
-      bosses[gr.key] = {key: gr.key, u: gr.u, rh: gr.rh, bore, rbo, sIn: b.hPlane + L.play, thrustRi: bore, thrustRo: Math.min(rbo, b.rc)};
+      bosses[gr.key] = {key: gr.key, u: gr.u, rh: gr.rh, bore, rbo, sIn: b.hPlane + L.play, thrustRi: bore, thrustRo: Math.min(rbo, b.rc - (gr.lip > 0 ? gr.lip : 0)), lip: gr.lip > 0 ? gr.lip : 0};
     }
     /* one wall per axis direction; each gear's own direction carries its boss */
     const dirs = [];
@@ -102,7 +102,7 @@
       B.sOut = Math.max(out, B.sIn + Math.max(2 * B.rh, 3));
       B.L = B.sOut - B.sIn; B.land = B.L / 2; B.s1 = B.sIn + B.L / 4; B.s2 = B.sOut - B.L / 4;
       B.hubEnd = B.sOut + L.hubProud; B.wall = w;
-      if (B.thrustRo <= B.thrustRi + 0.2) problems.push("The " + w.boss + " gear's back face is too small to take its thrust on the boss: a bigger module or more teeth.");
+      if (B.thrustRo <= B.thrustRi + 0.2) problems.push("The " + w.boss + " gear's back face is too small to take its thrust on the boss" + (B.lip > 0 ? " inside its sleeve's lip: a shorter lip, a bigger module or more teeth." : ": a bigger module or more teeth."));
     }
     /* height of each half: every gear and boss inside */
     const Yin = Math.max(Math.max(...all.map(p => Math.abs(p[1]))) + L.clear, ...Object.values(bosses).map(B => B.rbo));
