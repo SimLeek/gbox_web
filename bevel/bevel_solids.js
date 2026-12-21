@@ -121,6 +121,38 @@ function prismY(pts, y0, y1, mat, holes) {
   g.translate(0, 0, -y1); g.rotateX(Math.PI / 2);   /* (x, z, -y): shape x, z; depth to y0..y1 */
   return new THREE.Mesh(g, mat);
 }
+/* Round holes as flat facets: as many round a full circle as keep each flat within
+ * FACET_TOL mm of the true circle (sagitta r (1 - cos(pi / n))), n = pi / acos(1 - tol / r),
+ * even, 12 at least; a hole's corners sit at r / cos(pi / n), so its flats touch the true
+ * radius and it is never undersize. A fixed tolerance, not the tool's width: printers and
+ * mills place a point far finer than their nozzle or bit is wide. */
+const FACET_TOL = 0.01, FACETS_MIN = 12, FACETS_MAX = 2000;
+function facetsFor(r) {
+  if (!(r > FACET_TOL)) return FACETS_MIN;
+  const n = Math.ceil(Math.PI / Math.acos(1 - FACET_TOL / r));
+  return Math.min(FACETS_MAX, Math.max(FACETS_MIN, n + (n % 2)));
+}
+/* corner points of a hole's arc, centre (cx, cy), radius r, from angle a0 to a1 (the
+ * facets of the full circle that span it; corners at r / cos(pi / n)) */
+function holeArc(cx, cy, r, a0, a1) {
+  const n = facetsFor(r), R = r / Math.cos(Math.PI / n), k = Math.max(1, Math.round(Math.abs(a1 - a0) / (2 * Math.PI / n)));
+  return Array.from({length: k + 1}, (_, i) => { const a = a0 + (a1 - a0) * i / k; return [cx + R * Math.cos(a), cy + R * Math.sin(a)]; });
+}
+/* a wall's middle round its shaft's half hole: in the wall's own plane (u along the wall,
+ * v up from the split), the rectangle |u| <= w, 0 <= side v <= Yin less the half hole of
+ * radius r, extruded through the wall along n from the inner face at A. The hole's corners
+ * lie on its circle (holeArc), so the bore is round, not stepped. */
+function wallHole(A, t, n, r, w, Yin, side, tw, mat) {
+  const s = new THREE.Shape(), y = side * Yin, arc = holeArc(0, 0, r, Math.PI, 0).map(([u, v]) => [u, side * Math.abs(v)]);
+  s.moveTo(w, 0); s.lineTo(w, y); s.lineTo(-w, y); s.lineTo(-w, 0);
+  for (const [u, v] of arc) s.lineTo(u, v);
+  s.lineTo(w, 0);
+  const g = new THREE.ExtrudeGeometry(s, {depth: tw, bevelEnabled: false});
+  /* u, v, depth -> t, y, n; a left-handed frame mirrors the faces, so turn u round */
+  const flip = t[0] * n[1] - t[1] * n[0] > 0 ? 1 : -1;
+  g.applyMatrix4(new THREE.Matrix4().set(flip * t[0], 0, n[0], A[0], 0, 1, 0, 0, flip * t[1], 0, n[1], A[1], 0, 0, 0, 1));
+  return new THREE.Mesh(g, mat);
+}
 /* a convex outline with the band lo < t . p < hi taken out: the pieces either side */
 function bandOut(poly, t, lo, hi) {
   const clip = root.gbox.bevelHousing.clip;
@@ -145,14 +177,14 @@ function housingHalf(H, side, mat) {
     if (!B && front && front.wall === w) for (const q of bandOut([Cp, Cn, Bo, Ao], front.t, front.t0, front.t1)) grp.add(prismY(q, ...span(0, P.Yin), mat));
     else if (!B) grp.add(prismY([Cp, Cn, Bo, Ao], ...span(0, P.Yin), mat));
     else {
+      /* the ends as plain prisms; the middle, round the bore, as wallHole */
       const tl = Math.hypot(Cn[0] - Cp[0], Cn[1] - Cp[1]), t = [(Cn[0] - Cp[0]) / tl, (Cn[1] - Cp[1]) / tl];
       const Ain = scale(w.n, w.dIn), Aout = scale(w.n, w.dIn + P.tw);
-      for (let j = 0; j < LAYERS; j++) {
-        const y0 = B.bore * j / LAYERS, y1 = B.bore * (j + 1) / LAYERS, hw = Math.sqrt(Math.max(0, B.bore * B.bore - y0 * y0));
-        grp.add(prismY([Cp, add2(Ain, scale(t, -hw)), add2(Aout, scale(t, -hw)), Ao], ...span(y0, y1), mat));
-        grp.add(prismY([add2(Ain, scale(t, hw)), Cn, Bo, add2(Aout, scale(t, hw))], ...span(y0, y1), mat));
-      }
-      grp.add(prismY([Cp, Cn, Bo, Ao], ...span(B.bore, P.Yin), mat));
+      const room = Math.min(...[Cp, Cn].map(c => Math.abs((c[0] - Ain[0]) * t[0] + (c[1] - Ain[1]) * t[1])));
+      const hw = Math.min(room - 0.01, B.bore + Math.max(0.5, 0.25 * B.bore));
+      grp.add(prismY([Cp, add2(Ain, scale(t, -hw)), add2(Aout, scale(t, -hw)), Ao], ...span(0, P.Yin), mat));
+      grp.add(prismY([add2(Ain, scale(t, hw)), Cn, Bo, add2(Aout, scale(t, hw))], ...span(0, P.Yin), mat));
+      grp.add(wallHole(Ain, t, w.n, B.bore, hw, P.Yin, side, P.tw, mat));
     }
     /* the corner after this wall: top half, the screw's clearance up to its head, then the
      * driver hole; bottom half, the tapped hole or insert below the split, solid under it */
@@ -180,8 +212,12 @@ function housingHalf(H, side, mat) {
   for (const key of Object.keys(P.bosses)) {
     const B = P.bosses[key], F = root.gbox.bevelHousing.frameOf(B.u), sh = new THREE.Shape();
     const a0 = side > 0 ? 0 : Math.PI;
-    sh.absarc(0, 0, B.rbo, a0, a0 + Math.PI, false); sh.absarc(0, 0, B.bore, a0 + Math.PI, a0, true);
-    const g = new THREE.ExtrudeGeometry(sh, {depth: B.sOut - B.sIn, bevelEnabled: false, curveSegments: 48});
+    /* outside: corners on rbo; the bore: a hole's corners (holeArc) */
+    const no = facetsFor(B.rbo), ko = no / 2, inner = holeArc(0, 0, B.bore, a0 + Math.PI, a0);
+    sh.moveTo(B.rbo * Math.cos(a0), B.rbo * Math.sin(a0));
+    for (let i = 1; i <= ko; i++) sh.lineTo(B.rbo * Math.cos(a0 + Math.PI * i / ko), B.rbo * Math.sin(a0 + Math.PI * i / ko));
+    for (const [x, y] of inner) sh.lineTo(x, y);
+    const g = new THREE.ExtrudeGeometry(sh, {depth: B.sOut - B.sIn, bevelEnabled: false});
     g.translate(0, 0, B.sIn); g.applyMatrix4(basisOf(F));
     grp.add(new THREE.Mesh(g, mat));
   }
@@ -199,7 +235,7 @@ function screwMeshes(H, mat) {
   }
   return grp;
 }
-const api = {toothLoop, rayRadius, gearRings, tube, gearMesh, basisOf, shaftMesh, prismY, bandOut, housingHalf, screwMeshes, LAYERS, HOLE_LAYERS};
+const api = {toothLoop, rayRadius, gearRings, tube, gearMesh, basisOf, shaftMesh, prismY, bandOut, housingHalf, screwMeshes, facetsFor, holeArc, wallHole, FACET_TOL, FACETS_MIN, LAYERS, HOLE_LAYERS};
 root.gbox = root.gbox || {};
 root.gbox.bevelSolids = api;
 if (typeof module !== "undefined") module.exports = api;

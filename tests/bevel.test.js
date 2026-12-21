@@ -349,3 +349,28 @@ test("page: the Dec 21 16-32 PETG pair with the pulley: the output shaft grows f
   assert.equal(lb.sf, 0);
   assert.match(locked.els.sizeerr.textContent + locked.els.holeerr.textContent, /Tie hole 1\.4 mm is as wide as the shaft's 1\.2 mm core: it cuts the shaft in two/);
 });
+
+test("round holes: facets within 0.01 mm of the circle, corners outside it so no hole is undersize; the box's shaft holes lie on it", () => {
+  for (const r of [0.7, 5, 30]) {
+    const n = BS.facetsFor(r), R = BS.holeArc(0, 0, r, 0, 2 * Math.PI)[0][0];
+    assert.ok(n % 2 === 0 && R * (1 - Math.cos(Math.PI / n)) <= BS.FACET_TOL * 1.01 + 1e-12, r + " mm: " + n + " facets");
+    assert.ok(near(R * Math.cos(Math.PI / n), r, 1e-12), "the flats touch the true radius");
+  }
+  assert.ok(BS.facetsFor(30) > BS.facetsFor(5), "a big hole gets more facets");
+  const {ctx} = page(), S = ctx.bevelPage.strength(), B = S.housing.layout.bosses.input;
+  const top = ctx.bevelPage.stlParts().find(p => p.file === "box_top");
+  assert.ok(top.check.closed && top.check.volume > 0);
+  /* every vertex of the half on the bore's cylinder (within the wall) sits on its circle:
+   * no stair steps (the old slabs left corners inside it) */
+  const b = Buffer.from(top.stl), n = b.readUInt32LE(80), u = B.u, w = B.wall, tw = S.housing.layout.tw;
+  const Rc = B.bore / Math.cos(Math.PI / BS.facetsFor(B.bore));
+  let near0 = 0, inside = 0;
+  for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) {
+    const o = 84 + 50 * i + 12 + 12 * j, q = [b.readFloatLE(o), b.readFloatLE(o + 4), b.readFloatLE(o + 8)];
+    const s = q[0] * u[0] + q[2] * u[2];
+    if (s < w.dIn - 0.01 || s > w.dIn + tw + 0.01) continue;
+    const r = Math.hypot(q[0] - s * u[0], q[1], q[2] - s * u[2]);
+    if (Math.abs(r - Rc) < 1e-3) near0++; else if (r < B.bore + 0.4) inside++;   /* a step's corner */
+  }
+  assert.ok(near0 > 0 && inside === 0, near0 + " on the circle, " + inside + " step corners just off it");
+});
