@@ -317,3 +317,35 @@ test("page: pulley on: guard walls and windows in the halves, a longer output sh
   els.pot.checked = false; els.pot.fire("change"); els.pof.checked = false; els.pof.fire("change");
   assert.match(els.holeerr.textContent, /open the top, bottom or front/);
 });
+
+test("tie hole: the shaft's section less a hole straight across, the worse way round", () => {
+  const d = 10e-3, Z0 = Math.PI * d * d * d / 32;
+  assert.ok(near(BV.netModulus(d, 0), Z0, 1e-12));
+  /* a small hole: the usual pi d^3 / 32 - h d^2 / 6, within 1% */
+  assert.ok(near(BV.netModulus(d, 1e-3), Z0 - 1e-3 * d * d / 6, 0.01));
+  /* never negative, 0 at a hole as wide as the shaft, and less with a bigger hole */
+  assert.equal(BV.netModulus(d, d), 0);
+  const big = BV.netModulus(1.87e-3, 1.4e-3);
+  assert.ok(big > 0 && big < BV.netModulus(1.87e-3, 1e-3) && big < Math.PI * Math.pow(1.87e-3, 3) / 32);
+});
+
+test("page: the Dec 21 16-32 PETG pair with the pulley: the output shaft grows for the wire, not the gears", () => {
+  const state = {lay: "pair", sa: "90", zi: "16", zo: "32", tout: ".1", gmat: "PETG (Ultimaker)", make: "print", tool: "0.4", rpm: "1000", mu: "0.04", oil: true,
+    amb: "25", hcool: "10", tsf: "1.5", dmo: "50", shpi: "d", shpo: "trilobe", xbest: true, pul: true, pfar: true, pwd: "1", pot: true, pob: true, pof: false, ptie: true,
+    locks: {tout: true, tin: false, dmo: true, shpi: true, shpo: false, shsi: false, shso: false, m: false, h: false, t: false, drv: false}};
+  const {ctx, els} = page(JSON.stringify(state));
+  const S = ctx.bevelPage.strength(), q = S.params, a = S.result;
+  assert.equal(els.sizeerr.textContent, ""); assert.equal(els.holeerr.textContent, "");
+  const bend = a.checks.find(c => /Output shaft bending at the tie hole/.test(c.name));
+  assert.ok(bend && bend.sf >= 1.5 - 1e-9 && isFinite(bend.sf), "bending SF " + (bend && bend.sf));
+  assert.ok(q.shafts.b.size > 2, "the output shaft grew past 2 mm: " + q.shafts.b.size);
+  assert.ok(q.m < 1.3, "module " + q.m);
+  assert.ok(a.checks.every(c => c.sf >= 1.5 - 1e-9), a.checks.filter(c => c.sf < 1.5).map(c => c.name).join());
+  /* a locked 2 mm trilobe stays: its core is 1.2 mm across, so the 1.4 mm tie hole cuts
+   * it in two: SF 0, said plainly (it read 1.15e-21 before) */
+  const locked = page(JSON.stringify(Object.assign({}, state, {shso: "2", locks: Object.assign({}, state.locks, {shso: true})})));
+  const L = locked.ctx.bevelPage.strength(), lb = L.result.checks.find(c => /bending at the tie hole/.test(c.name));
+  assert.equal(L.shafts.b.size, 2);
+  assert.equal(lb.sf, 0);
+  assert.match(locked.els.sizeerr.textContent + locked.els.holeerr.textContent, /Tie hole 1\.4 mm is as wide as the shaft's 1\.2 mm core: it cuts the shaft in two/);
+});

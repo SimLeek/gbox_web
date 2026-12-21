@@ -120,6 +120,15 @@ function sizeDesign() {
     if (shafts.a.size !== q.shafts.a.size || shafts.b.size !== q.shafts.b.size || shafts.a.kind !== q.shafts.a.kind || shafts.b.kind !== q.shafts.b.kind) {
       q = Object.assign({}, q, {shafts}); a = BV.analyse(q);
     }
+    /* at this wall and module, any unlocked shaft whose own checks (hub bearing, the
+     * wire's bend) still fail grows to the smallest that passes, and stays at least that */
+    const grow = BV.growShafts(q, yieldPa);
+    if (grow.a || grow.b) {
+      if (grow.a) p.shaftIn = Object.assign({}, p.shaftIn, {min: grow.a});
+      if (grow.b) p.shaftOut = Object.assign({}, p.shaftOut, {min: grow.b});
+      q = Object.assign({}, q, {shaftIn: p.shaftIn, shaftOut: p.shaftOut});
+      q.shafts = BV.shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa); p.shafts = q.shafts; a = BV.analyse(q);
+    }
     /* the box screws; the walls thicken to hold them and their driver holes, and the
      * gears are sized again at that wall (it moves the bearings a little) */
     H = BH.design(a.layout, a.Fsep, q.target, yieldPa, choice);
@@ -172,6 +181,8 @@ function renderStrength() {
     if (bad.length) sizeErrs.push("Fails at this size: " + bad[0].name + ", SF " + UN.fmt(bad[0].sf, 3) + " (target " + UN.fmt(tg, 3) + ")" + (bad.length > 1 ? ", and " + (bad.length - 1) + " more under target." : "."));
     holeErrs.push(...S.housing.problems);
     for (const k of ["a", "b"]) if (S.shafts[k]) holeErrs.push(...S.shafts[k].problems);
+    /* the tie hole is the shaft's: its red bar too */
+    holeErrs.push(...a.flags.filter(f => /^Tie hole/.test(f)));
   }
   bar("sizeerr", sizeErrs); bar("holeerr", holeErrs);
   const notes = S ? S.housing.notes : [];

@@ -190,7 +190,7 @@
       far.land = far.s1 - far.s0; shaftEnd = -far.s1; zoneFar = sFar;
     } else if (o.bearing && farBy && farBy.n && !farBy.boss) {
       const w = farBy, bore = o.rShaft + L.hubClear / 2, sOut = w.dIn + P.tw, len = Math.max(2 * o.rShaft, 3, P.tw);
-      const B = {key: "far end", u: [-ub[0], 0, -ub[1]], rh: o.rShaft, bore, rbo: bore + Math.max(P.tw, 2 * lim.smallestWall), sIn: sOut - len, sOut, L: len, land: len, wall: w, far: true};
+      const B = {key: "far end", u: [-ub[0], 0, -ub[1]], rh: o.rShaft, bore, rbo: bore + Math.max(2 * lim.smallestWall, o.farWall || 0), sIn: sOut - len, sOut, L: len, land: len, wall: w, far: true};
       B.hubEnd = sOut; P.bosses[B.key] = B; w.boss = B.key;
       far = {kind: "boss", bore, bearing: true, s0: B.sIn, s1: sOut - PULLEY.endInset, land: len, boss: B};
       shaftEnd = -far.s1; zoneFar = -B.sIn;

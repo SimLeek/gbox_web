@@ -119,6 +119,24 @@
     return {psi, spin, ok};
   }
 
+  /* bending section modulus (m^3) of a round shaft d (m) with a hole h (m) straight
+   * across it, the worse of the two ways it can face the bend (the shaft turns): the
+   * hole's strip out of the circle, I = pi d^4 / 64 less the strip's own I (Simpson),
+   * over the farthest fibre left. Small holes match pi d^3 / 32 - h d^2 / 6; a hole as
+   * wide as the shaft leaves 0. */
+  function netModulus(d, h) {
+    const r = d / 2;
+    if (!(h > 0)) return Math.PI * d * d * d / 32;
+    if (h >= d) return 0;
+    const n = 200, a = h / 2, dx = 2 * a / n, I0 = Math.PI * Math.pow(r, 4) / 4;
+    let across = 0, along = 0;
+    for (let i = 0; i <= n; i++) {
+      const x = -a + i * dx, w = i === 0 || i === n ? 1 : i % 2 ? 4 : 2, half = Math.sqrt(r * r - x * x);
+      across += w * 2 / 3 * half * half * half; along += w * x * x * 2 * half;
+    }
+    across *= dx / 3; along *= dx / 3;
+    return Math.min((I0 - across) / Math.sqrt(r * r - a * a), (I0 - along) / r);
+  }
   /* both shafts for the torques the design is asked for (input: the ideal share) */
   function shaftsFor(p, yieldPa) {
     const r = ratioOf(p.zIn, p.zOut), Tout = p.Tout > 0 ? p.Tout : (p.Tin || 0) * r, Tin = p.Tin > 0 ? p.Tin : Tout / r;
@@ -194,8 +212,8 @@
     const rhOf = k => { const s = shafts[k === "c" ? "a" : k === "d" ? "b" : k]; return s && s.rh > 0 ? s.rh : Math.max(2, 0.4 * G[k].rc); };
     /* the box round the gears; each boss wall as its hub's load needs (bossWalls, mm by
      * gear key), found after a first pass with the thinnest */
-    const pulleyIn = p.pulley && shafts.b ? Object.assign({}, p.pulley, {rShaft: shafts.b.rOut}) : null;
-    const layoutOf = bossWalls => BH.layout({gears: Object.keys(G).map(k => ({key: NAMES[k], u: G[k].u, body: G[k], rh: rhOf(k), bossWall: bossWalls[k] || 0})), t: p.t, limits: {smallestWall: wallMin}, pulley: pulleyIn});
+    const pulleyOf = bossWalls => (p.pulley && shafts.b ? Object.assign({}, p.pulley, {rShaft: shafts.b.rOut, farWall: bossWalls.far || 0}) : null);
+    const layoutOf = bossWalls => BH.layout({gears: Object.keys(G).map(k => ({key: NAMES[k], u: G[k].u, body: G[k], rh: rhOf(k), bossWall: bossWalls[k] || 0})), t: p.t, limits: {smallestWall: wallMin}, pulley: pulleyOf(bossWalls)});
     let H = layoutOf({});
     const bossOf = k => H.bosses[NAMES[k]];
     const checks = [], flags = geo.problems.slice();
@@ -271,6 +289,9 @@
     const hoopWall = k => target * Math.max(brg[k].r.r1, brg[k].r.r2) / (2 * bossOf(k).land * mm * allowB) / mm;
     const need = {};
     for (const k of Object.keys(G)) if (hoopWall(k) > bossOf(k).rbo - bossOf(k).bore + 1e-9) need[k] = Math.ceil(100 * hoopWall(k)) / 100;
+    /* the pair's far end boss: the wire's far share on its land */
+    const farB = PR && PR.far.kind === "boss" ? PR.far.boss : null, farWall = farB && wire ? target * wire.Ffar / (2 * farB.land * mm * allowB) / mm : 0;
+    if (farB && farWall > farB.rbo - farB.bore + 1e-9) need.far = Math.ceil(100 * farWall) / 100;
     if (Object.keys(need).length) {
       H = layoutOf(need); Ft = forceOf();
       for (const k of Object.keys(G)) brg[k] = bearingsOf(k, Ft);
@@ -309,28 +330,31 @@
       if (isFinite(B.room)) checks.push({name: nm + " boss clears the " + B.nearest + " gear", kind: "fit", stress: 1, allow: B.room, sf: target * B.room, exp: 1});
     }
     /* pulley: the output hub with the wire, the far bearing, and the shaft bent across
-     * the room (steel; its inner radius; at the tie hole, less the hole: Z = pi d^3 / 32 -
-     * h d^2 / 6). The tie hole (wire + 0.4 mm) counts whether it is cut in the shaft's
+     * the room (steel; its inner radius; at the tie hole, less the hole: netModulus). The
+     * checks a bigger output shaft eases carry grows "b". The tie hole (wire + 0.4 mm) counts whether it is cut in the shaft's
      * solid (p.pulley.tie) or left for the maker to drill. None is sized: the module does
      * not move the wire. */
     let pulley = null;
     if (PR) {
       pulley = {room: PR, wire, far: PR.far, tie: 0, cut: !!p.pulley.tie};
       if (wire) {
-        const bw = brg.b, dS = 2 * sb.rRoot * mm, Z = Math.PI * Math.pow(dS, 3) / 32;
-        const tie = wire.d + 0.4, Zt = Math.max(1e-30, Z - tie * mm * dS * dS / 6);
-        checks.push({name: "Output hub with the wire: bearing pressure", kind: "pulley", stress: bw.press, allow: allowB, sf: allowB / bw.press, exp: 1});
+        const bw = brg.b, dS = 2 * sb.rRoot * mm, Z = netModulus(dS, 0);
+        const tie = wire.d + 0.4, Zt = netModulus(dS, tie * mm);
+        checks.push({name: "Output hub with the wire: bearing pressure", kind: "pulley", stress: bw.press, allow: allowB, sf: allowB / bw.press, exp: 1, grows: "b"});
         let M, Zat, where;
         if (wire.sF !== null) {
           const L1 = wire.s1 - wire.sw, L2 = wire.sw - wire.sF;
           M = wire.F * L1 * L2 / (L1 + L2) * mm; Zat = tie ? Zt : Z; where = tie ? "at the tie hole" : "at the wire";
           const fp = SB.pressure(wire.Ffar, 2 * PR.far.bore * mm, PR.far.land * mm);
-          checks.push({name: "Far end bearing: pressure", kind: "pulley", stress: fp, allow: allowB, sf: allowB / fp, exp: 1});
+          checks.push({name: "Far end bearing: pressure", kind: "pulley", stress: fp, allow: allowB, sf: allowB / fp, exp: 1, grows: "b"});
+          const fb = PR.far.boss, hoopFar = fb ? wire.Ffar / (2 * (fb.rbo - fb.bore) * mm * fb.land * mm) : 0;
+          if (hoopFar > 0) checks.push({name: "Far end boss wall: wire push", kind: "boss", stress: hoopFar, allow: allowB, sf: allowB / hoopFar, exp: 1});
           pulley.farPress = fp;
         } else { M = wire.F * Math.max(0, wire.s1 - wire.sw) * mm; Zat = Z; where = "at the hub"; }
-        const sig = M / Zat, sf = sig > 0 ? SC.STEEL_YIELD / sig : Infinity;
-        checks.push({name: "Output shaft bending " + where, kind: "pulley", stress: sig, allow: SC.STEEL_YIELD, sf, exp: 1});
-        if (tie >= sb.rRoot) flags.push("Tie hole " + (+tie.toFixed(2)) + " mm is half the shaft or more: a thinner wire or a bigger shaft.");
+        const sig = Zat > 0 ? M / Zat : Infinity, sf = sig > 0 ? SC.STEEL_YIELD / sig : Infinity;
+        checks.push({name: "Output shaft bending " + where, kind: "pulley", stress: sig, allow: SC.STEEL_YIELD, sf, exp: 1, grows: "b"});
+        if (tie >= 2 * sb.rRoot) flags.push("Tie hole " + (+tie.toFixed(2)) + " mm is as wide as the shaft's " + (+(2 * sb.rRoot).toFixed(2)) + " mm core: it cuts the shaft in two. A thinner wire or a bigger shaft.");
+        else if (tie >= sb.rRoot) flags.push("Tie hole " + (+tie.toFixed(2)) + " mm is half the shaft or more: a thinner wire or a bigger shaft.");
         if (PR.length < 3 * wire.d) flags.push("Pulley room " + (+PR.length.toFixed(2)) + " mm along the shaft: under 3 wire widths.");
         Object.assign(pulley, {tie, M, bendSf: sf});
       }
@@ -510,7 +534,7 @@
   }
 
   const api = {DEG, ANGLE_MIN, ANGLE_MAX, DELTA_MAX, FACE_MAX, FACE_MIN, FACE_AUTO, BOX_ANGLE, NAMES, WITHIN, SIZED, isBoxAngle, axes, coneAngles, ratioOf, body, geometry, phases,
-               shaftsFor, growShafts, designWithShafts, analyse, stageOf, size, autoDesign, toolFloor, wallOf, coneDistance, search, minSf, sizeGate};
+               netModulus, shaftsFor, growShafts, designWithShafts, analyse, stageOf, size, autoDesign, toolFloor, wallOf, coneDistance, search, minSf, sizeGate};
   root.gbox = root.gbox || {};
   root.gbox.bevel = api;
   if (typeof module !== "undefined") module.exports = api;
