@@ -22,9 +22,14 @@ const MS = () => (typeof module !== "undefined" ? require("../lib/made_shape.js"
 
 /* the outer end's tooth ring of a gear body (bevel_calc.js body): [{phi, r, h}] with phi
  * rising, one turn, starting half a pitch before tooth 0 (centred on phi = 0) */
-function toothLoop(g, make, bl) {
+/* one pitch of the virtual gear's outline, [[x, y]], centred on the tooth at angle 0 */
+function virtualPitch(g, make, bl) {
   const M = MS(), G = M.gear(g.zv, g.m, false, g.x, 1, make && make.method, make && make.tool > 0 ? make.tool : 0, bl || 0);
-  const hp = M.halfPitch(G, G.trim ? 12 : 7), pitch = hp.slice().reverse().map(([x, y]) => [x, -y]).concat(hp.slice(1));
+  const hp = M.halfPitch(G, G.trim ? 12 : 7);
+  return hp.slice().reverse().map(([x, y]) => [x, -y]).concat(hp.slice(1));
+}
+function toothLoop(g, make, bl) {
+  const pitch = virtualPitch(g, make, bl);
   const c = Math.cos(g.delta), t = Math.tan(g.delta), out = [];
   for (let i = 0; i < g.z; i++) {
     for (const [x, y] of pitch) {
@@ -78,6 +83,37 @@ function tube(rings) {
   }
   if (vol < 0) for (let t = 0; t < idx.length; t += 3) { const s = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = s; }
   return {pos, idx, volume: Math.abs(vol)};
+}
+/* Sleeved gear (bevel_calc.js sleeveOf): the shell's outer face is the tooth grown by
+ * the preload squeeze on each flank (backlash less 2 d0 / cos 20 deg on the pitch
+ * circle), and the core is that less t all round, in the virtual gear's plane (the back
+ * cone laid flat): three pitches round the tooth, closed at the axis, eroded
+ * (made_shape.js erode) and read along rays. A ring at scale s (s = 1 the outer end, k
+ * the inner) is the outer one scaled by s, so its core is s x (the outline eroded by
+ * t / s), laid back on the cone. With a lip the core's teeth end t short of the outer
+ * end (scale (R - t) / R), and the shell wraps over that end and down the back face to
+ * r_c - lip, in a recess t deep. Returns {core, shell} as ring lists for tube(). */
+function sleevedRings(g, make, bl, sl, bore, rh, hEnd) {
+  const T = toothLoop(g, make, bl), c = Math.cos(g.delta), tn = Math.tan(g.delta), pitch = virtualPitch(g, make, bl), p = TAU / g.zv;
+  const rot = (pts, a) => pts.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]);
+  const wedge = [[0, 0]].concat(rot(pitch, -p), pitch, rot(pitch, p));
+  const insetAt = d => { const er = MS().erode(wedge, d); return phiV => rayRadius(er, phiV); };
+  const local = phi => (phi - TAU * Math.round(phi * g.z / TAU) / g.z) * c;
+  const t = sl.t, lip = sl.lip > 0 ? sl.lip : 0, k1 = lip ? (g.R - t) / g.R : 1;
+  const coreRing = sc => { const f = insetAt(t / sc); return T.map(q => { const r = sc * f(local(q.phi)) * c, h = sc * (g.R * c + g.rp * tn) - r * tn; return [r * Math.cos(q.phi), r * Math.sin(q.phi), h]; }); };
+  const ring = (rOf, hOf) => T.map(q => { const r = rOf(q), h = hOf(q); return [r * Math.cos(q.phi), r * Math.sin(q.phi), h]; });
+  const boreR = Array.isArray(bore) ? q => rayRadius(bore, q.phi) : () => bore;
+  const grownOut = ring(q => q.r, q => q.h), grownIn = ring(q => g.k * q.r, q => g.k * q.h), coreOut = coreRing(k1), coreIn = coreRing(g.k);
+  const hub = [ring(() => rh, () => g.hPlane), ring(() => rh, () => hEnd), ring(boreR, () => hEnd), ring(boreR, () => g.hFront), ring(() => g.k * g.rc, () => g.hFront)];
+  if (!lip) return {core: [coreOut, ring(() => g.rc, () => g.hPlane)].concat(hub, [coreIn]), shell: [grownOut, grownIn, coreIn, coreOut]};
+  const rLip = Math.max(g.rc - lip, rh + 0.1);
+  const back = [ring(() => g.rc - t, () => g.hPlane - t), ring(() => rLip, () => g.hPlane - t), ring(() => rLip, () => g.hPlane)];
+  return {core: [coreOut].concat(back, hub, [coreIn]), shell: [grownOut, grownIn, coreIn, coreOut].concat(back, [ring(() => g.rc, () => g.hPlane)])};
+}
+function ringsMesh(rings, mat) {
+  const T = tube(rings), geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(T.pos, 3)); geo.setIndex(T.idx); geo.computeVertexNormals();
+  return new THREE.Mesh(geo, mat);
 }
 function gearMesh(g, make, bl, bore, rh, hEnd, mat) {
   const T = tube(gearRings(g, make, bl, bore, rh, hEnd)), geo = new THREE.BufferGeometry();
@@ -278,7 +314,7 @@ function screwMeshes(H, mat) {
   }
   return grp;
 }
-const api = {toothLoop, rayRadius, gearRings, tube, gearMesh, basisOf, shaftMesh, prismY, bandOut, housingHalf, screwMeshes, facetsFor, holeArc, wallHole, FACET_TOL, FACETS_MIN};
+const api = {virtualPitch, toothLoop, rayRadius, gearRings, sleevedRings, ringsMesh, tube, gearMesh, basisOf, shaftMesh, prismY, bandOut, housingHalf, screwMeshes, facetsFor, holeArc, wallHole, FACET_TOL, FACETS_MIN};
 root.gbox = root.gbox || {};
 root.gbox.bevelSolids = api;
 if (typeof module !== "undefined") module.exports = api;

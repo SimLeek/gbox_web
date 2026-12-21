@@ -10,7 +10,7 @@
 (function (root) {
 function mount(page) {
 const TAU = Math.PI * 2, BL = 0.1;
-const G = window.gbox, UN = G.units, MA = G.materials, BV = G.bevel, BH = G.bevelHousing, BS = G.bevelSolids, K = G.designerKit, IS = G.inputShaft, SC = G.screws;
+const G = window.gbox, UN = G.units, MA = G.materials, BV = G.bevel, BH = G.bevelHousing, BS = G.bevelSolids, K = G.designerKit, IS = G.inputShaft, SC = G.screws, SL = G.sleeve;
 const $ = id => page.getElementById(id);
 const showPageError = text => { const bar = $("pageerr"); bar.hidden = false; bar.textContent = "Page error: " + text + ". The numbers below may be stale."; };
 if (typeof window.addEventListener === "function") window.addEventListener("error", e => showPageError(e.message || String(e.error)));
@@ -18,10 +18,10 @@ const NAMES = BV.NAMES;
 const fx = v => String(+v.toFixed(2));
 
 /* ---------- fields: units, locks ---------- */
-const KIND = {dmi: "length", dmo: "length", tin: "torque", tout: "torque", m: "length", h: "length", t: "length", tsf: "plain", ks: "plain", tool: "length", rpm: "speed", mu: "plain",
-              amb: "temp", hcool: "plain", xs: "plain", sa: "angle", shsi: "length", shso: "length", shli: "length", shlo: "length", tgt: "plain", drv: "length", pwd: "length"};
+const KIND = {dmi: "length", dmo: "length", tin: "torque", tout: "torque", m: "length", h: "length", t: "length", tsf: "plain", ks: "plain", kse: "length", tool: "length", rpm: "speed", mu: "plain",
+              amb: "temp", hcool: "plain", xs: "plain", sa: "angle", shsi: "length", shso: "length", shli: "length", shlo: "length", tgt: "plain", drv: "length", pwd: "length", slvt: "length", slvp: "length", slvtol: "length", slvlip: "length"};
 const UNIT = {};
-const LOCK = {tin: false, tout: true, m: false, h: false, t: false, dmi: false, dmo: false, shpi: false, shsi: false, shpo: false, shso: false, drv: false};
+const LOCK = {tin: false, tout: true, m: false, h: false, t: false, dmi: false, dmo: false, shpi: false, shsi: false, shpo: false, shso: false, drv: false, slvp: false, ks: false, kse: false};
 const PAIRS = {tin: "tout", tout: "tin"};
 function setLock(f, on) {
   LOCK[f] = on;
@@ -52,6 +52,9 @@ function fillSelects() {
   $("gmat").innerHTML = Object.keys(MA.MATERIALS).map(n => opt(n, n, n === "PETG (Ultimaker)")).join("");
   $("gmat").value = "PETG (Ultimaker)";
   $("scr").innerHTML = '<option value="">auto</option>' + SC.SCREWS.map(s => opt(s.name, s.name)).join("");
+  const sleeves = Object.keys(SL.SLEEVE_MATERIALS), cur = $("slvmat").value;
+  $("slvmat").innerHTML = sleeves.map(n => opt(n, n + (SL.SLEEVE_MATERIALS[n].est.length ? " (est.)" : ""))).join("");
+  $("slvmat").value = sleeves.includes(cur) ? cur : SL.DEFAULT_SLEEVE;
   for (const id of ["shpi", "shpo"]) $(id).innerHTML = Object.keys(IS.PROFILES).map(k => opt(k, IS.PROFILES[k].name)).join("");
   if (!$("lay").value) $("lay").value = "pair";
   if (!$("make").value) $("make").value = "print";
@@ -81,19 +84,31 @@ function inputs() {
   if (box && !BV.isBoxAngle(angle)) layErrs.push("Box needs 90 deg: its four cones only close the loop at 90.");
   const pul = $("pul").checked, wire = pul ? val("pwd") : 1;
   if (pul && !(wire > 0)) layErrs.push("Wire: over 0 mm.");
+  /* output sleeve */
+  const slv = $("slv").checked, slvErrs = [];
+  $("slvrow").hidden = !slv;
+  let sleeve = null;
+  if (slv) {
+    const st = val("slvt"), sp = LOCK.slvp ? val("slvp") : 0, stol = val("slvtol"), lip = val("slvlip");
+    if (!(st > 0)) slvErrs.push("Sleeve: over 0 mm.");
+    if (!(sp >= 0) || !(stol >= 0) || !(lip >= 0 || lip === undefined)) slvErrs.push("Preload, print error and lip: 0 mm or more.");
+    if (!slvErrs.length) sleeve = {mat: SL.resolveSleeve($("slvmat").value), t: st, preload: sp > 0 ? sp : 0, tol: stol, lip: lip > 0 ? lip : 0};
+  }
+  bar("slverr", slvErrs);
   bar("designerr", errs); bar("layerr", layErrs);
   $("ksbox").hidden = !box;
   $("pulrow").hidden = !pul; $("pulf").hidden = !pul; $("pofl").hidden = box;
   const gearMat = MA.resolve($("gmat").value), rpm = val("rpm"), mu = $("oil").checked && !String($("mu").value).trim() ? 0.04 : val("mu");
   const tool = val("tool"), method = $("make").value, md = maxDiameters();
-  const p = {zIn, zOut, angle, box, m: val("m") || 1, b: val("h") || 6, t: val("t") || 2, target: val("tsf") || 1.5, loadShare: val("ks") || 1.3,
+  const p = {zIn, zOut, angle, box, m: val("m") || 1, b: val("h") || 6, t: val("t") || 2, target: val("tsf") || 1.5, loadShare: LOCK.ks ? val("ks") : null, loopError: LOCK.kse ? val("kse") : null,
              nearTip: $("tip").checked, gearMat, rpm: rpm > 0 ? rpm : 0, mu: mu > 0 ? mu : 0, ambient: Number.isFinite(val("amb")) ? val("amb") : 25, heatLimit: gearMat.heat,
              housingH: val("hcool") > 0 ? val("hcool") : 0, make: {method, tool: tool > 0 ? tool : 0}, smallestWall: 0, maxIn: md.maxIn, maxOut: md.maxOut,
              shaftIn: {kind: LOCK.shpi ? $("shpi").value : null, size: LOCK.shsi ? val("shsi") : null},
              shaftOut: {kind: LOCK.shpo ? $("shpo").value : null, size: LOCK.shso ? val("shso") : null},
+             sleeve,
              pulley: pul ? {top: $("pot").checked, bottom: $("pob").checked, front: !box && $("pof").checked, bearing: $("pfar").checked, wire: wire > 0 ? wire : 1, tie: $("ptie").checked} : null};
   if (LOCK.tout) p.Tout = val("tout", true); else p.Tin = val("tin", true);
-  return {p, ok: !errs.length && !layErrs.length && (p.Tout > 0 || p.Tin > 0)};
+  return {p, ok: !errs.length && !layErrs.length && !slvErrs.length && (p.Tout > 0 || p.Tin > 0)};
 }
 
 /* ---------- size, shift, box ---------- */
@@ -108,7 +123,8 @@ function sizeDesign() {
   p.x1 = p.autoShift ? 0 : val("xs") || 0;
   const choice = {screw: $("scr").value || null, insert: $("ins").checked, driver: LOCK.drv ? val("drv") : null};
   let q = null, a = null, H = null, wall = null;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
+    let moved = false;
     /* first pass: the shafts sized with the gears (a bigger shaft can beat bigger gears);
      * later passes keep those shafts as minimums */
     const pi = wall ? Object.assign({}, p, {t: wall}) : p, lock = {m: LOCK.m, b: LOCK.h, t: LOCK.t || !!wall};
@@ -118,7 +134,7 @@ function sizeDesign() {
     /* shafts again for the torques the sized design really takes */
     const shafts = BV.shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa);
     if (shafts.a.size !== q.shafts.a.size || shafts.b.size !== q.shafts.b.size || shafts.a.kind !== q.shafts.a.kind || shafts.b.kind !== q.shafts.b.kind) {
-      q = Object.assign({}, q, {shafts}); a = BV.analyse(q);
+      q = Object.assign({}, q, {shafts}); p.shafts = shafts; a = BV.analyse(q); moved = true;
     }
     /* at this wall and module, any unlocked shaft whose own checks (hub bearing, the
      * wire's bend) still fail grows to the smallest that passes, and stays at least that */
@@ -127,19 +143,24 @@ function sizeDesign() {
       if (grow.a) p.shaftIn = Object.assign({}, p.shaftIn, {min: grow.a});
       if (grow.b) p.shaftOut = Object.assign({}, p.shaftOut, {min: grow.b});
       q = Object.assign({}, q, {shaftIn: p.shaftIn, shaftOut: p.shaftOut});
-      q.shafts = BV.shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa); p.shafts = q.shafts; a = BV.analyse(q);
+      q.shafts = BV.shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa); p.shafts = q.shafts; a = BV.analyse(q); moved = true;
     }
     /* the box screws; the walls thicken to hold them and their driver holes, and the
      * gears are sized again at that wall (it moves the bearings a little) */
     H = BH.design(a.layout, a.Fsep, q.target, yieldPa, choice);
-    if (LOCK.t || H.screws.wallNeeded <= q.t + 1e-9) break;
-    wall = Math.ceil(100 * H.screws.wallNeeded - 1e-9) / 100;
+    /* new shafts can tip a check under the target: size the gears again round them */
+    const settled = !moved || BV.minSf(a, BV.sizeGate) >= q.target - 1e-9;
+    if ((LOCK.t || H.screws.wallNeeded <= q.t + 1e-9) && settled) break;
+    if (!LOCK.t && H.screws.wallNeeded > q.t + 1e-9) wall = Math.ceil(100 * H.screws.wallNeeded - 1e-9) / 100;
   }
   if (!LOCK.drv) show("drv", H.screws.driver);
   show("xs", q.x1); $("xo").value = fx(-q.x1);
   if (!LOCK.h) show("h", q.b);
   if (!LOCK.m) show("m", q.m);
   if (!LOCK.t) show("t", q.t);
+  if (q.box && !LOCK.ks) show("ks", a.Ks);
+  if (q.box && !LOCK.kse) show("kse", a.share.loopError);
+  if (a.sleeve && !LOCK.slvp) show("slvp", a.sleeve.preload);
   if (LOCK.tout) show("tin", a.torqueIn); else show("tout", a.torqueOut);
   for (const [k, sh] of [["i", q.shafts.a], ["o", q.shafts.b]]) {
     if (!LOCK["shp" + k]) $("shp" + k).value = sh.kind;
@@ -185,6 +206,7 @@ function renderStrength() {
     holeErrs.push(...a.flags.filter(f => /^Tie hole/.test(f)));
   }
   bar("sizeerr", sizeErrs); bar("holeerr", holeErrs);
+  if (S) bar("slverr", S.result.sleeve ? S.result.sleeve.problems : []);
   const notes = S ? S.housing.notes : [];
   $("holenote").hidden = !notes.length; $("holenote").textContent = notes.join(" ");
   if (!S) { ul.innerHTML = "<li><span>Needs valid teeth, angle and torque.</span><span></span></li>"; return; }
@@ -199,6 +221,14 @@ function renderStrength() {
     ["Shafts in / out", S.shafts.a.name + " " + mm(S.shafts.a.size) + " / " + S.shafts.b.name + " " + mm(S.shafts.b.size)],
     ["Box screws", sc.n + " x " + sc.s.name + (sc.length ? " x " + sc.length + " mm" : "") + ", driver &#x2300; " + fx(sc.driver) + " mm, SF " + UN.fmt(sc.sf, 3)]
   ];
+  const sv = a.sleeve;
+  if (sv) {
+    const est = sv.mat.est.filter(k => k !== "K" && k !== "strainLim");
+    rows.push(['<span class="tip" title="Elastomer shell on the output\'s teeth, squeezed on both flanks: no play there until one flank lifts off. Hysteresis: (1 - rebound) of each squeeze turns to heat">Output sleeve</span>',
+      sv.mat.name + ", " + mm(sv.t) + ", preload " + UN.fmt(sv.preload, 2) + " mm" + (sv.auto ? " (auto)" : "") + (sv.lip ? ", lip " + mm(sv.lip) : ", no lip") +
+      "<br><small>core bends x" + UN.fmt(sv.core.factor, 3) + "; hysteresis " + UN.fmt(sv.hysW, 3) + " W, rubbing " + UN.fmt(sv.dragW, 3) + " W" +
+      (est.length ? '<br><span class="mid">estimated: ' + est.join(", ") + "</span>" : "") + "</small>"]);
+  }
   const pu = a.pulley;
   if (pu && pu.wire) {
     rows.push(['<span class="tip" title="Shaft length free for the wire, between the guard walls">Pulley room</span>', mm(pu.room.length) + " long, " + (pu.far.bearing ? "far end in " + (pu.far.kind === "idler" ? "idler d" : "a far boss") : "far end free")]);
@@ -217,7 +247,7 @@ function initModel() {
   scene = new THREE.Scene();
   const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
   mats = {a: mk(0xe2a400), b: mk(0xf4f6f8), c: mk(0xc9a227), d: mk(0xdfe3e7), top: mk(0x8c97a3, {transparent: true}), bottom: mk(0x5b6b7c, {transparent: true}),
-          shaft: mk(0x9aa3ab, {metalness: 0.6}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), wire: mk(0x7c3aed)};
+          shell: mk(0xe06aa0, {transparent: true, opacity: 0.7, roughness: 0.8, metalness: 0}), shaft: mk(0x9aa3ab, {metalness: 0.6}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), wire: mk(0x7c3aed)};
 }
 function initScene() {
   const view = $("view");
@@ -262,7 +292,13 @@ function build() {
     const g = a.gears[k], B = P.bosses[NAMES[k]], F = BH.frameOf(g.u);
     const holder = new THREE.Group(), spin = new THREE.Group(), shaftHolder = new THREE.Group(), shaftSpin = new THREE.Group();
     holder.quaternion.setFromRotationMatrix(BS.basisOf(F)); shaftHolder.quaternion.copy(holder.quaternion);
-    const gearM = BS.gearMesh(g, q.make, BL * q.m, boreOf(k), B.rh, B.hubEnd, mats[k]);
+    let gearM, shellM = null;
+    if (k === "b" && a.sleeve) {
+      /* the shell as printed, free: grown by its squeeze on each flank */
+      const R = BS.sleevedRings(g, q.make, BL * q.m - 2 * a.sleeve.preload / Math.cos(20 * Math.PI / 180), a.sleeve, boreOf(k), B.rh, B.hubEnd);
+      gearM = BS.ringsMesh(R.core, mats[k]); shellM = BS.ringsMesh(R.shell, mats.shell);
+      spin.add(shellM);
+    } else gearM = BS.gearMesh(g, q.make, BL * q.m, boreOf(k), B.rh, B.hubEnd, mats[k]);
     spin.add(gearM); holder.add(spin); parts.gears.add(holder);
     let shaftM = null;
     if (k === "a" || k === "b") {
@@ -271,7 +307,7 @@ function build() {
       shaftM = BS.shaftMesh(sh.outline, h0, h1, mats.shaft, tied ? {at: tied.wire.sw, d: tied.tie} : null);
       shaftSpin.add(shaftM); shaftHolder.add(shaftSpin); parts.shafts.add(shaftHolder);
     }
-    parts.gearList[k] = {spin, shaftSpin, gear: gearM, shaft: shaftM};
+    parts.gearList[k] = {spin, shaftSpin, gear: gearM, shell: shellM, shaft: shaftM};
   }
   /* the wire: from the pulley out through each opening (not exported) */
   parts.wire = new THREE.Group();
@@ -360,6 +396,7 @@ function stlParts() {
   const add = (file, material, objs, f) => { const m = meshes(objs); if (m.length) list.push({file, folder: f || folder, material, meshes: m}); };
   const files = {a: "input_gear", b: "output_gear", c: "idler_c", d: "idler_d"};
   for (const k of Object.keys(parts.gearList)) add(files[k], gearName, [parts.gearList[k].gear]);
+  if (parts.gearList.b.shell) { const sm = S.result.sleeve.mat; add("output_sleeve", sm.name, [parts.gearList.b.shell], sm.cast ? "cast" : "printed"); }
   add("box_top", gearName, [parts.top]);
   add("box_bottom", gearName, [parts.bottom]);
   if (parts.gearList.a.shaft) add("shaft_in", "Steel", [parts.gearList.a.shaft], "metal");
@@ -393,6 +430,8 @@ function assemblyHtml() {
   }
   if (box && !pu) steps.push("Put a pin through each idler's hole if you want one; each idler turns on its own hub in its boss either way.");
   if (box && pu) steps.push("Idler c may take a pin in its hole. Idler d's hole takes the output shaft's far end.");
+  const sv = S && S.result.sleeve;
+  if (sv) steps.push("Stretch the sleeve over the output gear's teeth" + (sv.lip ? ", its lip into the recess on the back face" : ", glued or printed on (no lip)") + ".");
   steps.push("Lay the bottom half on its outer face and set each gear's hub in its half bore, teeth meshed, back faces on the boss ends" + (pu ? ", the output shaft through the guard walls" + (pu.far.kind === "boss" ? " and into the far boss" : "") : "") + ".");
   if (pu) steps.push("Tie the wire through the tie hole, wrap it on the shaft and lead it out through the " + pu.room.openings.map(o => o.side).join(" or ") + " opening.");
   steps.push("Oil the teeth and the hubs.");
@@ -424,7 +463,7 @@ function exportStl() {
 
 /* ---------- save, restore, refresh ---------- */
 const INPUTS = ["tgt", "dmi", "dmo", "lo", "hi", "fs", "cnt", "wt", "sa", "lay", "tin", "tout", "m", "h", "t", "tsf", "ks", "make", "tool", "rpm", "mu", "oil", "amb", "hcool",
-                "gmat", "tip", "zi", "zo", "xs", "xbest", "scr", "drv", "ins", "shpi", "shsi", "shli", "shpo", "shso", "shlo", "pul", "pfar", "pwd", "pot", "pob", "pof", "ptie", "spd"];
+                "gmat", "tip", "zi", "zo", "xs", "xbest", "scr", "drv", "ins", "shpi", "shsi", "shli", "shpo", "shso", "shlo", "pul", "pfar", "pwd", "pot", "pob", "pof", "ptie", "slv", "slvmat", "slvt", "slvp", "slvtol", "slvlip", "kse", "spd"];
 function savedState() { const o = {}; for (const i of INPUTS) o[i] = $(i).type === "checkbox" ? $(i).checked : $(i).value; o.locks = LOCK; o.units = UNIT; return o; }
 function save() { try { localStorage.setItem("bevel", JSON.stringify(savedState())); } catch (e) { /* storage off */ } }
 function restore() {

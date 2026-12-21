@@ -1,5 +1,5 @@
 /* Bevel only: the bevel designer's markup (its own fields: shaft angle, pair or box, input
- * and output teeth, shafts in and out). Its style is lib/designer_style.js, as the other
+ * and output teeth, shafts in and out, pulley, output sleeve). Its style is lib/designer_style.js, as the other
  * designers'; the boxes follow theirs. bevel_page.js puts both in a shadow root. */
 "use strict";
 (function (root) {
@@ -95,7 +95,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
       <div class="row">
         ${field("t", "Wall", "Box wall. Auto: 1.5 modules (1.2 to 3 mm), thicker where the screws and their driver holes need it", "2 mm", false)}
         ${field("tsf", "Target SF", "Safety factor = limit / stress. 1.5 = 50% margin", "1.5")}
-        <span id="ksbox">${field("ks", "Load sharing, x", "Box: busiest mesh's load vs an even half. 1 = even, 2 = one path takes it all. Sleeves on a and c could even it", "1.3")}</span>
+        <span id="ksbox">${field("ks", "Load sharing, x", "Box: the busier path's load vs an even half. 1 = even, 2 = one path takes it all. Auto: from the meshes' and sleeve's give and the loop error. The direct path (1 mesh) is stiffer than the long way round (3)", "", false)}${field("kse", "Loop error, mm", "Box: error round the four meshes, so one path closes first. Auto: 0.05 mm printed, 0.01 mm milled", "", false)}</span>
       </div>
       <div class="row">
         <label><span class="tip" title="Print: the nozzle rounds tooth tips. CNC: the end mill fills tooth roots">Made by</span><select id="make"><option value="print" selected>Print</option><option value="cnc">CNC</option><option value="print+cnc">Print, then CNC</option></select></label>
@@ -112,6 +112,21 @@ const html = `<div id="pageerr" class="err" hidden></div>
       </div>
       <label>Material<select id="gmat"></select></label>
       <label class="chk"><input id="tip" type="checkbox" checked> <span class="tip" title="On: tooth load at the tip (worst case)">Tip load</span></label>
+    </fieldset>
+    <fieldset><legend>Output sleeve</legend>
+      <div id="slverr" class="err" hidden></div>
+      <label class="chk"><input id="slv" type="checkbox"> <span class="tip" title="Elastomer shell on the output gear's teeth (the slow, high torque side), squeezed on both flanks: no play there, and the input's flank meets a soft layer. The output prints thinner by the shell">Sleeve</span></label>
+      <div id="slvrow" hidden>
+        <label>Material<select id="slvmat"></select></label>
+        <div class="row">
+          ${field("slvt", "Sleeve, mm", "Shell thickness on each flank. At least one nozzle line", "0.4")}
+          ${field("slvp", "Preload, mm", "Squeeze on each flank when assembled. Auto: the least that keeps both flanks touching at the working torque", "", false)}
+        </div>
+        <div class="row">
+          ${field("slvtol", "Print error, mm", "Pitch and profile error of your printed parts. The squeeze swings by this much", "0.05")}
+          ${field("slvlip", "Lip, mm", "Shell runs on over the back face, this far down from the tooth roots, in a recess as deep as the shell, to hold it on. 0 = no lip (glue or print it on). At least 2 x the shell", "2")}
+        </div>
+      </div>
     </fieldset>
     <fieldset><legend>Teeth</legend>
       <div id="designerr" class="err" hidden></div>
