@@ -1,0 +1,91 @@
+/* Joint only: the oval wrist joint's parts as exact solids (lib/kernel.js, manifold-3d),
+ * from what joint_calc.js design() returns. Each part is built from primitives joined and
+ * cut (CSG), ready to move to OpenCascade later:
+ *   head:   the oval tube with its half-ellipsoid dome (one profile turned round z, then
+ *           squeezed in y to the oval), the line and tie ears, less the tube's bore above the
+ *           dome and every ear's holes;
+ *   socket: the oval tube to the rim, its tie and guide ears, less the socket's hollow (the
+ *           running ellipsoid grown by the gap), the bore under its floor (sized to bend) and
+ *           the holes;
+ *   cap:    (with a cap) the shell between the socket's hollow and the running surface,
+ *           up to the rim.
+ * Curves are flats within lib/facets.js's FACET_TOL of the true surface. Outer surfaces
+ * have their corners on the true surface (flats a hair inside); hollows and holes are grown
+ * so their flats lie on or outside it (corners at r / cos(pi / n), or the semi-axes grown
+ * by FACET_TOL), so nothing is ever undersize.
+ * No DOM; the page turns the meshes into three.js meshes. */
+"use strict";
+(function (root) {
+const FA = typeof module !== "undefined" ? require("../lib/facets.js") : root.gbox.facets;
+const KN = typeof module !== "undefined" ? require("../lib/kernel.js") : root.gbox.kernel;
+const DEG = 180 / Math.PI;
+/* points and vectors for manifold's binding, which takes them as arrays it tests with
+ * instanceof Array: built with the page's own Array (Array.of), so code run in another
+ * realm (the node tests' vm) passes them too */
+const V = (...n) => Array.of(...n);
+
+function build(w, S) {
+  const {Manifold, CrossSection} = w, sc = KN.scope(), k = sc.keep, g = S.geo, tol = FA.FACET_TOL;
+  const halfProfile = (A, C) => Math.max(6, Math.ceil(FA.facetsFor(Math.max(A, C)) / 2));
+  /* an ellipsoid, semi-axes A (x), B (y), C (z), centre z = zc */
+  const ellipsoid = (A, B, C, zc) => {
+    const n = halfProfile(A, C), prof = [];
+    for (let i = 0; i <= n; i++) { const t = Math.PI * i / n; prof.push(V(A * Math.sin(t), zc - C * Math.cos(t))); }
+    return k(k(Manifold.revolve(k(new CrossSection([prof])), FA.facetsFor(A))).scale(V(1, B / A, 1)));
+  };
+  /* an oval prism from z0 to z1; hole: corners grown so its flats sit on the oval */
+  const ovalPrism = (A, B, z0, z1, hole) => {
+    const n = FA.facetsFor(Math.max(A, B)), f = hole ? 1 / Math.cos(Math.PI / n) : 1;
+    const cs = k(k(CrossSection.circle(1, n)).scale(V(A * f, B * f)));
+    return k(k(Manifold.extrude(cs, z1 - z0)).translate(V(0, 0, z0)));
+  };
+  /* the head's outer: a quarter ellipse up from the tip, then the tube's side to zTop */
+  const domedTube = () => {
+    const n = Math.max(3, Math.ceil(halfProfile(g.a, g.c) / 2)), prof = [V(0, 0)];
+    for (let i = 1; i <= n; i++) { const t = Math.PI / 2 * i / n; prof.push(V(g.a * Math.sin(t), g.c - g.c * Math.cos(t))); }
+    prof.push(V(g.a, g.zTop), V(0, g.zTop));
+    return k(k(Manifold.revolve(k(new CrossSection([prof])), FA.facetsFor(g.a))).scale(V(1, g.b / g.a, 1)));
+  };
+  /* an ear's box, turned to its angle */
+  const earBox = e => k(k(k(Manifold.cube(V(e.r1 - e.r0, e.w, e.z1 - e.z0))).translate(V(e.r0, -e.w / 2, e.z0))).rotate(V(0, 0, e.th * DEG)));
+  /* a round hole of diameter d along the ear's z, u (outward) or v (across), as the calc
+   * gives it; corners at r / cos(pi / n) so it is never undersize */
+  const hole = (e, h) => {
+    const r = h.d / 2, n = FA.facetsFor(r), R = FA.holeRadius(r);
+    let m;
+    if (h.axis === "z") { const z0 = Math.min(h.z0, h.z1), z1 = Math.max(h.z0, h.z1); m = k(k(Manifold.cylinder(z1 - z0, R, R, n)).translate(V(h.u, h.v, z0))); }
+    else if (h.axis === "u") m = k(k(k(Manifold.cylinder(h.u1 - h.u0, R, R, n)).rotate(V(0, 90, 0))).translate(V(h.u0, h.v, h.z)));
+    else m = k(k(k(Manifold.cylinder(h.v1 - h.v0, R, R, n)).rotate(V(-90, 0, 0))).translate(V(h.u, h.v0, h.z)));
+    if (h.round) {
+      const ends = h.axis === "u" ? [V(h.u0, h.v, h.z), V(h.u1, h.v, h.z)] : [V(h.u, h.v0, h.z), V(h.u, h.v1, h.z)];
+      for (const p of ends) m = k(Manifold.union([m, k(k(Manifold.sphere(R, n)).translate(p))]));
+    }
+    return k(m.rotate(V(0, 0, e.th * DEG)));
+  };
+  const holesOf = ears => ears.flatMap(e => e.holes.map(h => hole(e, h)));
+  const headEars = S.lines.map(l => l.ear).concat(S.ties.map(t => t.head));
+  const socketEars = S.lines.map(l => l.guide).concat(S.ties.map(t => t.base));
+
+  let head = k(Manifold.union([domedTube()].concat(headEars.map(earBox))));
+  head = k(Manifold.difference([head, ovalPrism(g.a - g.t, g.b - g.t, g.c, g.zTop + 1, true)].concat(holesOf(headEars))));
+
+  let socket = k(Manifold.union([ovalPrism(g.Ao, g.Bo, g.zBot, g.hs)].concat(socketEars.map(earBox))));
+  const hollow = ellipsoid(g.a + g.gap + tol, g.b + g.gap + tol, g.c + g.gap + tol, g.c);
+  socket = k(Manifold.difference([socket, hollow, ovalPrism(g.Ao - g.t, g.Bo - g.t, g.zBot - 1, -g.gap - g.floor, true)].concat(holesOf(socketEars))));
+
+  let cap = null;
+  if (S.cap && g.tc > 0) {
+    const shell = ellipsoid(g.a + g.gap, g.b + g.gap, g.c + g.gap, g.c), run = ellipsoid(g.a + g.gc + tol, g.b + g.gc + tol, g.c + g.gc + tol, g.c);
+    const below = k(k(Manifold.cube(V(4 * g.Ao, 4 * g.Bo, g.hs + g.gap + 1))).translate(V(-2 * g.Ao, -2 * g.Bo, -g.gap - 1)));
+    cap = k(Manifold.difference([k(Manifold.intersection([shell, below])), run]));
+  }
+  const out = {head: KN.meshOf(head), socket: KN.meshOf(socket), cap: cap ? KN.meshOf(cap) : null,
+               volumes: {head: head.volume(), socket: socket.volume(), cap: cap ? cap.volume() : 0}, genus: {head: head.genus(), socket: socket.genus()}};
+  sc.free();
+  return out;
+}
+const api = {build};
+root.gbox = root.gbox || {};
+root.gbox.jointSolids = api;
+if (typeof module !== "undefined") module.exports = api;
+})(typeof window !== "undefined" ? window : globalThis);

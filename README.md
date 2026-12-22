@@ -1,7 +1,7 @@
 # gbox_web
 
 Designs 3D printable gearboxes in the browser: tooth counts, strength, heat, and STL
-files for every part. Three types so far:
+files for every part. Three gearbox types and a first joint so far:
 
 - Split ring (compound planetary): sun 1 drives planet P1 inside a fixed ring 1, and each
   P1 is joined to a planet P2 that drives ring 2. High ratios in one box.
@@ -12,6 +12,10 @@ files for every part. Three types so far:
   cancels the side loads. A screwed box housing, shaft in, shaft out, or a pulley: the
   wire wraps the output shaft in a walled room and leaves by the top, bottom or front.
   An elastomer sleeve on the output gear's teeth, with a lip over its back face.
+- Oval wrist joint: an oval head on a tube end in an oval socket, two ways to turn (flex
+  and side), held in by flex ties and turned by pull lines, each with screw or tie-in
+  anchors. Checks the lines' torque and speed at every angle, the ties' pull back to centre,
+  hold and socket pressure, with an optional Pebax, nylon or PTFE cap.
 
 ## Use it
 

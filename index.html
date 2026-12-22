@@ -90,6 +90,17 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
     <p class="sub">Turns a corner. Pair, or a box of 4.</p>
     <button type="button" class="go" data-open="bevel">Open designer</button>
   </article>
+  <article class="card">
+    <!-- Joint: an oval head (yellow) sitting in a socket cut from a block, seen from the side. -->
+    <svg viewBox="0 0 72 72" width="72" height="72" aria-hidden="true">
+      <path d="M22 8 V34 A14 10 0 0 0 50 34 V8" fill="#ffd84a" stroke="currentColor" stroke-width="2.5"/>
+      <path d="M12 40 H20 A16 9 0 0 0 52 40 H60 V66 H12 Z" fill="currentColor" fill-opacity=".14" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M14 36 L22 20 M58 36 L50 20" stroke="#1f8a4c" stroke-width="2.5"/>
+    </svg>
+    <h2>Wrist joint</h2>
+    <p class="sub">Oval in a socket. Lines turn it, ties hold it.</p>
+    <button type="button" class="go" data-open="joint">Open designer</button>
+  </article>
 </div></main>
 
 <footer class="band sub" style="padding-top:0"><div class="wrap" style="display:flex;gap:20px">
@@ -115,6 +126,11 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
   <div id="bevel-host" class="dlgbody"><p class="sub">Loading</p></div>
 </dialog>
 
+<dialog id="joint" aria-label="Oval wrist joint designer">
+  <div class="dlgbar"><b>Oval wrist joint</b><button type="button" data-close aria-label="Close" title="Close (Esc)">&times;</button></div>
+  <div id="joint-err" class="err" hidden></div>
+  <div id="joint-host" class="dlgbody"><p class="sub">Loading</p></div>
+</dialog>
 <!-- Loaded on first open, in this order (later scripts use earlier ones). The same list
      as split_ring_viewer.html; npm run stamp keeps the ?v= hashes current. -->
 <template id="split-ring-scripts">
@@ -124,7 +140,7 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
-<script src="lib/units.js?v=e47b57ce5c"></script>
+<script src="lib/units.js?v=7323e1155e"></script>
 <script src="lib/materials.js?v=1553c7698f"></script>
 <script src="lib/gear_strength.js?v=a7bf647b7b"></script>
 <script src="lib/housing.js?v=b171bfb5e4"></script>
@@ -156,7 +172,7 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
-<script src="lib/units.js?v=e47b57ce5c"></script>
+<script src="lib/units.js?v=7323e1155e"></script>
 <script src="lib/materials.js?v=1553c7698f"></script>
 <script src="lib/gear_strength.js?v=a7bf647b7b"></script>
 <script src="lib/housing.js?v=b171bfb5e4"></script>
@@ -188,7 +204,7 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
-<script src="lib/units.js?v=e47b57ce5c"></script>
+<script src="lib/units.js?v=7323e1155e"></script>
 <script src="lib/materials.js?v=1553c7698f"></script>
 <script src="lib/gear_strength.js?v=a7bf647b7b"></script>
 <script src="lib/housing.js?v=b171bfb5e4"></script>
@@ -209,13 +225,39 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="lib/sizing.js?v=31b9b90c16"></script>
 <script src="lib/gear_pair.js?v=9eeb6f7d20"></script>
 <script src="lib/shaft_bearings.js?v=2196ce90e5"></script>
+<script src="lib/facets.js?v=fa6c13bc4b"></script>
 <script src="bevel/bevel_housing.js?v=9d3e76f371"></script>
 <script src="bevel/bevel_calc.js?v=3c3726faee"></script>
-<script src="bevel/bevel_solids.js?v=a7a7a6cd43"></script>
+<script src="bevel/bevel_solids.js?v=64b820294f"></script>
 <script src="bevel/bevel_markup.js?v=463e82757d"></script>
-<script src="bevel/bevel_page.js?v=ad1c1c1bf1"></script>
+<script src="bevel/bevel_page.js?v=8188be1259"></script>
 </template>
 
+<!-- The joint designer's scripts: three.js for the view, the shared libraries, the kernel
+     (lib/kernel.js imports manifold-3d itself, on first use), then joint/. -->
+<template id="joint-scripts">
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/exporters/STLExporter.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
+<script src="lib/units.js?v=7323e1155e"></script>
+<script src="lib/materials.js?v=1553c7698f"></script>
+<script src="lib/made_shape.js?v=532fe64a57"></script>
+<script src="lib/make_tools.js?v=422e60153a"></script>
+<script src="lib/stl.js?v=eab4ed65de"></script>
+<script src="lib/sleeve.js?v=62c928cf76"></script>
+<script src="lib/screws.js?v=4372b0b1df"></script>
+<script src="lib/report.js?v=7c446dcdbe"></script>
+<script src="lib/designer_style.js?v=0fbac2d5d0"></script>
+<script src="lib/designer_kit.js?v=472b511507"></script>
+<script src="lib/facets.js?v=fa6c13bc4b"></script>
+<script src="lib/kernel.js?v=64aaf52dc6"></script>
+<script src="joint/joint_calc.js?v=39db8d31fc"></script>
+<script src="joint/joint_solids.js?v=0de6b422a1"></script>
+<script src="joint/joint_markup.js?v=207099ebda"></script>
+<script src="joint/joint_page.js?v=fcee93fd30"></script>
+</template>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -228,7 +270,8 @@ window.addEventListener("error", e => showError($("pageerr"), "Page error: " + (
 const designers = {
   "split-ring": {scripts: "split-ring-scripts", mount: host => window.gbox.splitRingPage.mountIn(host)},
   "planetary": {scripts: "planetary-scripts", mount: host => window.gbox.planetaryPage.mountIn(host)},
-  "bevel": {scripts: "bevel-scripts", mount: host => window.gbox.bevelPage.mountIn(host)}
+  "bevel": {scripts: "bevel-scripts", mount: host => window.gbox.bevelPage.mountIn(host)},
+  "joint": {scripts: "joint-scripts", mount: host => window.gbox.jointPage.mountIn(host)}
 };
 
 /* Adds the template's scripts to the page. async = false runs them in list order while
@@ -271,7 +314,7 @@ for (const name of Object.keys(designers)) {
   dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => { if (location.hash === "#" + name) setHash(""); });
 }
-/* a link to index.html#split-ring (or #planetary, #bevel) opens with that designer up */
+/* a link to index.html#split-ring (or #planetary, #bevel, #joint) opens with that designer up */
 const linked = location.hash.slice(1);
 if (designers[linked]) openDesigner(linked);
 window.gboxSite = {designers, open: openDesigner};

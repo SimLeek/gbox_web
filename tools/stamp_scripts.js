@@ -6,7 +6,7 @@
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const ROOT = path.join(__dirname, "..");
 const PAGES = ["split_ring_viewer.html", "index.html"];
-const SCRIPT = /<script src="((?:lib|split_ring|planetary|bevel)\/[^"?]+\.js)(?:\?v=[0-9a-f]*)?"><\/script>/g;
+const SCRIPT = /<script src="((?:lib|split_ring|planetary|bevel|joint)\/[^"?]+\.js)(?:\?v=[0-9a-f]*)?"><\/script>/g;
 const hashOf = file => crypto.createHash("sha256").update(fs.readFileSync(path.join(ROOT, file))).digest("hex").slice(0, 10);
 const stamped = html => html.replace(SCRIPT, (m, file) => '<script src="' + file + "?v=" + hashOf(file) + '"></script>');
 if (require.main === module) {
