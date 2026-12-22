@@ -1,0 +1,461 @@
+/* Joint only: the oval wrist joint designer's page logic, wired to its own fields
+ * (joint_markup.js). The math is joint_calc.js; the parts are joint_solids.js, built with
+ * lib/kernel.js (manifold-3d, loaded on first use). Shared: lib/units.js, materials.js,
+ * sleeve.js, screws.js, designer_kit.js, report.js, stl.js.
+ * mount(page) wires it to the markup already in page (a shadow root, or a stand-in in the
+ * node tests) and returns its API (the same object as window.jointPage). mountIn(host) puts
+ * the markup in host's shadow root and mounts it there. Needs three.js (OrbitControls,
+ * STLExporter, STLLoader), fflate and the lib/ and joint/ scripts loaded first. */
+(function (root) {
+function mount(page) {
+const G = window.gbox, UN = G.units, MA = G.materials, SL = G.sleeve, SC = G.screws, J = G.joint, JS = G.jointSolids, KN = G.kernel, K = G.designerKit;
+const $ = id => page.getElementById(id);
+const showPageError = text => { const bar = $("pageerr"); bar.hidden = false; bar.textContent = "Page error: " + text + ". The numbers below may be stale."; };
+if (typeof window.addEventListener === "function") window.addEventListener("error", e => showPageError(e.message || String(e.error)));
+const fx = v => String(+(+v).toFixed(2));
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+/* ---------- fields: units, locks ---------- */
+const KIND = {wd: "length", dp: "length", dm: "length", t: "length", rim: "length", gap: "length", tool: "length", rf: "angle", rs: "angle", capt: "length", mu: "plain", tsf: "plain",
+              ld: "length", lb: "force", cd: "length", st: "percent", tmod: "pressure", tbrk: "pressure"};
+const COLS = {angle: "angle", distance: "length", pull: "force", speed: "velocity", span: "length"};
+const UNIT = {};
+const LOCK = {dm: false, t: false, rim: false, tmod: false, tbrk: false};
+function setLock(f, on) {
+  LOCK[f] = on;
+  const b = page.querySelector('button.lock[data-f="' + f + '"]');
+  if (b) { b.setAttribute("aria-pressed", on ? "true" : "false"); b.setAttribute("aria-label", on ? "Locked" : "Auto"); b.title = on ? "Locked" : "Auto"; b.textContent = on ? "\u{1F512}" : "\u{1F513}"; }
+}
+/* a text's value in base units; undefined if empty, null if it does not read */
+function parseText(txt, kind, unitKey) {
+  txt = String(txt || "").trim();
+  if (!txt) return undefined;
+  try {
+    const r = UN.parse(txt, kind);
+    if (!isFinite(r.value)) return null;
+    if (r.unit) UNIT[unitKey] = UN.displayName(kind, r.unit);
+    return r.value;
+  } catch (e) { return null; }
+}
+function val(id, need) {
+  const el = $(id), v = parseText(el.value, KIND[id] || "plain", id);
+  el.classList.remove("badin");
+  if (v === null || (v === undefined && need)) el.classList.add("badin");
+  return v;
+}
+const show = (id, v) => { $(id).value = UN.format(v, KIND[id], UNIT[id], 4); $(id).classList.remove("badin"); };
+const bar = (id, texts) => { const e = $(id), t = texts.filter(Boolean); e.hidden = !t.length; e.textContent = t.join(" "); };
+
+/* ---------- the two lists: each row's raw texts, the source of truth ---------- */
+/* direct drive by default: lines front, back and to each side; ties at the corners */
+const DEFAULT_LINES = () => [0, 90, 180, 270].map(a => ({angle: a + " deg", distance: "", pull: "100 N", speed: "50 mm/s", anchor: "tie"}));
+const DEFAULT_TIES = () => [45, 135, 225, 315].map(a => ({angle: a + " deg", anchor: "tie", span: ""}));
+let LINES = DEFAULT_LINES(), TIES = DEFAULT_TIES();
+const opt = (v, t, sel) => '<option value="' + esc(v) + '"' + (sel ? " selected" : "") + ">" + esc(t) + "</option>";
+const anchorSelect = (id, v) => '<select id="' + id + '" aria-label="Anchor">' + opt("tie", "Tie-in", v === "tie") + opt("screw", "Screw", v === "screw") + "</select>";
+const cell = (id, v, label, ph) => '<input id="' + id + '" type="text" value="' + esc(v) + '" aria-label="' + label + '" inputmode="decimal"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + ">";
+function drawLists() {
+  $("lines").innerHTML = LINES.map((l, i) => '<div class="lrow">' + cell("ln" + i + "a", l.angle, "Angle") + cell("ln" + i + "y", l.distance, "Distance", "auto") +
+    cell("ln" + i + "f", l.pull, "Pull") + cell("ln" + i + "v", l.speed, "Speed") + anchorSelect("ln" + i + "k", l.anchor) +
+    '<button type="button" id="ln' + i + 'del" aria-label="Remove line ' + (i + 1) + '" title="Remove">&times;</button></div><div class="lout" id="ln' + i + 'out"></div>').join("");
+  $("ties").innerHTML = TIES.map((t, j) => '<div class="lrow tie">' + cell("ti" + j + "a", t.angle, "Angle") + anchorSelect("ti" + j + "k", t.anchor) + cell("ti" + j + "s", t.span, "Span", "auto") +
+    '<button type="button" id="ti' + j + 'del" aria-label="Remove tie ' + (j + 1) + '" title="Remove">&times;</button></div><div class="lout" id="ti' + j + 'out"></div>').join("");
+  const wire = (id, set) => { const e = $(id); if (e) e.addEventListener("change", () => { set(e.value); refresh(); }); };
+  LINES.forEach((l, i) => {
+    for (const [k, f] of [["a", "angle"], ["y", "distance"], ["f", "pull"], ["v", "speed"], ["k", "anchor"]]) wire("ln" + i + k, v => { l[f] = v; });
+    $("ln" + i + "del").addEventListener("click", () => { LINES.splice(i, 1); drawLists(); refresh(); });
+  });
+  TIES.forEach((t, j) => {
+    for (const [k, f] of [["a", "angle"], ["k", "anchor"], ["s", "span"]]) wire("ti" + j + k, v => { t[f] = v; });
+    $("ti" + j + "del").addEventListener("click", () => { TIES.splice(j, 1); drawLists(); refresh(); });
+  });
+}
+/* a new row at the widest gap round the limb, like the rest */
+function addAt(list) {
+  const angles = list.map(r => parseText(r.angle, "angle", "lnangle")).filter(a => Number.isFinite(a)).map(a => ((a % 360) + 360) % 360).sort((u, w) => u - w);
+  if (!angles.length) return 0;
+  let best = angles[0] + 180, gap = -1;
+  for (let i = 0; i < angles.length; i++) {
+    const a0 = angles[i], a1 = i + 1 < angles.length ? angles[i + 1] : angles[0] + 360;
+    if (a1 - a0 > gap) { gap = a1 - a0; best = (a0 + a1) / 2; }
+  }
+  return +(best % 360).toFixed(1);
+}
+
+/* ---------- selects ---------- */
+function fillSelects() {
+  $("mat").innerHTML = Object.keys(MA.MATERIALS).map(n => opt(n, n, n === "PETG (Ultimaker)")).join("");
+  $("mat").value = "PETG (Ultimaker)";
+  $("cap").innerHTML = opt("none", "None", true) + J.CAP_NAMES().map(n => opt(n, n)).join("");
+  $("cap").value = "none";
+  $("tmat").innerHTML = Object.keys(SL.SLEEVE_MATERIALS).map(n => opt(n, n + (SL.SLEEVE_MATERIALS[n].est.length ? " (est.)" : ""))).join("");
+  $("tmat").value = SL.DEFAULT_SLEEVE;
+  $("scr").innerHTML = '<option value="">auto</option>' + SC.SCREWS.map(s => opt(s.name, s.name)).join("");
+  if (!$("make").value) $("make").value = "print";
+}
+
+/* ---------- read the page ---------- */
+let S = null;
+function inputs() {
+  const shape = [], motion = [], lnErr = [], tieErr = [];
+  const width = val("wd", true), depth = val("dp", true), gap = val("gap");
+  if (!(width > 0) || !(depth > 0)) shape.push("Width and depth: over 0 mm.");
+  else if (depth > width) shape.push("Depth is the short axis: no more than the width.");
+  if (!(gap >= 0)) shape.push("Gap: 0 mm or more.");
+  const dome = LOCK.dm ? val("dm") : 0, wall = LOCK.t ? val("t") : 0, rim = LOCK.rim ? val("rim") : 0;
+  if (LOCK.dm && !(dome > 0)) shape.push("Dome: over 0 mm, or unlock it.");
+  if (LOCK.t && !(wall > 0)) shape.push("Wall: over 0 mm, or unlock it.");
+  if (LOCK.rim && !(rim > 0)) shape.push("Rim: over 0 mm, or unlock it.");
+  const flexRange = val("rf", true), sideRange = val("rs", true), target = val("tsf") || 1.5;
+  if (!(flexRange > 0 && flexRange < 90) || !(sideRange > 0 && sideRange < 90)) motion.push("Flex and side: over 0, under 90 deg.");
+  const capName = $("cap").value, capT = val("capt");
+  if (capName !== "none" && !(capT > 0)) motion.push("Cap: over 0 mm thick.");
+  const mu = val("mu");
+  if (!(mu >= 0)) motion.push("Friction: 0 or more.");
+  const lineDia = val("ld", true), lineBreak = val("lb");
+  if (!(lineDia > 0)) lnErr.push("Line: over 0 mm.");
+  const lines = [];
+  LINES.forEach((l, i) => {
+    const r = {row: i, anchor: l.anchor === "screw" ? "screw" : "tie"};
+    for (const f of ["angle", "distance", "pull", "speed"]) r[f] = parseText(l[f], COLS[f], "ln." + f);
+    if (r.distance === undefined) r.distance = 0;
+    const bad = ["angle", "distance", "pull", "speed"].filter(f => !Number.isFinite(r[f]) || (f !== "angle" && f !== "distance" && !(r[f] > 0)) || (f === "distance" && r[f] < 0));
+    for (const [k, f] of [["a", "angle"], ["y", "distance"], ["f", "pull"], ["v", "speed"]]) { const e = $("ln" + i + k); if (e) e.classList.toggle("badin", bad.includes(f)); }
+    if (bad.length) lnErr.push("Line " + (i + 1) + ": " + bad.join(", ") + " must be numbers over 0 (distance empty for auto).");
+    else lines.push(r);
+  });
+  const cordDia = val("cd", true), stretch = val("st");
+  if (!(cordDia > 0)) tieErr.push("Cord: over 0 mm.");
+  if (!(stretch >= 0)) tieErr.push("Stretch: 0% or more.");
+  const tieE = LOCK.tmod ? val("tmod") : 0, tieUts = LOCK.tbrk ? val("tbrk") : 0;
+  const ties = [];
+  TIES.forEach((t, j) => {
+    const angle = parseText(t.angle, "angle", "ti.angle"), span = parseText(t.span, "length", "ti.span");
+    const bad = !Number.isFinite(angle) || span === null || (span !== undefined && !(span > 0));
+    for (const k of ["a", "s"]) { const e = $("ti" + j + k); if (e) e.classList.toggle("badin", bad); }
+    if (bad) tieErr.push("Tie " + (j + 1) + ": angle a number, span over 0 mm or empty.");
+    else ties.push({row: j, angle, anchor: t.anchor === "screw" ? "screw" : "tie", span: span > 0 ? span : 0});
+  });
+  if (!ties.length) tieErr.push("At least one tie holds the head in.");
+  bar("shapeerr", shape); bar("motionerr", motion); bar("lnerr", lnErr); bar("tieerr", tieErr);
+  const tool = val("tool");
+  const p = {width, depth, dome: dome > 0 ? dome : 0, wall: wall > 0 ? wall : 0, rim: rim > 0 ? rim : 0, gap: gap >= 0 ? gap : 0.2, cap: capName !== "none" ? {name: capName, t: capT} : null,
+             mat: $("mat").value, make: {method: $("make").value, tool: tool > 0 ? tool : 0.4}, target, flexRange, sideRange, mu: mu >= 0 ? mu : 0.04,
+             lines, lineDia, lineBreak: lineBreak > 0 ? lineBreak : 0, ties, tieMat: $("tmat").value, tieE: tieE > 0 ? tieE : 0, tieUts: tieUts > 0 ? tieUts : 0,
+             cordDia, stretch: (stretch >= 0 ? stretch : 10) / 100, screw: $("scr").value || null, cover: !!$("cover").checked};
+  return {p, ok: !shape.length && !motion.length && !lnErr.length && !tieErr.length};
+}
+
+/* ---------- design ---------- */
+function sizeDesign() {
+  const {p, ok} = inputs();
+  if (!ok) { S = null; return; }
+  S = J.design(p);
+  if (!S.geo || !S.geo.t) { bar("shapeerr", S.problems.shape); S = null; return; }
+  const g = S.geo;
+  if (!LOCK.dm) show("dm", g.c);
+  if (!LOCK.t) show("t", g.t);
+  if (!LOCK.rim) show("rim", g.hs);
+  if (!LOCK.tmod) show("tmod", S.tie.E);
+  if (!LOCK.tbrk) show("tbrk", S.tie.uts);
+  bar("shapeerr", S.problems.shape); bar("lnerr", S.problems.lines); bar("tieerr", S.problems.ties);
+}
+
+/* ---------- lists' outputs, motion and strength ---------- */
+const cls = sf => ({red: "bad", yellow: "mid", ok: "good"})[MA.rate(sf)];
+const Nm = v => UN.format(v, "torque", UNIT.torque, 3);
+const N = v => UN.fmt(v, 3) + " N";
+function renderLists() {
+  LINES.forEach((l, i) => { const o = $("ln" + i + "out"); if (o) o.textContent = ""; });
+  TIES.forEach((t, j) => { const o = $("ti" + j + "out"); if (o) o.textContent = ""; });
+  if (!S) return;
+  for (const r of S.lines) {
+    const o = $("ln" + r.row + "out");
+    if (o) o.textContent = "at " + fx(r.distance) + " mm" + (r.auto ? " (auto)" : "") + ", arm " + fx(r.offset) + " mm: " + Nm(r.torque) + ", " + UN.fmt(r.rpm, 3) + " rpm at centre";
+  }
+  for (const t of S.ties) {
+    const o = $("ti" + t.row + "out");
+    if (o) o.textContent = "span " + fx(t.L0) + " mm" + (t.span > 0 ? "" : " (auto)") + ", cut " + fx(t.Lf) + " mm free; " + N(t.k * (t.L0 - t.Lf)) + " at rest";
+  }
+}
+function renderChecks() {
+  const ul = $("checks");
+  if (!S) { ul.innerHTML = "<li><span>Needs a valid oval, range, lines and ties.</span><span></span></li>"; $("bigt").textContent = "-"; return; }
+  const m = S.motion, g = S.geo, mm = v => fx(v) + " mm";
+  $("bigt").textContent = Nm(Math.min(m.flexUp.torque, m.flexDown.torque));
+  const ok = (good, text) => '<span class="' + (good ? "good" : "bad") + '">' + text + "</span>";
+  const rows = [
+    ['<span class="tip" title="Most torque the lines give at centre, each way, and the turn speed with every line at its speed">Flex: torque, speed</span>', Nm(Math.min(m.flexUp.torque, m.flexDown.torque)) + ", " + UN.fmt(Math.min(m.flexUp.rpm, m.flexDown.rpm), 3) + " rpm"],
+    ["Side: torque, speed", Nm(Math.min(m.sideUp.torque, m.sideDown.torque)) + ", " + UN.fmt(Math.min(m.sideUp.rpm, m.sideDown.rpm), 3) + " rpm"],
+    ['<span class="tip" title="Every angle in the range, every way: the lines\' torque over what the ties and friction take">Lines turn it everywhere</span>', S.lines.length ? ok(S.worstDrive >= 1, S.worstDrive >= 1 ? "yes, " + UN.fmt(S.worstDrive, 3) + "x" : "no") : ok(false, "no lines")],
+    ['<span class="tip" title="With the lines slack, the ties beat friction from the edge in to this angle; nearer centre it stays put">Ties pull back to centre</span>', ok(!S.problems.ties.some(t => /pull it back/.test(t)), S.deadband > 0 ? "to " + fx(S.deadband / J.DEG) + "&deg;" : "all the way")],
+    ['<span class="tip" title="Head pulled straight out: the ties hold it seated to the first, and to the second before a cord reaches its limit">Holds, seated / at limit</span>', N(S.hold.seated) + " / " + N(S.hold.beforeBreak)],
+    ['<span class="tip" title="All lines pulling plus the ties at rest">Socket load</span>', N(S.Nmax)],
+    ['<span class="tip" title="The head rides up as the oval turns; the ties\' stretch from it centres the joint">Most lift</span>', mm(S.maxLift)],
+    ["Rim, floor", mm(g.hs) + " (" + Math.round(100 * g.cover) + "% of dome), " + mm(g.floor)],
+    ["Holes: line, cord", mm(S.holes.line) + ", " + mm(S.holes.cord)]
+  ];
+  if (S.screw) rows.push(["Screws", S.screw.name + ", tapped " + fx(S.screw.tap) + " mm"]);
+  if (S.cap) rows.push(["Cap", esc(S.cap.name) + ", " + S.cap.made + (S.cap.est.length ? ' <span class="mid">est.: ' + S.cap.est.join(", ") + "</span>" : "")]);
+  if (S.tie.est.length) rows.push(["Cord estimates", '<span class="mid">' + S.tie.est.join(", ") + "</span>"]);
+  ul.innerHTML = rows.map(([l, v]) => "<li><span>" + l + "</span><span>" + v + "</span></li>").join("") +
+    S.flags.map(f => '<li><span class="bad">' + esc(f) + "</span><span></span></li>").join("");
+}
+function renderStrength() {
+  const ul = $("strength");
+  if (!S) { ul.innerHTML = "<li><span>Needs a valid design.</span><span></span></li>"; return; }
+  const tgt = S.p.target;
+  const barHtml = sf => { const used = isFinite(sf) && sf > 0 ? 1 / sf : 0; return '<span class="bar"><i class="' + cls(sf) + '" style="width:' + Math.min(100, 100 * used).toFixed(1) + '%"></i><b style="left:' + Math.min(99, 100 / tgt).toFixed(1) + '%"></b></span>'; };
+  ul.innerHTML = S.checks.map(c => "<li><span>" + esc(c.name) + barHtml(c.sf) + '</span><span class="' + cls(c.sf) + '">SF ' + (isFinite(c.sf) ? UN.fmt(c.sf, 3) : "&infin;") + "</span></li>").join("");
+}
+
+/* ---------- 3D model ---------- */
+let renderer = null, scene = null, camera = null, controls = null, mats = {}, parts = {}, playing = false, last = 0, swing = 0, buildNo = 0, built = Promise.resolve(null), lastBuild = null;
+const GROUPS = [["head", "Head"], ["socket", "Socket"], ["cap", "Cap"], ["lines", "Pull lines"], ["ties", "Flex ties"]];
+/* pull lines blue, flex ties green, on the model and their show boxes alike */
+const COLOR = {head: 0xe2a400, socket: 0x5b6b7c, cap: 0xe06aa0, lines: 0x2563eb, ties: 0x16a34a};
+const SHOW = {};
+function initModel() {
+  scene = new THREE.Scene();
+  const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.2, roughness: 0.6}, extra || {}));
+  mats = {head: mk(COLOR.head), socket: mk(COLOR.socket, {transparent: true}), cap: mk(COLOR.cap, {transparent: true}), line: mk(COLOR.lines), tie: mk(COLOR.ties)};
+}
+function initScene() {
+  const view = $("view");
+  renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  view.prepend(renderer.domElement);
+  camera = new THREE.PerspectiveCamera(40, 1, 0.1, 5000);
+  camera.up.set(0, 0, 1);
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.75));
+  const light = new THREE.DirectionalLight(0xffffff, 0.8); light.position.set(1, -1.4, 2.2); scene.add(light);
+  new ResizeObserver(resize).observe(view);
+  const l = $("loading"); if (l) l.remove();
+}
+function resize() {
+  const v = $("view"), w = v.clientWidth, h = v.clientHeight;
+  if (!renderer || !w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+const geometryOf = mesh => {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+  geo.setIndex(new THREE.BufferAttribute(mesh.triangles, 1));
+  geo.computeVertexNormals();
+  return geo;
+};
+/* builds the parts with the kernel (async: it loads on first use); the newest call wins */
+function build() {
+  if (!S || !THREE_OK) return built;
+  const mine = ++buildNo, design = S;
+  built = KN.load().then(w => {
+    if (mine !== buildNo) return null;
+    const P = JS.build(w, design);
+    lastBuild = {S: design, P};
+    if (scene) place(design, P);
+    bar("stlerr", []);
+    return lastBuild;
+  }).catch(e => { if (mine === buildNo) bar("stlerr", ["3D parts did not build: " + (e.message || e) + "."]); return null; });
+  return built;
+}
+function place(design, P) {
+  for (const k in parts) { const o = parts[k]; if (o && o.removeFromParent) o.removeFromParent(); }
+  parts = {};
+  parts.head = new THREE.Group();
+  parts.head.add(new THREE.Mesh(geometryOf(P.head), mats.head));
+  parts.head.matrixAutoUpdate = false;
+  parts.socket = new THREE.Mesh(geometryOf(P.socket), mats.socket);
+  parts.cap = P.cap ? new THREE.Mesh(geometryOf(P.cap), mats.cap) : new THREE.Group();
+  parts.lines = new THREE.Group(); parts.ties = new THREE.Group();
+  const rod = (d, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(d / 2, d / 2, 1, 10), mat); m.matrixAutoUpdate = false; return m; };
+  /* each line or cord: up to three straight runs (wrapped over the head's edge and the rim) */
+  const rods = (n, d, mat, group) => Array.from({length: n}, () => [0, 1, 2].map(() => { const m = rod(d, mat); group.add(m); return m; }));
+  parts.lineRods = rods(design.lines.length, Math.max(0.5, design.p.lineDia), mats.line, parts.lines);
+  parts.tieRods = rods(design.ties.length, design.p.cordDia, mats.tie, parts.ties);
+  for (const [k] of GROUPS) scene.add(parts[k]);
+  const span = Math.max(design.geo.zTop - design.geo.zBot, 2 * design.geo.Ao);
+  if (camera && !camera.userData.placed) { camera.position.set(1.2 * span, -1.6 * span, 0.8 * span); controls.target.set(0, 0, design.geo.c); camera.userData.placed = true; }
+  applyShow(); update();
+}
+function applyShow() { for (const [k] of GROUPS) if (parts[k]) parts[k].visible = SHOW[k] !== false; }
+function showBoxes() {
+  const swatch = k => '<i class="sw" style="background:#' + COLOR[k].toString(16).padStart(6, "0") + '"></i>';
+  $("showparts").innerHTML = GROUPS.map(([k, n]) => '<label><input type="checkbox" data-show="' + k + '"' + (SHOW[k] === false ? "" : " checked") + "> " + swatch(k) + n + "</label>").join("");
+  for (const c of $("showparts").querySelectorAll("input")) c.addEventListener("change", () => { SHOW[c.dataset.show] = c.checked; applyShow(); });
+}
+const matrixOf = (R, t) => new THREE.Matrix4().set(R[0][0], R[0][1], R[0][2], t[0], R[1][0], R[1][1], R[1][2], t[1], R[2][0], R[2][1], R[2][2], t[2], 0, 0, 0, 1);
+/* a rod from a to b */
+function stretchRod(m, a, b) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), L = d.length();
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+  m.matrix.compose(A.clone().add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, Math.max(L, 1e-6), 1));
+}
+/* the head at the view's flex and side angles, lifted out of the socket as it rides up */
+function currentPose() {
+  if (!lastBuild) return null;
+  return J.viewPose(lastBuild.S, +$("vflex").value || 0, +$("vside").value || 0);
+}
+function update() {
+  if (!lastBuild || !parts.head) return;
+  const D = lastBuild.S, T = currentPose(), g = D.geo, ex = +($("expl").value || 0) * (g.zTop - g.zBot) * 0.6, fade = 1 - +($("fade").value || 0);
+  const Tl = {R: T.R, t: [T.t[0], T.t[1], T.t[2] + ex]};
+  parts.head.matrix.copy(matrixOf(Tl.R, Tl.t)); parts.head.matrixWorldNeedsUpdate = true;
+  mats.socket.opacity = fade; mats.cap.opacity = Math.min(1, fade + 0.3);
+  parts.cap.position.z = ex / 2;
+  const lay = (set, path) => set.forEach((m, k) => { m.visible = k + 1 < path.length; if (m.visible) stretchRod(m, path[k], path[k + 1]); });
+  D.lines.forEach((l, i) => lay(parts.lineRods[i], D.lineRoute(Tl, l)));
+  D.ties.forEach((t, j) => lay(parts.tieRods[j], D.tieRoute(Tl, t)));
+  const fl = +$("vflex").value || 0, sd = +$("vside").value || 0, al = Math.atan2(sd, fl), out = Math.hypot(fl, sd) * J.DEG > J.rangeAt(D.p, al) + 1e-9;
+  $("hud").textContent = "Flex " + fx(fl) + " deg, side " + fx(sd) + " deg, lift " + fx(T.lift || 0) + " mm" + (out ? ", past the range" : "");
+}
+function loop(t) {
+  if (!renderer) return;
+  const dt = Math.min(0.1, (t - last) / 1000); last = t;
+  if (playing && lastBuild) {
+    /* round the range's edge, slightly inside it */
+    swing += dt * 0.6;
+    const p = lastBuild.S.p, edge = 0.95 * J.rangeAt(p, swing) / J.DEG;
+    $("vflex").value = String(+(edge * Math.cos(swing)).toFixed(1)); $("vside").value = String(+(edge * Math.sin(swing)).toFixed(1));
+    update();
+  }
+  controls.update(); renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+/* ---------- STL zip ---------- */
+function stlParts() {
+  if (!S) throw new Error("STL files need a valid design.");
+  if (!lastBuild || lastBuild.S !== S) throw new Error("The 3D parts are still building. Try again in a moment.");
+  if (!scene) throw new Error("The 3D library did not load, so there are no part shapes to export.");
+  const keep = {f: $("vflex").value, s: $("vside").value, e: $("expl").value};
+  $("vflex").value = "0"; $("vside").value = "0"; $("expl").value = "0"; update(); scene.updateMatrixWorld(true);
+  const made = MA.MATERIALS[S.p.mat] && MA.MATERIALS[S.p.mat].cnc ? "metal" : S.p.make.method === "cnc" ? "milled_plastic" : "printed";
+  const list = [], meshes = o => { const out = []; o.traverse(c => { if (c.isMesh) out.push(c); }); return out; };
+  list.push({file: "head", folder: made, material: S.p.mat, meshes: meshes(parts.head)});
+  list.push({file: "socket", folder: made, material: S.p.mat, meshes: meshes(parts.socket)});
+  if (S.cap && lastBuild.P.cap) list.push({file: "cap", folder: S.cap.made, material: S.cap.name, meshes: meshes(parts.cap)});
+  K.partsToStl(list, G.stl.check);
+  $("vflex").value = keep.f; $("vside").value = keep.s; $("expl").value = keep.e; update();
+  return list;
+}
+function designData() {
+  const fields = [];
+  for (const fs of page.querySelectorAll ? Array.from(page.querySelectorAll("fieldset")) : []) {
+    const legend = fs.querySelector("legend");
+    for (const el of fs.querySelectorAll("input, select")) {
+      if (!el.id || el.type === "range") continue;
+      const lab = el.closest("label"), label = lab ? lab.textContent : el.getAttribute("aria-label") || el.id;
+      const value = el.type === "checkbox" ? (el.checked ? "yes" : "no") : el.tagName === "SELECT" && el.selectedOptions && el.selectedOptions[0] ? el.selectedOptions[0].textContent : el.value;
+      fields.push({group: legend ? legend.textContent.trim() : "", label: String(label).replace(/\s+/g, " ").trim(), value: String(value), auto: el.id in LOCK && !LOCK[el.id]});
+    }
+  }
+  const errors = ["pageerr", "shapeerr", "motionerr", "lnerr", "tieerr"].filter(i => !$(i).hidden).map(i => $(i).textContent.trim());
+  return {kind: "Joint", title: S ? "oval " + fx(S.p.width) + " x " + fx(S.p.depth) + " mm" : "", exported: new Date().toISOString(),
+          ratio: $("bigt").textContent, fields, checks: $("checks").innerHTML, strength: $("strength").innerHTML, errors, saved: savedState()};
+}
+/* joint only: its own part order */
+function assemblyHtml() {
+  const steps = [];
+  const tieKinds = new Set(S.ties.map(t => t.anchor)), lineKinds = new Set(S.lines.map(l => l.anchor));
+  if (S.cap) steps.push("Press the cap into the socket, its rim level with the socket's rim.");
+  steps.push("Oil the socket" + (S.cap ? " (the cap's inside)" : "") + " and set the head in it, dome down.");
+  if (tieKinds.has("tie")) steps.push("Tie-in ties: push each cord in one end of the U in the socket's side, just below the rim, out the other, and tie it off.");
+  if (tieKinds.has("screw")) steps.push("Screw ties: lay each cord's end in the counterbore in the socket's side, just below the rim, and clamp it under a " + S.screw.name + " screw.");
+  steps.push("Run each cord straight up to its anchor in the head's side at the same angle and fix it there the same way. Its free span, socket anchor to head anchor, is cut " + S.ties.map(t => fx(t.Lf)).join(", ") + " mm (ties 1 on), so it stretches to " + S.ties.map(t => fx(t.L0)).join(", ") + " mm with the head seated.");
+  if (S.p.cover) steps.push("Fit the cover over the ties.");
+  steps.push("Fix each line in its anchor in the head's side, above the ties" + (lineKinds.has("tie") ? ": tie-in, in one end of the U and out the other, then tied" : "") + (lineKinds.has("screw") ? (lineKinds.has("tie") ? "; screw, wrapped under a " : ": wrapped under a ") + S.screw.name + " screw head" : "") + ".");
+  steps.push("Lead the lines straight down the socket's side to their motors (mount: later).");
+  steps.push("Turn the head by hand through its range: it should run smoothly and come back toward centre.");
+  return "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Joint assembly</title></head><body><h1>Oval wrist joint assembly</h1><ol>" +
+    steps.map(s => "<li>" + s + "</li>").join("") + "</ol></body></html>\n";
+}
+function exportStl() {
+  const err = $("stlerr"), msg = $("stlmsg");
+  err.hidden = true; msg.textContent = "";
+  try {
+    if (!window.fflate) throw new Error("The zip library (fflate) did not load. Reload the page.");
+    const list = stlParts(), text = fflate.strToU8, files = K.partFiles(list, text);
+    files["assembly.html"] = text(assemblyHtml());
+    const design = G.report.report(designData());
+    files["design/design.json"] = text(design.json); files["design/design.html"] = text(design.html);
+    const bad = list.filter(p => !p.check.closed || p.check.volume <= 0);
+    if (typeof document !== "undefined" && document.createElement && typeof Blob !== "undefined") {
+      const blob = new Blob([fflate.zipSync(files)], {type: "application/zip"}), a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = "joint_oval_" + fx(S.p.width) + "x" + fx(S.p.depth) + ".zip";
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    }
+    msg.textContent = list.length + " parts, " + (bad.length ? bad.length + " open" : "all closed");
+    if (bad.length) { err.hidden = false; err.textContent = "Not closed solids: " + bad.map(p => p.file).join(", ") + ". A slicer may repair them; check before printing."; }
+    return {list, files};
+  } catch (e) { err.hidden = false; err.textContent = "STL export failed: " + e.message; return null; }
+}
+
+/* ---------- save, restore, refresh ---------- */
+const INPUTS = ["wd", "dp", "dm", "t", "rim", "gap", "mat", "make", "tool", "rf", "rs", "cap", "capt", "mu", "oil", "tsf", "ld", "lb", "tmat", "cd", "st", "tmod", "tbrk", "scr", "cover"];
+function savedState() { const o = {}; for (const i of INPUTS) o[i] = $(i).type === "checkbox" ? $(i).checked : $(i).value; o.lines = LINES; o.ties = TIES; o.locks = LOCK; o.units = UNIT; return o; }
+function save() { try { localStorage.setItem("joint", JSON.stringify(savedState())); } catch (e) { /* storage off */ } }
+function restore() {
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem("joint") || "null"); } catch (e) { o = null; }
+  if (!o) return;
+  for (const i of INPUTS) if (i in o) { if ($(i).type === "checkbox") $(i).checked = !!o[i]; else $(i).value = o[i]; }
+  if (Array.isArray(o.lines)) LINES = o.lines.map(l => Object.assign({}, DEFAULT_LINES()[0], l));
+  if (Array.isArray(o.ties)) TIES = o.ties.map(t => Object.assign({angle: "0 deg", anchor: "tie", span: ""}, t));
+  if (o.locks) for (const f in LOCK) if (f in o.locks) setLock(f, !!o.locks[f]);
+  if (o.units) Object.assign(UNIT, o.units);
+}
+function refresh() {
+  try { sizeDesign(); } catch (e) { S = null; showPageError(String(e.message || e)); }
+  renderLists(); renderChecks(); renderStrength();
+  build();
+  save();
+  return built;
+}
+
+/* ---------- wiring ---------- */
+const THREE_OK = !!(window.THREE && THREE.BufferGeometry);
+fillSelects(); restore(); drawLists(); showBoxes();
+for (const b of page.querySelectorAll ? Array.from(page.querySelectorAll("button.lock")) : []) b.addEventListener("click", () => { setLock(b.dataset.f, !LOCK[b.dataset.f]); refresh(); });
+for (const id of INPUTS) if ($(id)) $(id).addEventListener("change", () => {
+  if (id in LOCK && !LOCK[id]) setLock(id, true);
+  if (id === "oil" || id === "cap") $("mu").value = String(J.frictionOf($("cap").value, $("oil").checked));
+  if (id === "tmat") { setLock("tmod", false); setLock("tbrk", false); }
+  refresh();
+});
+$("lnadd").addEventListener("click", () => {
+  const base = LINES[LINES.length - 1] || DEFAULT_LINES()[0];
+  LINES.push(Object.assign({}, base, {angle: addAt(LINES) + " deg"})); drawLists(); refresh();
+});
+$("tieadd").addEventListener("click", () => { TIES.push({angle: addAt(TIES) + " deg", anchor: "tie", span: ""}); drawLists(); refresh(); });
+$("play").addEventListener("click", () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; });
+$("reset").addEventListener("click", () => { playing = false; $("play").textContent = "Play"; $("vflex").value = "0"; $("vside").value = "0"; update(); });
+for (const id of ["vflex", "vside", "expl", "fade"]) $(id).addEventListener("input", update);
+$("stl").addEventListener("click", exportStl);
+try {
+  if (!(THREE_OK && THREE.OrbitControls)) throw new Error("no library");
+  initModel(); initScene(); resize(); requestAnimationFrame(t => { last = t; loop(t); });
+} catch (e) {
+  renderer = null;
+  const l = $("loading");
+  if (l) l.textContent = "The 3D view could not start in this browser. The checks below still work.";
+}
+if (THREE_OK && !scene) initModel();
+refresh();
+const api = window.jointPage = {refresh, strength: () => S, built: () => built, stlParts, exportStl, designData, assemblyHtml, setLock,
+  lists: () => ({lines: LINES, ties: TIES}), setLists: (lines, ties) => { if (lines) LINES = lines; if (ties) TIES = ties; drawLists(); return refresh(); }};
+return api;
+}
+
+function mountIn(host) {
+  const shadow = host.shadowRoot || host.attachShadow({mode: "open"});
+  const markup = root.gbox.jointMarkup;
+  shadow.innerHTML = "<style>" + markup.css + "</style>" + markup.html;
+  return mount(shadow);
+}
+
+root.gbox = root.gbox || {};
+root.gbox.jointPage = {mount, mountIn};
+if (typeof module !== "undefined") module.exports = root.gbox.jointPage;
+})(typeof window !== "undefined" ? window : globalThis);
