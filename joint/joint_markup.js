@@ -32,7 +32,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
       <div class="hrow"><button id="stl" type="button" class="go" title="One STL file per part, as made, assembled at centre, in mm. Lines, cords and screws left out">&#x2B07; Download STL</button><span id="stlmsg" class="note"></span></div>
       <div id="stlerr" class="err" hidden></div>
       <div class="row">
-        <label><span class="tip" title="Screw anchors: one size for all, in a tapped radial hole. Auto: M2 and up, the smallest that holds at the target SF">Screws</span><select id="scr" aria-label="Screws"></select></label>
+        <label><span class="tip" title="Screw anchors: one size for all, tapped, head flush in a counterbore. Auto: M2 and up, the smallest that holds at the target SF">Screws</span><select id="scr" aria-label="Screws"></select></label>
       </div>
       <p class="note">TODO: the motor and its pulley, screwed to the socket's tube, set each line's pull and speed.</p>
     </fieldset>
@@ -46,7 +46,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
       </div>
       <div class="row">
         ${field("dm", "Dome", "Height of the head's half oval. Auto: half the depth, so flex runs on a circle and side lifts the head to centre it", "", false)}
-        ${field("t", "Wall", "Tube wall. Auto: the thinnest that holds the lines' squeeze and bend, 2 nozzle lines or 1 mm at least", "", false)}
+        ${field("t", "Wall", "Tube wall. Auto: the thinnest that holds the lines' squeeze and bend and fits the anchors cut into it", "", false)}
       </div>
       <div class="row">
         ${field("rim", "Rim", "Socket depth above the head's tip. Auto: the deepest the range clears, the head's tube never resting on it", "", false)}
@@ -80,22 +80,23 @@ const html = `<div id="pageerr" class="err" hidden></div>
         ${field("ld", "Line &#x2300;", "Line diameter. Holes are 0.4 mm over", "0.5 mm")}
         ${field("lb", "Line break", "Your line's rated break, for its SF (15 kg braid ~ 147 N). Empty: not checked", "")}
       </div>
-      <div class="lhead"><span title="Round the limb from the long axis">Angle</span><span title="Out from the limb's axis to the line: its arm at centre">Offset</span><span title="Up the head from the dome's base to the anchor">Dist</span><span>Pull</span><span>Speed</span><span title="Tie-in: a U the line goes through and is tied. Screw: wrapped under a screw head">Anchor</span><span></span></div>
+      <div class="lhead"><span title="Round the limb from the long axis. The line runs on the head's side there, so the oval's radius is its arm">Angle</span><span title="Up the head from the dome's base to the anchor. Empty: auto, just past the ties">Dist</span><span>Pull</span><span>Speed</span><span title="Cut into the head. Tie-in: a U the line goes through and is tied. Screw: wrapped under a flush screw head">Anchor</span><span></span></div>
       <div id="lines" class="list"></div>
       <button id="lnadd" type="button">+ Line</button>
     </fieldset>
     <fieldset><legend>Flex ties</legend>
       <div id="tieerr" class="err" hidden></div>
-      <label><span class="tip" title="The cords between the socket's rim and the head that hold it in and pull it back to centre">Cord</span><select id="tmat"></select></label>
+      <label><span class="tip" title="Cords from the socket's side to the head's side, nearest the joint, that hold it in and pull it back to centre">Cord</span><select id="tmat"></select></label>
       <div class="row">
         ${field("cd", "Cord &#x2300;", "Round cord, or a strip of the same area", "2 mm")}
         ${field("st", "Stretch", "At rest, over its free length", "10 %")}
+        <label class="chk tip" title="A printed or cast sleeve over the ties all round. Lines must anchor past it, or they cross it"><input id="cover" type="checkbox"> Full cover</label>
       </div>
       <div class="row">
         ${field("tmod", "Modulus", "Auto: the cord material's", "", false)}
         ${field("tbrk", "Break", "Break stress. Auto: the cord material's", "", false)}
       </div>
-      <div class="lhead tie"><span>Angle</span><span title="Tie-in: a U, tied or printed in place. Screw: clamped under a screw head">Anchor</span><span title="Free cord, rim to head, at rest. Empty: auto, the shortest that stays under its limit, clears the socket and lets the lines win">Span</span><span></span></div>
+      <div class="lhead tie"><span>Angle</span><span title="Cut into the socket's side and the head's side. Tie-in: a U, tied or printed in place. Screw: clamped under a flush screw head">Anchor</span><span title="Free cord, socket anchor to head anchor, at rest. Empty: auto, the shortest that stays under its limit, clears the hollow and lets the lines win">Span</span><span></span></div>
       <div id="ties" class="list"></div>
       <button id="tieadd" type="button">+ Tie</button>
     </fieldset>
@@ -114,8 +115,9 @@ const html = `<div id="pageerr" class="err" hidden></div>
 </div></section>
 `;
 const LIST_CSS = `
-.lhead,.lrow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) minmax(0,1.3fr) 44px;gap:4px;align-items:center}
+.lhead,.lrow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.3fr) 44px;gap:4px;align-items:center}
 .lhead{font-size:13px;color:var(--soft)}.lhead span{text-decoration:underline dotted;text-underline-offset:3px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px}
 .lhead.tie,.lrow.tie{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr) 44px}
 .lrow input,.lrow select{padding:6px 4px;font-size:14px}
 .lrow button{padding:0;font-size:20px;line-height:1}

@@ -2,11 +2,12 @@
  * from what joint_calc.js design() returns. Each part is built from primitives joined and
  * cut (CSG), ready to move to OpenCascade later:
  *   head:   the oval tube with its half-ellipsoid dome (one profile turned round z, then
- *           squeezed in y to the oval), the line and tie ears, less the tube's bore above the
- *           dome and every ear's holes;
- *   socket: the oval tube to the rim, its tie and guide ears, less the socket's hollow (the
- *           running ellipsoid grown by the gap), the bore under its floor (sized to bend) and
- *           the holes;
+ *           squeezed in y to the oval), less the tube's bore above the dome (none when the
+ *           wall fills it) and the anchors' holes cut into its side;
+ *   socket: the same oval tube up to the rim, less the socket's hollow (the running
+ *           ellipsoid grown by the gap), the bore under its floor (sized to bend) and the
+ *           ties' anchor holes cut into its side;
+ * No tabs: every screw and tie-in point is cut into a part's side.
  *   cap:    (with a cap) the shell between the socket's hollow and the running surface,
  *           up to the rim.
  * Curves are flats within lib/facets.js's FACET_TOL of the true surface. Outer surfaces
@@ -46,32 +47,41 @@ function build(w, S) {
     prof.push(V(g.a, g.zTop), V(0, g.zTop));
     return k(k(Manifold.revolve(k(new CrossSection([prof])), FA.facetsFor(g.a))).scale(V(1, g.b / g.a, 1)));
   };
-  /* an ear's box, turned to its angle */
-  const earBox = e => k(k(k(Manifold.cube(V(e.r1 - e.r0, e.w, e.z1 - e.z0))).translate(V(e.r0, -e.w / 2, e.z0))).rotate(V(0, 0, e.th * DEG)));
-  /* a round hole of diameter d along the ear's z, u (outward) or v (across), as the calc
-   * gives it; corners at r / cos(pi / n) so it is never undersize */
+  /* a round hole of diameter d along z, u (outward from the axis) or v (across), in the
+   * frame turned to the anchor's angle, as the calc gives it; corners at r / cos(pi / n) so
+   * it is never undersize */
   const hole = (e, h) => {
     const r = h.d / 2, n = FA.facetsFor(r), R = FA.holeRadius(r);
     let m;
+    /* a half-circle tunnel of radius h.R in the u-z plane, from the face at u in and back:
+     * a half ring turned into place (x -> along the limb, y -> inward), with a short
+     * straight stub out past the face at each end so the openings cut clean */
+    if (h.axis === "arc") {
+      const ring = k(Manifold.revolve(k(k(CrossSection.circle(R, n)).translate(V(h.R, 0))), FA.facetsFor(h.R + R), 180));
+      const place = V(0, 0, 1, 0, -1, 0, 0, 0, 0, -1, 0, 0, h.u, h.v, h.z, 1);
+      m = k(ring.transform(place));
+      for (const dz of [-h.R, h.R]) m = k(Manifold.union([m, k(k(k(Manifold.cylinder(1.5, R, R, n)).rotate(V(0, 90, 0))).translate(V(h.u - 0.5, h.v, h.z + dz)))]));
+      return k(m.rotate(V(0, 0, e.th * DEG)));
+    }
     if (h.axis === "z") { const z0 = Math.min(h.z0, h.z1), z1 = Math.max(h.z0, h.z1); m = k(k(Manifold.cylinder(z1 - z0, R, R, n)).translate(V(h.u, h.v, z0))); }
     else if (h.axis === "u") m = k(k(k(Manifold.cylinder(h.u1 - h.u0, R, R, n)).rotate(V(0, 90, 0))).translate(V(h.u0, h.v, h.z)));
     else m = k(k(k(Manifold.cylinder(h.v1 - h.v0, R, R, n)).rotate(V(-90, 0, 0))).translate(V(h.u, h.v0, h.z)));
     if (h.round) {
-      const ends = h.axis === "u" ? [V(h.u0, h.v, h.z), V(h.u1, h.v, h.z)] : [V(h.u, h.v0, h.z), V(h.u, h.v1, h.z)];
+      const ends = h.axis === "u" ? [V(h.u0, h.v, h.z), V(h.u1, h.v, h.z)] : h.axis === "z" ? [V(h.u, h.v, h.z0), V(h.u, h.v, h.z1)] : [V(h.u, h.v0, h.z), V(h.u, h.v1, h.z)];
       for (const p of ends) m = k(Manifold.union([m, k(k(Manifold.sphere(R, n)).translate(p))]));
     }
     return k(m.rotate(V(0, 0, e.th * DEG)));
   };
   const holesOf = ears => ears.flatMap(e => e.holes.map(h => hole(e, h)));
-  const headEars = S.lines.map(l => l.ear).concat(S.ties.map(t => t.head));
-  const socketEars = S.lines.map(l => l.guide).concat(S.ties.map(t => t.base));
+  const headAnchors = S.lines.map(l => l.ear).concat(S.ties.map(t => t.head));
+  const socketAnchors = S.ties.map(t => t.base);
 
-  let head = k(Manifold.union([domedTube()].concat(headEars.map(earBox))));
-  head = k(Manifold.difference([head, ovalPrism(g.a - g.t, g.b - g.t, g.c, g.zTop + 1, true)].concat(holesOf(headEars))));
+  const bore = g.headSolid ? [] : [ovalPrism(g.a - g.t, g.b - g.t, g.c, g.zTop + 1, true)];
+  const head = k(Manifold.difference([domedTube()].concat(bore, holesOf(headAnchors))));
 
-  let socket = k(Manifold.union([ovalPrism(g.Ao, g.Bo, g.zBot, g.hs)].concat(socketEars.map(earBox))));
+  let socket = ovalPrism(g.Ao, g.Bo, g.zBot, g.hs);
   const hollow = ellipsoid(g.a + g.gap + tol, g.b + g.gap + tol, g.c + g.gap + tol, g.c);
-  socket = k(Manifold.difference([socket, hollow, ovalPrism(g.Ao - g.t, g.Bo - g.t, g.zBot - 1, -g.gap - g.floor, true)].concat(holesOf(socketEars))));
+  socket = k(Manifold.difference([socket, hollow, ovalPrism(g.Ao - g.t, g.Bo - g.t, g.zBot - 1, -g.gap - g.floor, true)].concat(holesOf(socketAnchors))));
 
   let cap = null;
   if (S.cap && g.tc > 0) {

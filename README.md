@@ -14,7 +14,7 @@ files for every part. Three gearbox types and a first joint so far:
   An elastomer sleeve on the output gear's teeth, with a lip over its back face.
 - Oval wrist joint: an oval head on a tube end in an oval socket, two ways to turn (flex
   and side), held in by flex ties and turned by pull lines, each with screw or tie-in
-  anchors. Checks the lines' torque and speed at every angle, the ties' pull back to centre,
+  anchors cut into each part's side. Checks the lines' torque and speed at every angle, the ties' pull back to centre,
   hold and socket pressure, with an optional Pebax, nylon or PTFE cap.
 
 ## Use it

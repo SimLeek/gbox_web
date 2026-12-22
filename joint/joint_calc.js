@@ -7,7 +7,8 @@
  * the origin; its ellipsoid has semi-axes a (x, half the width), b (y, half the depth) and
  * c (z, the dome's height), centre (0, 0, c). The socket's running surface is the same
  * ellipsoid grown by the clearance; with a cap (a liner in the socket) the socket is grown
- * by the cap's thickness too.
+ * by the cap's thickness too. The socket's outside is the head's oval (a, b), so the two
+ * parts make one smooth limb that lines and cords run straight along.
  *
  * Motion: two turns, like a wrist. Flex turns about x (the oval's long axis), side turns
  * about y. A turn about any axis n in the xy plane is taken about the centre of curvature of
@@ -21,16 +22,21 @@
  * Usable range: an ellipse in angles, flex +- F about x and side +- S about y; any other
  * direction phi_max = 1 / sqrt((cos a / F)^2 + (sin a / S)^2), a the axis angle from x.
  *
- * Pull lines: each from an anchor on the head (angle round the limb, offset from the axis,
- * distance up the head from the dome's base) straight to a guide hole in an ear on the
- * socket's rim, then on down to its motor (mounted later: a TODO). A guide at the rim, like
- * the wrist's retinaculum, keeps a line from swinging past the pivot at the range's edge. Torque = pull x arm,
+ * Pull lines: each from an anchor in the head's side (angle round the limb, distance up the
+ * head from the dome's base; its arm is the oval's radius there), past the ties, straight
+ * down the socket's side to its motor (mounted later: a TODO). Torque = pull x arm,
  * speed = line speed / arm. Lines only pull, so the torque the joint can make toward a
  * direction m is the support function of their zonotope: sum of pull_i x max(0, arm_i(m)).
  *
- * Flex ties: each a cord between an ear on the socket's rim and one on the head, at an
- * angle round the limb, stretched at rest by the set amount. Linear: T = E A (L - L_free) /
- * L_free. An estimate for elastomers, which stiffen and creep at large stretch.
+ * Flex ties: each a cord from an anchor in the socket's side, just below the rim, straight
+ * up to one in the head's side, just above the dome's base, at an angle round the limb,
+ * stretched at rest by the set amount. Nearest the joint, so a full cover over them (a
+ * printed or cast sleeve) never crosses a line. Linear: T = E A (L - L_free) / L_free. An
+ * estimate for elastomers, which stiffen and creep at large stretch.
+ *
+ * Paths: a line or cord runs straight, or, where straight would cut through a part as the
+ * joint turns, wraps over the head's edge (where its side meets the dome) or the rim's outer
+ * edge, taken frictionless: the head feels the pull at its last touch, along the cord.
  *
  * Contact, head on socket (or cap): Hertz elliptical contact of the two ellipsoids at the tip,
  * conforming (the socket's curvature subtracts), with Hamrock and Brewe's closed forms
@@ -40,12 +46,14 @@
  * p_max = 3 W / (2 pi a_x a_y). A patch wider than the socket is held at 1.5 x load / the
  * socket's area. Through a thin cap, Hertz with the cap's modulus is an estimate.
  *
- * Attachments: screw (a radial screw in an ear; the line or cord wraps its shank under the
- * head) or tie-in (a U: two legs from the ear's face joined by a tunnel; the line goes in one
- * leg and out the other and is tied, or a second material prints in place). The legs sit one
- * behind the other, outward, so the ear stays narrow round the limb. The U holds
- * until the cord shears the post between the legs out along two planes: 2 T = 0.577 x yield
- * x 2 x post height x (spacing - hole), so T = 0.577 yield h l. An estimate. */
+ * Attachments, all cut into the head and socket themselves (no tabs to catch on things): a
+ * line or cord runs along the head's outer surface, so the oval's radius at its angle is its
+ * arm. Screw: the line or cord wraps the shank under a screw head sunk flush in a
+ * counterbore. Tie-in: a U, one half-circle tunnel in from the surface and back out; the
+ * line goes in one end and out the other and is tied, or a second material prints in place.
+ * The arc's ends meet the part's side square, one past the other along the limb, the cord
+ * coming from the joint's side. The U holds until the cord tears the skin over the arc
+ * out along two planes: T = 0.577 x yield x the skin's area (see uOf). An estimate. */
 "use strict";
 (function (root) {
 const U = root.gbox || {};
@@ -53,7 +61,6 @@ const need = (file, name) => (typeof module !== "undefined" ? require("../lib/" 
 const MA = need("materials.js", "materials"), SL = need("sleeve.js", "sleeve"), SC = need("screws.js", "screws"), MT = need("make_tools.js", "makeTools");
 const DEG = Math.PI / 180, mm = 1e-3;
 const HOLE_EXTRA = 0.4;           /* a hole for a line or cord: its diameter + this, mm (as the bevel tie hole) */
-const POST = 2, SPACING = 3;      /* tie-in: post height and leg spacing, in hole diameters (least) */
 const DIRS = 24, STEPS = 8;       /* poses: axis directions round the circle, and angles out to the edge */
 /* caps: printed or machined liners. Elastomers from lib/sleeve.js; printed Nylon from
  * lib/materials.js. PTFE, unfilled (makeitfrom.com "Unfilled PTFE"): "0.45 GPa", UTS
@@ -123,7 +130,7 @@ const corners = bx => {
   return out;
 };
 /* how far point q must rise to leave the socket's solid: the base below its rim, less the
- * running surface's hollow, and the socket's ears */
+ * running surface's hollow, and any boxes standing on it */
 function riseOf(q, sk) {
   let d = 0;
   for (let it = 0; it < 8; it++) {
@@ -151,7 +158,7 @@ function headPoints(g) {
   return {dome, neck};
 }
 const socketOf = (g, hs, boxes) => ({A: g.a + g.gc, B: g.b + g.gc, C: g.c + g.gc, zc: g.c, Ao: g.Ao, Bo: g.Bo, hs, boxes: boxes || []});
-/* lift of the dome at every pose, and whether pts (a neck, an ear's corners) ever set it */
+/* lift of the dome at every pose, and whether pts (the head's neck) ever set it */
 function domeLifts(g, poses, sk, dome) { return poses.map(q => liftOf(poseOf(g, q.al, q.phi), dome, sk)); }
 function clears(g, poses, sk, lifts, pts) {
   for (let i = 0; i < poses.length; i++) if (liftOf(poseOf(g, poses[i].al, poses[i].phi), pts, sk) > lifts[i] + 1e-6) return false;
@@ -196,7 +203,78 @@ function design(p) {
   const lines = p.lines.map((l, i) => Object.assign({}, l, {i: l.row !== undefined ? l.row : i, th: l.angle * DEG}));
   const ties = p.ties.map((t, j) => Object.assign({}, t, {j: t.row !== undefined ? t.row : j, th: t.angle * DEG}));
 
-  /* walls: the smallest from tmin that holds the tubes, each way the lines pull */
+  /* ---------- anchors: cut into the head's and the socket's sides, no tabs ----------
+   * The socket's outside is the head's oval, so a line or cord runs straight down one
+   * smooth side at its angle, and the oval's radius there (rHead) is its arm. Ties hold
+   * nearest the joint: each cord from an anchor in the socket's side, e below the rim, to
+   * one in the head's side, e above the dome's base. Lines anchor in the head's side past
+   * the ties and run down the socket's side to their motors (mounted later), so a full
+   * cover over the ties never crosses them. */
+  const rHead = th => ovalRadius(a, b, th);
+  const floorMin = tmin;
+  /* screws: one size for every screw anchor (M2 and up), the smallest that holds each one's
+   * load: a line's pull, or a cord's break (so the cord fails first). Shear in the screw,
+   * and the plastic bearing on 2 diameters of thread */
+  const engageOf = s => 2 * s.d;
+  const screwSf = (s, P) => Math.min(SC.SHEAR_OF_YIELD * SC.STEEL_YIELD * s.As * 1e-6 / P, yieldPa * s.d * engageOf(s) * 1e-6 / P);
+  const screwLoads = lines.filter(l => l.anchor === "screw").map(l => l.pull).concat(ties.filter(tt => tt.anchor === "screw").map(() => cordBreak));
+  let screw = null;
+  if (screwLoads.length) {
+    const named = p.screw ? SC.screwNamed(p.screw) : null, Pmax = Math.max(...screwLoads);
+    screw = named || SC.SCREWS.find(sz => sz.d >= 2 && screwSf(sz, Pmax) >= target) || SC.SCREWS[SC.SCREWS.length - 1];
+  }
+  /* the screw's head and the line or cord under it sit flush, in a counterbore */
+  const cbDia = sz => SC.counterboreDiameter(sz), cbDepth = (sz, cord) => SC.counterboreDepth(sz) + cord;
+  /* a tie-in U: one round arc, a half circle of radius R (to the hole's centre) from the
+   * face in and back out, so a wire threads through with no sharp turn. The cord tears out
+   * through the skin over the arc, shearing two planes each the skin's area between the
+   * hole and the face: A = R^2 asin(z0 / R) - h z0, h the hole's radius, z0 = sqrt(R^2 - h^2).
+   * T = 0.577 x yield x A. R is the smallest from 2 hole widths (skin 1.5 widths deep at the
+   * middle) that holds the load at the target */
+  const arcSkin = (R, h) => { const z0 = Math.sqrt(Math.max(0, R * R - h * h)); return R * R * Math.asin(Math.min(1, z0 / R)) - h * z0; };
+  const uOf = (dh, P) => {
+    const ok = R => tauPa * arcSkin(R, dh / 2) * 1e-6 >= P * target;
+    let R = 2 * dh;
+    if (!ok(R)) { let hi = 2 * R; while (!ok(hi)) hi *= 2; R = smallest(ok, R, hi, 0.005); }
+    R = Math.ceil(R * 100 - 1e-9) / 100;
+    return {R, e: R - dh / 2, capacity: tauPa * arcSkin(R, dh / 2) * 1e-6};
+  };
+  /* an anchor in a part's side at angle th, the line or cord (diameter cord, hole dh)
+   * meeting it at zf: on the head from below, its holes going up the limb; on the socket
+   * from above, going down. A U's legs go in square to the side, one past the other along
+   * the limb, joined by a tunnel along the limb inside the wall; a screw goes in square to
+   * the side, its head in a counterbore */
+  function sideAnchor(part, kind, th, zf, dh, cord, P) {
+    const dir = part === "head" ? 1 : -1, r = rHead(th), edge = edgeOf(dh), out = {part, kind, th, r, zf, dh, P, holes: []};
+    let zFar;
+    if (kind === "screw") {
+      const sz = screw, cbd = cbDia(sz), cbz = cbDepth(sz, cord), zc0 = zf + dir * cbd / 2;
+      out.holes.push({axis: "u", u0: r - cbz, u1: r + 1, v: 0, z: zc0, d: cbd});
+      out.holes.push({axis: "u", u0: r - cbz - engageOf(sz) - 0.5, u1: r - cbz + 0.01, v: 0, z: zc0, d: sz.tap});
+      zFar = zf + dir * cbd;
+      Object.assign(out, {depth: cbz + engageOf(sz) + 0.5, half: cbd / 2 + edge, capacity: screwSf(sz, 1), screw: sz});
+    } else {
+      const U = uOf(dh, P), zm = zf + dir * (U.R + dh / 2);
+      out.holes.push({axis: "arc", u: r, v: 0, z: zm, R: U.R, d: dh});
+      zFar = zm + dir * (U.R + dh / 2);
+      Object.assign(out, {depth: U.R + dh / 2, half: dh / 2 + edge, capacity: U.capacity, post: U.e, arcRadius: U.R, spacing: 2 * U.R});
+    }
+    Object.assign(out, {z0: Math.min(zf, zFar), z1: Math.max(zf, zFar)});
+    out.holdSf = P > 0 ? out.capacity / P : Infinity;
+    return out;
+  }
+
+  for (const l of lines) {
+    l.offset = rHead(l.th);
+    l.torque = l.pull * l.offset * mm;                         /* N m */
+    l.rpm = l.speed / l.offset * 60 / (2 * Math.PI);
+    l.auto = !(l.distance > 0);
+  }
+  const tieLoad = cordBreak / target;
+  for (const tt of ties) tt.x = rHead(tt.th);
+
+  /* walls: the thinnest from tmin that holds the tube each way the lines pull and keeps
+   * the deepest anchor off the bore. Head and socket share the oval and the wall */
   const restSum = ties.length * restT;
   const tubeLoads = [];
   for (let i = 0; i < DIRS; i++) {
@@ -211,138 +289,120 @@ function design(p) {
     tubeLoads.push({N, Mx: Math.abs(Mx), My: Math.abs(My)});
   }
   const tubeSf = (A, B, t) => {
-    if (t >= Math.min(A, B)) return 0;
-    const s = ovalRing(A, B, t);
+    const s = ovalRing(A, B, Math.min(t, Math.min(A, B)));
     let worst = 0;
     for (const L of tubeLoads) worst = Math.max(worst, (L.N / s.area + L.Mx / s.Zx + L.My / s.Zy) * 1e6);
     return worst > 0 ? mat.bendAllow / worst : Infinity;
   };
-  const both = t => Math.min(tubeSf(a, b, t), tubeSf(a + g.gap + t, b + g.gap + t, t));
-  let t = p.wall > 0 ? p.wall : smallest(w => both(w) >= target, tmin, Math.min(a, b) / 2, 0.01);
-  if (t === null) { t = Math.min(a, b) / 2; problems.shape.push("Tubes fail at any wall: a wider oval or less pull."); }
-  if (!(p.wall > 0)) t = Math.ceil(t * 100 - 1e-9) / 100;
-  g.t = t; g.Ao = a + g.gap + t; g.Bo = b + g.gap + t;
-  if (t >= Math.min(a, b)) problems.shape.push("Wall " + fx(t) + " mm fills the tube: a wider oval or a thinner wall.");
-
-  /* rim: the deepest socket whose rim the head's tube never rests on, over the range */
+  let t = p.wall > 0 ? p.wall : smallest(w => tubeSf(a, b, w) >= target, tmin, Math.min(a, b), 0.01);
+  if (t === null) { t = Math.min(a, b); problems.shape.push("Tube fails at any wall: a wider oval or less pull."); }
+  const deepest = Math.max(0, ...lines.map(l => sideAnchor("head", l.anchor, l.th, 0, dhL, p.lineDia, l.pull).depth),
+    ...ties.map(tt => sideAnchor("head", tt.anchor, tt.th, 0, dhF, p.cordDia, tieLoad).depth));
+  const holesNeed = deepest > 0 ? deepest + floorMin : 0;
+  if (!(p.wall > 0)) t = Math.ceil(Math.max(t, holesNeed) * 100 - 1e-9) / 100;
+  else if (p.wall < holesNeed - 1e-9) problems.shape.push("Wall " + fx(p.wall) + " mm is too thin for the anchors: at least " + fx(Math.ceil(holesNeed * 100) / 100) + " mm, or unlock it.");
+  g.t = t; g.Ao = a; g.Bo = b;
+  /* a wall that leaves under a floor's worth of bore makes the head solid */
+  g.headSolid = t >= Math.min(a, b) - floorMin;
+  /* rim: the deepest socket whose rim the head's tube never rests on, over the range, and
+   * whose edge (the oval less the hollow) stays at least tmin thick */
   const poses = posesOf(p), pts = headPoints(g);
-  const rimOk = hs => { const sk = socketOf(g, hs); return clears(g, poses, sk, domeLifts(g, poses, sk, pts.dome), pts.neck); };
-  let hs = p.rim > 0 ? Math.min(p.rim, c) : largest(rimOk, 0, c, 0.01);
-  if (hs === null) { hs = 0; problems.shape.push("The head's tube hits the socket even with the rim at the tip: less range or a taller dome."); }
-  if (!(p.rim > 0)) hs = Math.floor(hs * 100 + 1e-9) / 100;
+  const qMax = Math.min((a - tmin) / (a + g.gap), (b - tmin) / (b + g.gap));
+  const hsMax = qMax > 0 ? c - (c + g.gap) * Math.sqrt(Math.max(0, 1 - Math.min(1, qMax) ** 2)) : -Infinity;
+  const rimOk = h => { const k0 = socketOf(g, h); return clears(g, poses, k0, domeLifts(g, poses, k0, pts.dome), pts.neck); };
+  let hs;
+  if (p.rim > 0) {
+    hs = Math.min(p.rim, c);
+    if (hs > hsMax + 1e-6) problems.shape.push("Rim " + fx(hs) + " mm leaves its edge under " + fx(tmin) + " mm thick: at most " + fx(Math.max(0, Math.floor(hsMax * 100) / 100)) + " mm, or unlock it.");
+  } else if (!(hsMax > 0)) { hs = 0; problems.shape.push("The oval is too small for a rim edge " + fx(tmin) + " mm thick: a wider oval or a smaller gap."); }
+  else { hs = largest(rimOk, 0, Math.min(c, hsMax), 0.01); if (hs === null) hs = 0; hs = Math.floor(hs * 100 + 1e-9) / 100; }
   g.hs = hs;
-  const sk0 = socketOf(g, hs), lifts = domeLifts(g, poses, sk0, pts.dome);
-  if (p.rim > 0 && !clears(g, poses, sk0, lifts, pts.neck)) problems.shape.push("Rim " + fx(hs) + " mm: the head's tube rests on it in the range. Lower it, or unlock it.");
-
-  /* screws: one size for every screw anchor, the smallest that holds each one's load */
-  const screwLoads = lines.filter(l => l.anchor === "screw").map(l => l.pull).concat(ties.filter(tt => tt.anchor === "screw").map(() => cordBreak / target));
-  const engageOf = s => 2 * s.d;
-  const screwSf = (s, P) => {
-    const shear = SC.SHEAR_OF_YIELD * SC.STEEL_YIELD * s.As * 1e-6 / P, bear = yieldPa * s.d * engageOf(s) * 1e-6 / P;
-    return Math.min(shear, bear);
+  const sk = socketOf(g, hs), liftsB = domeLifts(g, poses, sk, pts.dome);
+  if (!clears(g, poses, sk, liftsB, pts.neck)) problems.shape.push(p.rim > 0 ? "Rim " + fx(hs) + " mm: the head's tube rests on it in the range. Lower it, or unlock it." : "The head's tube hits the socket even with the rim at the tip: less range or a taller dome.");
+  /* the socket's inside at height z along angle th: its hollow down to its bottom, then
+   * the bore (taken from just under the hollow, a floor's worth to spare) */
+  const insideAt = (z, th) => {
+    if (z >= -g.gap) { const q = Math.sqrt(Math.max(0, 1 - ((z - c) / (c + g.gap)) ** 2)); return ovalRadius((a + g.gap) * q, (b + g.gap) * q, th); }
+    return ovalRadius(a - t, b - t, th);
   };
-  let screw = null;
-  if (screwLoads.length) {
-    const named = p.screw ? SC.screwNamed(p.screw) : null, Pmax = Math.max(...screwLoads);
-    screw = named || SC.SCREWS.find(s => s.d >= 2 && screwSf(s, Pmax) >= target) || SC.SCREWS[SC.SCREWS.length - 1];
-  }
+  /* a socket anchor clears the inside by tmin all along its height */
+  const sockFits = an => {
+    for (let k = 0; k <= 12; k++) { const z = an.z0 + (an.z1 - an.z0) * k / 12; if (an.r - an.depth < insideAt(z, an.th) + floorMin - 1e-9) return false; }
+    return true;
+  };
 
-  /* an anchor ear: kind "tie" (U) or "screw", hole d dh for a line or cord at radius x,
-   * load P (N), on a tube of outer (A, B); face at zf, the ear running away from the joint
-   * (dir +1 up the head, -1 down the socket). Sized from its own load at the target. */
-  function anchorEar(kind, th, x, dh, P, A, B, zf, dir) {
-    const root = ovalRadius(A, B, th) - t / 2, e = edgeOf(dh), out = {kind, th, x, dh, P, dir, zf, holes: []};
-    let r1, w, L, cap;
-    if (kind === "screw") {
-      const s = screw, es = Math.max(e, SC.screwEdgeOf(s, {smallestWall: tmin})), face = x - (dh - HOLE_EXTRA) / 2;
-      r1 = face; w = Math.max(s.d + 2 * es, dh + 2 * e);
-      out.screwAt = es + s.d / 2; out.depth = engageOf(s) + 0.5; out.screw = s;
-      out.minX = root + engageOf(s) + SC.FLOOR + (dh - HOLE_EXTRA) / 2;
-      L = s.d + 2 * es; cap = screwSf(s, 1);
-      out.holes.push({axis: "u", u0: face - out.depth, u1: face + 1, v: 0, z: zf + dir * out.screwAt, d: s.tap});
-    } else {
-      /* the legs one behind the other, outward from the line's radius, so the ear stays
-       * narrow round the limb */
-      const l = (SPACING - 1) * dh, hp = Math.max(POST * dh, Math.ceil(100 * P * target / (tauPa * 1e-6 * l)) / 100), s = l + dh;
-      r1 = x + s + dh / 2 + e; w = dh + 2 * e; L = hp + dh + e;
-      out.minX = ovalRadius(A, B, th) + dh / 2 + e;
-      out.post = hp; out.spacing = s; cap = tauPa * hp * l * 1e-6;
-      out.holes.push({axis: "z", u: x, v: 0, z0: zf - dir, z1: zf + dir * (hp + dh / 2), d: dh});
-      out.holes.push({axis: "z", u: x + s, v: 0, z0: zf - dir, z1: zf + dir * (hp + dh / 2), d: dh});
-      out.holes.push({axis: "u", u0: x, u1: x + s, v: 0, z: zf + dir * (hp + dh / 2), d: dh, round: true});
+  /* the path of a line or cord at angle th from Hloc on the head (posed by T) down to S
+   * beside the socket: straight, or wrapped over the head's edge (E, where its side meets the
+   * dome) and the rim's outer edge (C) where straight would cut through either. Returns the
+   * corners, the length, the head's last touch A and the way u the cord leaves it */
+  const toHead = (T, P) => { const d = sub(P, T.t); return [T.R[0][0] * d[0] + T.R[1][0] * d[1] + T.R[2][0] * d[2], T.R[0][1] * d[0] + T.R[1][1] * d[1] + T.R[2][1] * d[2], T.R[0][2] * d[0] + T.R[1][2] * d[1] + T.R[2][2] * d[2]]; };
+  const insideOval = (x, y) => (x / a) ** 2 + (y / b) ** 2 < 1 - 1e-9;
+  const crossesIn = (P, Q, z) => {
+    if ((P[2] - z) * (Q[2] - z) >= 0) return false;
+    const s = (z - P[2]) / (Q[2] - P[2]);
+    return insideOval(P[0] + s * (Q[0] - P[0]), P[1] + s * (Q[1] - P[1]));
+  };
+  function route(T, th, Hloc, S) {
+    const r = rHead(th), cs = Math.cos(th), sn = Math.sin(th);
+    const H = apply(T, Hloc), E = apply(T, [r * cs, r * sn, c]), C = [r * cs, r * sn, hs];
+    const cutsHead = (P, Q) => crossesIn(toHead(T, P), toHead(T, Q), c), cutsRim = (P, Q) => crossesIn(P, Q, hs);
+    let path = cutsHead(H, S) ? [H, E, S] : [H, S];
+    if (cutsRim(path[path.length - 2], S)) {
+      path.splice(path.length - 1, 0, C);
+      if (path.length === 3 && cutsHead(H, C)) path = [H, E, C, S];
     }
-    /* the ear's root bends: sigma = 6 P lever / (w L^2) */
-    const lever = Math.max(0, x - root);
-    L = Math.max(L, Math.sqrt(6 * P * lever * target / (w * mat.bendAllow * 1e-6)));
-    L = Math.ceil(L * 100 - 1e-9) / 100;
-    const z0 = dir > 0 ? zf : zf - L, z1 = dir > 0 ? zf + L : zf;
-    Object.assign(out, {r0: root, r1, w, L, z0, z1, lever});
-    out.capacity = cap;   /* N: the load that it holds at SF 1 */
-    out.bendSf = lever > 0 ? mat.bendAllow * 1e-6 * w * L * L / (6 * P * lever) : Infinity;
-    out.holdSf = P > 0 ? out.capacity / P : Infinity;
-    return out;
+    let L = 0;
+    for (let i = 1; i < path.length; i++) L += len(sub(path[i], path[i - 1]));
+    const k = path[1] === E ? 1 : 0, A = path[k], w = sub(path[k + 1], A), wl = len(w);
+    return {path, L, A, u: [w[0] / wl, w[1] / wl, w[2] / wl]};
   }
-  /* guide: a straight hole through an ear on the socket, the line running free */
-  function guideEar(th, x, dh, P, zTop) {
-    const root = ovalRadius(g.Ao, g.Bo, th) - t / 2, e = edgeOf(dh), w = dh + 2 * e, lever = Math.max(0, x - root);
-    let L = Math.max(dh + 2 * e, Math.sqrt(6 * P * lever * target / (w * mat.bendAllow * 1e-6)));
-    L = Math.ceil(L * 100 - 1e-9) / 100;
-    return {kind: "guide", th, x, dh, P, r0: root, r1: x + dh / 2 + e, w, L, z0: zTop - L, z1: zTop, lever, minX: ovalRadius(g.Ao, g.Bo, th) + dh / 2 + e,
-            bendSf: lever > 0 ? mat.bendAllow * 1e-6 * w * L * L / (6 * P * lever) : Infinity, holes: [{axis: "z", u: x, v: 0, z0: zTop - L - 1, z1: zTop + 1, d: dh}]};
-  }
-
-  /* lines: anchor ears on the head, guides on the socket */
-  for (const l of lines) {
-    l.zA = c + l.distance; l.zG = hs;
-    l.ear = anchorEar(l.anchor, l.th, l.offset, dhL, l.pull, a, b, l.zA, 1);
-    l.guide = guideEar(l.th, l.offset, dhL, l.pull, l.zG);
-    const least = Math.max(l.ear.minX, l.guide.minX);
-    if (l.offset < least - 1e-9) problems.lines.push("Line " + (l.i + 1) + ": offset " + fx(l.offset) + " mm runs in the socket wall; at least " + fx(Math.ceil(least * 10) / 10) + " mm.");
-    l.arm0 = l.offset;
-    l.torque = l.pull * l.offset * mm;                         /* N m */
-    l.rpm = l.speed / l.offset * 60 / (2 * Math.PI);
-  }
-  /* ties: cord radius beyond the socket's wall, socket ears at the rim, head ears sized up
-   * until the cord stays under its limit and the ear never strikes the socket */
-  const socketBoxes = [];
+  const tieHead = (tt, e) => [tt.x * Math.cos(tt.th), tt.x * Math.sin(tt.th), c + e];
+  const tieSock = (tt, e) => [tt.x * Math.cos(tt.th), tt.x * Math.sin(tt.th), hs - e];
+  const cordLength = (T, tt, e) => route(T, tt.th, tieHead(tt, e), tieSock(tt, e)).L;
+  const posed = poses.map((q, i) => { const P = poseOf(g, q.al, q.phi); return {R: P.R, t: add(P.t, [0, 0, liftsB[i]])}; });
+  /* ties: the shortest reach e (each end from the joint) that keeps the cord under its
+   * limit over the range and the socket's anchor clear of its hollow */
+  const setTie = (tt, e) => {
+    tt.e = e; tt.L0 = cordLength(IDENTITY, tt, e); tt.Lf = tt.L0 / (1 + pre); tt.k = E * cordArea * 1e-6 / tt.Lf;
+    tt.head = sideAnchor("head", tt.anchor, tt.th, c + e, dhF, p.cordDia, tieLoad);
+    tt.base = sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, p.cordDia, tieLoad);
+  };
   for (const tt of ties) {
-    const Rb = ovalRadius(g.Ao, g.Bo, tt.th), e = edgeOf(dhF);
-    tt.x = tt.anchor === "screw" ? Math.max(Rb - t / 2 + engageOf(screw) + SC.FLOOR + p.cordDia / 2, Rb + p.cordDia / 2 + 0.2) : Rb + dhF / 2 + e;
-    tt.base = anchorEar(tt.anchor, tt.th, tt.x, dhF, cordBreak / target, g.Ao, g.Bo, hs, -1);
-    socketBoxes.push(tt.base);
-  }
-  for (const l of lines) socketBoxes.push(l.guide);
-  const sk = socketOf(g, hs, socketBoxes), liftsB = domeLifts(g, poses, sk, pts.dome);
-  const cordLength = (T, tt, e) => len(sub(apply(T, [tt.x * Math.cos(tt.th), tt.x * Math.sin(tt.th), c + e]), [tt.x * Math.cos(tt.th), tt.x * Math.sin(tt.th), hs]));
-  const liftT = i => { const P = poseOf(g, poses[i].al, poses[i].phi); return {R: P.R, t: add(P.t, [0, 0, liftsB[i]])}; };
-  const posed = poses.map((q, i) => liftT(i));
-  for (const tt of ties) {
-    const earAt = e => anchorEar(tt.anchor, tt.th, tt.x, dhF, cordBreak / target, a, b, c + e, 1);
     const tensionOk = e => {
-      const L0 = c + e - hs, Lf = L0 / (1 + pre), k = E * cordArea * 1e-6 / Lf;
+      const L0 = cordLength(IDENTITY, tt, e), Lf = L0 / (1 + pre), k = E * cordArea * 1e-6 / Lf;
       for (const T of posed) if (k * (cordLength(T, tt, e) - Lf) > tieAllow) return false;
       return true;
     };
-    const ok = e => tensionOk(e) && clears(g, poses, sk, liftsB, corners(earAt(e)));
-    const e0 = Math.max(edgeOf(dhF), hs - c + p.cordDia), eMax = 20 * Math.max(a, b, c) + 100;
-    let e = tt.span > 0 ? tt.span - (c - hs) : smallest(ok, e0, eMax, 0.05);
-    if (e === null) { e = eMax; problems.ties.push("Tie " + (tt.j + 1) + ": no span keeps the cord under its limit over the range. Less range, more stretch room (lower stretch) or a stronger cord."); }
+    const fits = e => sockFits(sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, p.cordDia, tieLoad));
+    const e0 = Math.max(edgeOf(dhF), p.cordDia), eMax = 20 * Math.max(a, b, c) + 100;
+    let e = tt.span > 0 ? (tt.span - (c - hs)) / 2 : smallest(x => tensionOk(x) && fits(x), e0, eMax, 0.05);
+    if (e === null) { e = eMax; problems.ties.push("Tie " + (tt.j + 1) + ": no span keeps the cord under its limit over the range. Less range, less stretch or a stronger cord."); }
     if (!(tt.span > 0)) e = Math.ceil(e * 10 - 1e-9) / 10;
-    tt.e = e; tt.L0 = c + e - hs; tt.Lf = tt.L0 / (1 + pre); tt.k = E * cordArea * 1e-6 / tt.Lf;
-    tt.head = earAt(e); tt.earAt = earAt;
+    setTie(tt, e);
     if (tt.span > 0) {
-      if (!tensionOk(e)) problems.ties.push("Tie " + (tt.j + 1) + ": span " + fx(tt.L0) + " mm over-stretches the cord in the range. Clear it for auto.");
-      if (!clears(g, poses, sk, liftsB, corners(tt.head))) problems.ties.push("Tie " + (tt.j + 1) + ": its ear on the head hits the socket in the range. Clear the span for auto.");
+      if (e < e0 - 1e-9) problems.ties.push("Tie " + (tt.j + 1) + ": span " + fx(tt.span) + " mm is too short to anchor: at least " + fx(c - hs + 2 * e0) + " mm.");
+      else if (!tensionOk(e)) problems.ties.push("Tie " + (tt.j + 1) + ": span " + fx(tt.L0) + " mm over-stretches the cord in the range. Clear it for auto.");
+      else if (!fits(e)) problems.ties.push("Tie " + (tt.j + 1) + ": its socket anchor breaks into the hollow. A longer span, a smaller cord or clear it for auto.");
     }
-    if (tt.x < tt.base.minX - 1e-9) problems.ties.push("Tie " + (tt.j + 1) + ": no room for the screw in the ear.");
   }
+  /* lines anchor past the ties on the head: auto ones just past the highest tie anchor */
+  const placeLines = () => {
+    const tieTop = Math.max(c, ...ties.map(tt => tt.head.z1));
+    for (const l of lines) {
+      const zf = l.auto ? Math.ceil((tieTop + edgeOf(dhL)) * 10 - 1e-9) / 10 : c + l.distance;
+      l.zA = zf; l.distance = zf - c;
+      l.ear = sideAnchor("head", l.anchor, l.th, zf, dhL, p.lineDia, l.pull);
+    }
+    return tieTop;
+  };
+  placeLines();
+
   /* ---------- motion: ties' energy, lines' torque ---------- */
   const energy = T => {
     let Ue = 0, Nz = 0;
     for (const tt of ties) {
-      const H = apply(T, [tt.x * Math.cos(tt.th), tt.x * Math.sin(tt.th), c + tt.e]), B = [tt.x * Math.cos(tt.th), tt.x * Math.sin(tt.th), hs];
-      const L = len(sub(H, B)), s = L - tt.Lf;
-      if (s > 0) { Ue += 0.5 * tt.k * s * s; Nz += tt.k * s * (H[2] - B[2]) / L; }
+      const R = route(T, tt.th, tieHead(tt, tt.e), tieSock(tt, tt.e)), s = R.L - tt.Lf;
+      if (s > 0) { Ue += 0.5 * tt.k * s * s; Nz -= tt.k * s * R.u[2]; }
     }
     return {U: Ue, Nz};     /* N mm, N */
   };
@@ -354,11 +414,10 @@ function design(p) {
     return {R: Tn.R, t: add(Tn.t, [0, 0, lift])};
   };
   const tieTorque = (T0, al) => (energy(turned(T0, al, H)).U - energy(turned(T0, al, -H)).U) / (2 * H) * mm;   /* N m, + resists a turn in +al */
-  const lineArms = T => lines.map(l => {
-    const A = apply(T, [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), l.zA]), G = [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), l.zG];
-    const u = sub(G, A), L = len(u);
-    return {A, u: [u[0] / L, u[1] / L, u[2] / L]};
-  });
+  /* a line leaves the head toward its motor, far down beside the socket */
+  const farDown = hs - 10 * Math.max(a, b, c);
+  const lineEnd = l => [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), farDown];
+  const lineArms = T => lines.map(l => route(T, l.th, [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), l.zA], lineEnd(l)));
   const armAbout = (la, al, lift) => dot(cross(sub(la.A, [0, 0, pivotRadius(g, al) + lift]), la.u), axisOf(al));   /* mm per N */
   const mu = p.mu;
   const DIR_SET = [];
@@ -377,50 +436,56 @@ function design(p) {
     return worst;
   };
   /* auto spans: when the lines can't beat the ties at the edge and half way out, every auto
-   * span grows by one factor until they can (longer cords pull back more gently) */
+   * span grows by one factor until they can (longer cords pull back more gently), up to 4x */
   const outer = poses.map((q, i) => i).filter(i => poses[i].edge || Math.abs(poses[i].phi - rangeAt(p, poses[i].al) / 2) < 1e-9);
   const ratioOver = idx => idx.reduce((r, i) => Math.min(r, driveAt(i).r), Infinity);
   if (lines.length && ties.some(tt => !(tt.span > 0)) && ratioOver(outer) < 1) {
     const base = ties.map(tt => tt.L0);
-    const setScale = f => ties.forEach((tt, j) => {
-      if (tt.span > 0) return;
-      tt.L0 = Math.ceil(base[j] * f * 10 - 1e-9) / 10; tt.e = tt.L0 - c + hs; tt.Lf = tt.L0 / (1 + pre); tt.k = E * cordArea * 1e-6 / tt.Lf;
-    });
-    const f = smallest(k => { setScale(k); return ratioOver(outer) >= 1; }, 1, 8, 0.02);
+    const setScale = f => {
+      ties.forEach((tt, j) => { if (!(tt.span > 0)) setTie(tt, Math.ceil((base[j] * f - (c - hs)) / 2 * 10 - 1e-9) / 10); });
+      placeLines();
+    };
+    /* not monotone: longer ties push auto lines further up the head, where a steep turn
+     * swings them toward the pivot; so step out to the first factor that works, then narrow */
+    const okAt = k => { setScale(k); return ratioOver(outer) >= 1; };
+    let f = null;
+    for (let k = 1.25, prev = 1; k <= 4 + 1e-9; prev = k, k += 0.25) if (okAt(k)) { f = smallest(okAt, prev, k, 0.02); break; }
     setScale(f === null ? 1 : f);
-    for (const tt of ties) if (!(tt.span > 0)) tt.head = tt.earAt(tt.e);
-    if (f === null) flags.push("Longer ties alone can't let the lines turn it: more pull or offset.");
+    if (f === null) flags.push("Longer ties alone can't let the lines turn it: more pull, or a wider oval for longer arms.");
   }
+  const tieTop = placeLines();
 
-  /* line ears on the head must clear the socket too: the least distance that does */
+  /* lines past the ties: a line anchored among them would cross a full cover over them */
   for (const l of lines) {
-    if (!clears(g, poses, sk, liftsB, corners(l.ear))) {
-      const okY = y => clears(g, poses, sk, liftsB, corners(anchorEar(l.anchor, l.th, l.offset, dhL, l.pull, a, b, c + y, 1)));
-      const yMin = smallest(okY, l.distance, 20 * Math.max(a, b, c) + 100, 0.1);
-      problems.lines.push("Line " + (l.i + 1) + ": its ear hits the socket in the range; distance at least " + (yMin === null ? "far more" : fx(Math.ceil(yMin * 10) / 10) + " mm") + ".");
+    const need = tieTop + edgeOf(dhL);
+    if (l.ear.z0 < need - 1e-6) {
+      const text = "Line " + (l.i + 1) + "'s anchor sits among the ties" + (p.cover ? ", so it crosses the cover" : "") + ": Dist at least " + fx(Math.ceil((need - c) * 10) / 10) + " mm, or clear it for auto.";
+      if (p.cover) problems.lines.push(text); else flags.push(text);
     }
   }
-  /* parts that overlap where they shouldn't: ears on one part, and lines through ears */
-  const headBoxes = lines.map(l => ({bx: l.ear, name: "line " + (l.i + 1)})).concat(ties.map(tt => ({bx: tt.head, name: "tie " + (tt.j + 1)})));
-  const baseBoxes = lines.map(l => ({bx: l.guide, name: "line " + (l.i + 1) + " guide"})).concat(ties.map(tt => ({bx: tt.base, name: "tie " + (tt.j + 1)})));
-  const overlap = (P, Q) => P.z0 < Q.z1 - 1e-9 && Q.z0 < P.z1 - 1e-9 && (corners(P).some(q => inFoot(Q, q[0], q[1])) || corners(Q).some(q => inFoot(P, q[0], q[1])));
-  for (const list of [headBoxes, baseBoxes]) for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++)
-    if (overlap(list[i].bx, list[j].bx)) problems.shape.push("Ears of " + list[i].name + " and " + list[j].name + " overlap: move one round.");
-  for (const l of lines) {
-    const x = l.offset * Math.cos(l.th), y = l.offset * Math.sin(l.th);
-    for (const o of headBoxes.concat(baseBoxes)) {
-      if (o.bx === l.ear || o.bx === l.guide) continue;
-      if (o.bx.z1 > l.zG && o.bx.z0 < l.zA && inFoot(o.bx, x, y)) problems.lines.push("Line " + (l.i + 1) + " runs through the ear of " + o.name + ".");
+  /* holes that crowd each other on a part's side (their angles and heights), and a line or
+   * cord running over another's holes */
+  const angGap = (t1, t2) => { const d = Math.abs(((t1 - t2) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI); return d; };
+  const headFeats = lines.map(l => ({f: l.ear, name: "line " + (l.i + 1)})).concat(ties.map(tt => ({f: tt.head, name: "tie " + (tt.j + 1)})));
+  const sockFeats = ties.map(tt => ({f: tt.base, name: "tie " + (tt.j + 1)}));
+  const crowd = (feats, part) => {
+    for (let i = 0; i < feats.length; i++) for (let j = i + 1; j < feats.length; j++) {
+      const P = feats[i].f, Q = feats[j].f;
+      if (P.z0 < Q.z1 && Q.z0 < P.z1 && angGap(P.th, Q.th) < P.half / P.r + Q.half / Q.r) problems.shape.push(part + " holes of " + feats[i].name + " and " + feats[j].name + " overlap: move one round or along the limb.");
     }
+  };
+  crowd(headFeats, "Head"); crowd(sockFeats, "Socket");
+  const runsOver = (th, d, zLo, zHi, own, feats, name, out) => {
+    for (const o of feats) if (o.f !== own && o.f.z0 < zHi && o.f.z1 > zLo && angGap(o.f.th, th) < o.f.half / o.f.r + d / 2 / o.f.r) out.push(name + " runs over the holes of " + o.name + ".");
+  };
+  for (const l of lines) {
+    runsOver(l.th, p.lineDia, c, l.zA, l.ear, headFeats, "Line " + (l.i + 1), problems.lines);
+    runsOver(l.th, p.lineDia, -Infinity, hs, null, sockFeats, "Line " + (l.i + 1), problems.lines);
   }
   for (const tt of ties) {
-    const x = tt.x * Math.cos(tt.th), y = tt.x * Math.sin(tt.th);
-    for (const o of headBoxes.concat(baseBoxes)) {
-      if (o.bx === tt.head || o.bx === tt.base) continue;
-      if (o.bx.z1 > hs && o.bx.z0 < c + tt.e && inFoot(o.bx, x, y)) problems.ties.push("Tie " + (tt.j + 1) + "'s cord runs through the ear of " + o.name + ".");
-    }
+    runsOver(tt.th, p.cordDia, c, c + tt.e, tt.head, headFeats, "Tie " + (tt.j + 1) + "'s cord", problems.ties);
+    runsOver(tt.th, p.cordDia, hs - tt.e, hs, tt.base, sockFeats, "Tie " + (tt.j + 1) + "'s cord", problems.ties);
   }
-
   let worstDrive = Infinity, worstAt = null, edgeT = 0, edgeTie = null, maxLift = 0, deadband = 0;
   const noReturn = [];
   /* per direction: where returning starts to beat friction, from the edge in */
@@ -441,7 +506,7 @@ function design(p) {
   }
   for (const [al, s] of sticks) { deadband = Math.max(deadband, s.from); if (s.edgeFails) noReturn.push(al); }
   if (noReturn.length) problems.ties.push("Ties don't pull it back from the edge " + dirName(noReturn[0]) + ": more stretch, a stiffer cord, or less friction.");
-  if (!(worstDrive >= 1)) problems.lines.push("Lines can't turn it " + (worstAt ? dirName(worstAt.m) + " at " + fx(worstAt.phi / DEG) + " deg " + dirName(worstAt.al) : "") + ": " + fx(worstAt ? worstAt.avail : 0) + " of " + fx(worstAt ? worstAt.need : 0) + " N m. More pull, more offset or another line.");
+  if (!(worstDrive >= 1)) problems.lines.push("Lines can't turn it " + (worstAt ? dirName(worstAt.m) + " at " + fx(worstAt.phi / DEG) + " deg " + dirName(worstAt.al) : "") + ": " + fx(worstAt ? worstAt.avail : 0) + " of " + fx(worstAt ? worstAt.need : 0) + " N m. More pull, another line, or a wider oval for longer arms.");
 
   /* at centre: flex and side torque each way, and speed */
   const centre = lineArms(IDENTITY);
@@ -471,36 +536,38 @@ function design(p) {
   const worst = (list, f) => list.reduce((w, o) => (!w || f(o) < f(w) ? o : w), null);
   checks.push({name: "Head on socket: pressure", sf: mat.contactAllow / press, kind: "contact"});
   if (cap) checks.push({name: "Cap: pressure", sf: cap.allow / press, kind: "contact"});
-  checks.push({name: "Tubes: squeeze and bend", sf: Math.min(tubeSf(a, b, t), tubeSf(g.Ao, g.Bo, t)), kind: "tube"});
+  checks.push({name: "Tube: squeeze and bend", sf: tubeSf(a, b, t), kind: "tube"});
   if (lines.length) {
-    const wa = worst(lines, l => l.ear.holdSf), we = worst(lines, l => Math.min(l.ear.bendSf, l.guide.bendSf));
+    const wa = worst(lines, l => l.ear.holdSf);
     checks.push({name: "Line anchors (worst: " + (wa.i + 1) + ", " + (wa.anchor === "screw" ? "screw" : "tie-in") + ")", sf: wa.ear.holdSf, kind: "line"});
-    checks.push({name: "Line ears bend (worst: " + (we.i + 1) + ")", sf: Math.min(we.ear.bendSf, we.guide.bendSf), kind: "line"});
     if (p.lineBreak > 0) { const wl = worst(lines, l => p.lineBreak / l.pull); checks.push({name: "Line break (worst: " + (wl.i + 1) + ")", sf: p.lineBreak / wl.pull, kind: "line"}); }
   }
   if (ties.length) {
     checks.push({name: "Tie cords at range edge (worst: " + (edgeTie ? edgeTie.j + 1 : 1) + ")", sf: edgeT > 0 ? cordBreak / edgeT : Infinity, kind: "tie"});
-    const wa = worst(ties, tt => Math.min(tt.head.holdSf, tt.base.holdSf)), we = worst(ties, tt => Math.min(tt.head.bendSf, tt.base.bendSf));
+    const wa = worst(ties, tt => Math.min(tt.head.holdSf, tt.base.holdSf));
     checks.push({name: "Tie anchors (worst: " + (wa.j + 1) + ")", sf: Math.min(wa.head.holdSf, wa.base.holdSf), kind: "tie"});
-    checks.push({name: "Tie ears bend (worst: " + (we.j + 1) + ")", sf: Math.min(we.head.bendSf, we.base.bendSf), kind: "tie"});
   }
   if (lines.length) checks.push({name: "Lines turn it every way, every angle", sf: worstDrive, kind: "drive"});
 
   /* the socket's floor under the hollow: a simply supported round plate (radius the bore's
    * smaller half width) loaded at its middle over the contact patch (Timoshenko and
    * Woinowsky-Krieger: M_max = W / (4 pi) ((1 + nu) ln(a / c) + 1)), sigma = 6 M / f^2 */
-  const plateR = Math.min(g.Ao, g.Bo) - t, patch = Math.max(t, Math.min(plateR, 1e3 * Math.min(contact.ax, contact.ay)));
+  const plateR = Math.max(0.5, Math.min(g.Ao, g.Bo) - t), patch = Math.min(plateR, Math.max(0.5, 1e3 * Math.min(contact.ax, contact.ay)));
   const Mfloor = Nmax / (4 * Math.PI) * ((1 + mat.nu) * Math.log(plateR / patch) + 1);
   const floor = Math.max(t, Math.ceil(100 * Math.sqrt(6 * Mfloor * target / (mat.bendAllow * 1e-6)) - 1e-9) / 100);
   checks.push({name: "Socket floor bends", sf: mat.bendAllow * 1e-6 * floor * floor / (6 * Mfloor), kind: "tube"});
-  const zTop = Math.max(c + 2 * t, ...lines.map(l => l.ear.z1), ...ties.map(tt => tt.head.z1)) + t;
-  const zBot = Math.min(-g.gap - floor - 2 * t, ...lines.map(l => l.guide.z0), ...ties.map(tt => tt.base.z0)) - t;
+  const edgeMax = Math.max(edgeOf(dhL), edgeOf(dhF));
+  const zTop = Math.max(c + 2 * t, ...lines.map(l => l.ear.z1), ...ties.map(tt => tt.head.z1)) + edgeMax;
+  const zBot = Math.min(-g.gap - floor - 2 * t, ...ties.map(tt => tt.base.z0 - edgeMax));
   Object.assign(g, {zTop, zBot, floor, rimA, rimB, rimDepth: hs, cover: hs / c});
   const ok = !problems.shape.length && !problems.lines.length && !problems.ties.length;
   return {p, geo: g, mat, cap, lines, ties, screw, poses, lifts: liftsB, socket: sk, checks, problems, flags, ok, motion, edgeTension: edgeT,
           tie: {E, uts, area: cordArea, breakN: cordBreak, allow: tieAllow, rest: restT, matName: tieMat.name, est: tieMat.est.filter(k => k !== "K" && k !== "strainLim")},
           hold: {seated: restTension, beforeBreak: holdBreak, gapAtBreak: isFinite(stretchTo) ? stretchTo : 0},
-          press, fills, contact, Nmax, maxLift, deadband, worstDrive, worstAt, holes: {line: dhL, cord: dhF}};
+          press, fills, contact, Nmax, maxLift, deadband, worstDrive, worstAt, holes: {line: dhL, cord: dhF},
+          /* for the view: a line's or tie's path at pose T, to the socket's foot for a line */
+          lineRoute: (T, l) => route(T, l.th, [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), l.zA], [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), zBot]).path,
+          tieRoute: (T, tt) => route(T, tt.th, tieHead(tt, tt.e), tieSock(tt, tt.e)).path};
 }
 const fx = v => String(+(+v).toFixed(2));
 function dirName(al) {

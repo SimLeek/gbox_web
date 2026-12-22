@@ -18,9 +18,16 @@ const kernel = async () => {
   return wasm;
 };
 const base = over => Object.assign({width: 36, depth: 26, dome: 0, wall: 0, rim: 0, gap: 0.2, cap: null, mat: "PETG (Ultimaker)", make: {method: "print", tool: 0.4}, target: 1.5,
-  flexRange: 60, sideRange: 25, mu: 0.04, lines: [45, 135, 225, 315].map(a => ({angle: a, offset: 22, distance: 25, pull: 100, speed: 50, anchor: "tie"})),
-  lineDia: 0.5, lineBreak: 0, ties: [0, 90, 180, 270].map(a => ({angle: a, anchor: "tie", span: 0})), tieMat: "Pebax 2533 (77A)", tieE: 0, tieUts: 0,
-  cordDia: 2, stretch: 0.1, screw: null}, over || {});
+  flexRange: 60, sideRange: 25, mu: 0.04, lines: [0, 90, 180, 270].map(a => ({angle: a, distance: 0, pull: 100, speed: 50, anchor: "tie"})),
+  lineDia: 0.5, lineBreak: 0, ties: [45, 135, 225, 315].map(a => ({angle: a, anchor: "tie", span: 0})), tieMat: "Pebax 2533 (77A)", tieE: 0, tieUts: 0,
+  cordDia: 2, stretch: 0.1, screw: null, cover: false}, over || {});
+/* the socket's inside at height z along th (its hollow, then the bore), as the calc keeps
+ * its anchors clear of */
+const insideAt = (g, z, th) => {
+  if (z >= -g.gap) { const q = Math.sqrt(Math.max(0, 1 - ((z - g.c) / (g.c + g.gap)) ** 2)); return J.ovalRadius((g.a + g.gap) * q, (g.b + g.gap) * q, th); }
+  return J.ovalRadius(g.a - g.t, g.b - g.t, th);
+};
+const clearOfHollow = (g, an) => { for (let k = 0; k <= 12; k++) { const z = an.z0 + (an.z1 - an.z0) * k / 12; if (an.r - an.depth < insideAt(g, z, an.th) + 1 - 1e-9) return false; } return true; };
 
 test("pivots: flex turns about the tip's curvature b^2/c, side about a^2/c (Euler between)", () => {
   const g = {a: 18, b: 13, c: 10};
@@ -59,11 +66,27 @@ test("Hertz (Hamrock and Brewe): equal radii give the round contact's p_max", ()
 test("design: the default wrist sizes with no problems, and its numbers hold together", () => {
   const S = J.design(base());
   assert.deepEqual(S.problems, {shape: [], lines: [], ties: []});
-  /* torque = pull x arm; at centre two lines at 45 deg work each way */
-  assert.ok(Math.abs(S.lines[0].torque - 100 * 22e-3) < 1e-12);
-  assert.ok(Math.abs(S.motion.flexUp.torque - 2 * 100 * 22e-3 * Math.SQRT1_2) < 1e-9);
+  /* a line runs on the head's side, so its arm is the oval's radius there: torque = pull x
+   * arm. Direct drive: at centre the line at 90 deg flexes it (arm b), the one at 0 deg
+   * turns it to the side (arm a), and the lines on the axis add nothing */
+  assert.ok(Math.abs(S.lines[0].offset - 18) < 1e-12 && Math.abs(S.lines[1].offset - 13) < 1e-12);
+  assert.ok(Math.abs(S.lines[1].torque - 100 * 13 * 1e-3) < 1e-12);
+  assert.ok(Math.abs(S.motion.flexUp.torque - 100 * 13 * 1e-3) < 1e-9 && Math.abs(S.motion.sideUp.torque - 100 * 18 * 1e-3) < 1e-9);
   /* speed = line speed / arm */
-  assert.ok(Math.abs(S.motion.flexUp.rpm - 50 / (22 * Math.SQRT1_2) * 60 / (2 * Math.PI)) < 1e-9);
+  assert.ok(Math.abs(S.motion.flexUp.rpm - 50 / 13 * 60 / (2 * Math.PI)) < 1e-9);
+  /* no tabs: every anchor is cut into a part's side, the wall deep enough for it; the
+   * socket's outside is the head's oval, so lines and cords run straight down one side */
+  assert.ok(S.geo.Ao === 18 && S.geo.Bo === 13);
+  for (const l of S.lines) assert.ok(l.ear.depth + 1 <= S.geo.t + 1e-9 && l.ear.part === "head", "line " + l.i + " fits the head's wall");
+  for (const t of S.ties) {
+    assert.ok(t.head.depth + 1 <= S.geo.t + 1e-9 && t.head.z0 >= S.geo.c, "tie " + t.j + ": head anchor above the dome's base");
+    assert.ok(t.base.z1 <= S.geo.hs && t.base.holes.every(h => h.axis !== "z" || h.z1 <= S.geo.hs), "tie " + t.j + ": socket anchor in its side, below the rim");
+    assert.ok(clearOfHollow(S.geo, t.base), "tie " + t.j + ": socket anchor clear of the hollow");
+    assert.ok(Math.abs(t.L0 - (S.geo.c - S.geo.hs + 2 * t.e)) < 1e-9, "straight down the side at rest");
+  }
+  /* ties nearest the joint, lines past them: a full cover over the ties never crosses a line */
+  const tieTop = Math.max(...S.ties.map(t => t.head.z1));
+  for (const l of S.lines) assert.ok(l.auto && l.ear.z0 > tieTop, "line " + l.i + " past the ties");
   assert.ok(S.worstDrive >= 1, "lines win everywhere: " + S.worstDrive);
   for (const c of S.checks) assert.ok(c.sf >= 1.5 - 1e-6, c.name + " SF " + c.sf);
   /* the rim never lets the head's tube rest on it, and is the deepest that does */
@@ -77,25 +100,56 @@ test("design: the default wrist sizes with no problems, and its numbers hold tog
   assert.ok(S.tie.breakN / S.edgeTension >= 1.5 - 1e-6);
 });
 
-test("tie-in: the post grows to hold the pull at the target (0.577 x yield x height x width)", () => {
-  const S = J.design(base({lines: [45, 135, 225, 315].map(a => ({angle: a, offset: 22, distance: 25, pull: 400, speed: 50, anchor: "tie"}))}));
-  const e = S.lines[0].ear, yieldPa = 46.2e6, l = 2 * e.dh;
-  assert.ok(e.post > 2 * e.dh, "post grew: " + e.post);
-  assert.ok(Math.abs(e.capacity - 0.577 * yieldPa * e.post * l * 1e-6) < 1e-6);
+test("tie-in: the U is one round arc that grows to hold the pull at the target (0.577 x yield x skin area)", () => {
+  const at = pull => J.design(base({lines: [0, 90, 180, 270].map(a => ({angle: a, distance: 0, pull, speed: 50, anchor: "tie"}))})).lines[0].ear;
+  const e = at(400), small = at(100), yieldPa = 46.2e6, h = e.dh / 2;
+  assert.ok(e.arcRadius > small.arcRadius && small.arcRadius >= 2 * small.dh - 1e-9, e.arcRadius + " vs " + small.arcRadius);
+  /* the skin over the arc, by sums: depth sqrt(R^2 - z^2) - h along the arc's chord */
+  let A = 0;
+  const R = e.arcRadius, N = 20000;
+  for (let i = 0; i < N; i++) { const z = -R + 2 * R * (i + 0.5) / N; A += Math.max(0, Math.sqrt(R * R - z * z) - h) * 2 * R / N; }
+  assert.ok(Math.abs(e.capacity - 0.577 * yieldPa * A * 1e-6) / e.capacity < 1e-4);
   assert.ok(e.capacity / 400 >= 1.5 - 1e-9);
+  /* one arc hole, no straight tunnel or square turn */
+  assert.deepEqual(e.holes.map(x => x.axis), ["arc"]);
 });
 
-test("problems: a line too close in, ears that overlap, and too little pull all show", () => {
-  const near = J.design(base({lines: [{angle: 45, offset: 12, distance: 25, pull: 100, speed: 50, anchor: "tie"}]}));
-  assert.ok(near.problems.lines.some(t => /runs in the socket wall; at least/.test(t)));
-  const crowd = J.design(base({lines: [{angle: 0, offset: 25, distance: 25, pull: 100, speed: 50, anchor: "tie"}, {angle: 2, offset: 25, distance: 25, pull: 100, speed: 50, anchor: "tie"}]}));
+test("problems: a locked wall too thin for the anchors, crowded holes and too little pull all show", () => {
+  const thin = J.design(base({wall: 2}));
+  assert.ok(thin.problems.shape.some(t => /too thin for the anchors; at least|too thin for the anchors: at least/.test(t)), JSON.stringify(thin.problems));
+  const crowd = J.design(base({lines: [{angle: 0, distance: 25, pull: 100, speed: 50, anchor: "tie"}, {angle: 2, distance: 25, pull: 100, speed: 50, anchor: "tie"}]}));
   assert.ok(crowd.problems.shape.some(t => /overlap/.test(t)));
-  const weak = J.design(base({lines: [45, 135, 225, 315].map(a => ({angle: a, offset: 22, distance: 25, pull: 0.5, speed: 50, anchor: "tie"}))}));
+  const weak = J.design(base({lines: [0, 90, 180, 270].map(a => ({angle: a, distance: 0, pull: 0.5, speed: 50, anchor: "tie"}))}));
   assert.ok(weak.problems.lines.some(t => /Lines can't turn it/.test(t)));
 });
 
-test("weak lines: auto spans grow so the lines win", () => {
-  const strong = J.design(base()), weaker = J.design(base({lines: [45, 135, 225, 315].map(a => ({angle: a, offset: 22, distance: 25, pull: 25, speed: 50, anchor: "tie"}))}));
+test("a line anchored among the ties: a warning, and with a full cover a problem", () => {
+  const among = cover => J.design(base({cover, lines: [0, 90, 180, 270].map(a => ({angle: a, distance: 5, pull: 100, speed: 50, anchor: "tie"}))}));
+  const cords = among(false), covered = among(true);
+  assert.ok(cords.flags.some(t => /among the ties/.test(t)) && !cords.problems.lines.some(t => /among the ties/.test(t)), JSON.stringify(cords.flags));
+  assert.ok(covered.problems.lines.some(t => /among the ties, so it crosses the cover: Dist at least/.test(t)), JSON.stringify(covered.problems));
+});
+
+test("with a cap and screws, the socket's anchors stay in its side below the rim, clear of the hollow", () => {
+  const S = J.design(base({cap: {name: J.PTFE, t: 1}, ties: [45, 135, 225, 315].map(a => ({angle: a, anchor: "screw", span: 0})),
+                           lines: [0, 90, 180, 270].map(a => ({angle: a, distance: 0, pull: 100, speed: 50, anchor: "screw"}))}));
+  assert.deepEqual(S.problems, {shape: [], lines: [], ties: []});
+  for (const t of S.ties) assert.ok(t.base.z1 <= S.geo.hs && clearOfHollow(S.geo, t.base), "tie " + t.j);
+  /* the rim's edge, the oval less the hollow, stays at least the smallest wall */
+  const g = S.geo, q = Math.sqrt(1 - ((g.hs - g.c) / (g.c + g.gap)) ** 2);
+  assert.ok(g.b - (g.b + g.gap) * q >= 1 - 1e-6 && g.a - (g.a + g.gap) * q >= 1 - 1e-6);
+});
+
+test("a cord pulled past the rim wraps over its edge: its path bends there and is longer than straight", () => {
+  const S = J.design(base()), t = S.ties[1], T = J.viewPose(S, 60, 0);
+  const path = S.tieRoute(T, t), L = path.slice(1).reduce((s, P, k) => s + Math.hypot(P[0] - path[k][0], P[1] - path[k][1], P[2] - path[k][2]), 0);
+  const straight = Math.hypot(...[0, 1, 2].map(k => path[path.length - 1][k] - path[0][k]));
+  assert.ok(path.length >= 3 && L > straight + 1e-6, JSON.stringify(path));
+  assert.ok(S.tieRoute(J.viewPose(S, 0, 0), t).length === 2, "straight at rest");
+});
+
+test("weaker lines (30 N): auto spans grow so the lines win", () => {
+  const strong = J.design(base()), weaker = J.design(base({lines: [0, 90, 180, 270].map(a => ({angle: a, distance: 0, pull: 30, speed: 50, anchor: "tie"}))}));
   assert.ok(weaker.ties[1].L0 > strong.ties[1].L0, weaker.ties[1].L0 + " vs " + strong.ties[1].L0);
   assert.ok(weaker.worstDrive >= 1);
 });
@@ -103,16 +157,17 @@ test("weak lines: auto spans grow so the lines win", () => {
 test("parts: head, socket and cap are each one closed solid, ties and screws both", async () => {
   const w = await kernel();
   for (const anchor of ["tie", "screw"]) {
-    const S = J.design(base({cap: {name: J.PTFE, t: 1}, lines: [45, 135, 225, 315].map(a => ({angle: a, offset: 22, distance: 25, pull: 100, speed: 50, anchor})),
-                             ties: [0, 90, 180, 270].map(a => ({angle: a, anchor, span: 0}))}));
+    const S = J.design(base({cap: {name: J.PTFE, t: 1}, lines: [0, 90, 180, 270].map(a => ({angle: a, distance: 0, pull: 100, speed: 50, anchor})),
+                             ties: [45, 135, 225, 315].map(a => ({angle: a, anchor, span: 0}))}));
     assert.deepEqual(S.problems, {shape: [], lines: [], ties: []}, anchor);
     const P = JS.build(w, S);
     for (const k of ["head", "socket", "cap"]) {
       const c = ST.check(KN.cornersOf(P[k]));
       assert.ok(c.closed && c.shells === 1 && c.volume > 0, anchor + " " + k + ": " + JSON.stringify(c));
     }
-    /* tie-in: each U is one tunnel through the ear (a handle); guides go straight through */
-    if (anchor === "tie") { assert.equal(P.genus.head, 8); assert.equal(P.genus.socket, 8); } else { assert.equal(P.genus.head, 0); assert.equal(P.genus.socket, 4); }
+    /* tie-in: each U is one tunnel through the wall (a handle): lines and ties in the head,
+     * ties only in the socket */
+    if (anchor === "tie") { assert.equal(P.genus.head, 8); assert.equal(P.genus.socket, 4); } else { assert.equal(P.genus.head, 0); assert.equal(P.genus.socket, 0); }
   }
 });
 
@@ -133,7 +188,7 @@ test("page: mounts from the landing page, sizes the default joint, and its STL p
   assert.ok(els.shapeerr.hidden && els.lnerr.hidden && els.tieerr.hidden);
   assert.match(els.checks.innerHTML, /Lines turn it everywhere/);
   assert.match(els.strength.innerHTML, /Head on socket/);
-  assert.match(els.ln0out.textContent, /N.?m, .* rpm at centre/);
+  assert.match(els.ln0out.textContent, /^at [0-9.]+ mm \(auto\), arm [0-9.]+ mm: .*N.?m, .* rpm at centre$/);
   await ctx.jointPage.built();
   const r = ctx.jointPage.exportStl();
   assert.ok(r, els.stlerr.textContent);
@@ -146,7 +201,7 @@ test("page: lists add and remove rows; a bad row shows in its red bar", async ()
   const {ctx, els} = await page();
   els.lnadd.fire("click");
   assert.equal(ctx.jointPage.lists().lines.length, 5);
-  assert.equal(ctx.jointPage.lists().lines[4].angle, "90 deg", "new line in the first widest gap");
+  assert.equal(ctx.jointPage.lists().lines[4].angle, "45 deg", "new line in the first widest gap");
   els.ln4del.fire("click");
   assert.equal(ctx.jointPage.lists().lines.length, 4);
   els.tieadd.fire("click");
