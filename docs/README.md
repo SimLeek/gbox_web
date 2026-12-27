@@ -11,6 +11,9 @@
 - **Joint motor mount:** screw the motor, its gearbox and pulley to the joint's socket tube,
   and feed each line's pull and speed from that pulley's output (the bevel page's pulley
   now shows its wire pull and wire speed). Until then each line takes them as typed.
+- **Joint sleeve:** its pull is taken as strips and its twist as a thin tube (Bredt), both
+  linear; a fold on the inside of a bend is drawn as a bow, not solved. Friction where a line
+  rides over the sleeve is left out.
 - **Joint neck:** a waist on the head's tube would let the socket cover more of the dome
   at the same range (today the rim stops where the tube would rest on it).
 

@@ -171,6 +171,103 @@ test("parts: head, socket and cap are each one closed solid, ties and screws bot
   }
 });
 
+const LOADS = {push: 50, pull: 10, twist: 0, twistMult: 1};
+const SLEEVE = {hold: "sleeve", tieMat: "Silicone 30A (cast, Elastosil LR 3003/30)", sleeve: {t: 1.5, rLow: 3, rUp: 3, span: 0}};
+
+test("bisection: a search that can't reach its tol stops at the cap and keeps its safe end", () => {
+  let n = 0;
+  const x = J.largest(v => { n++; return v < 0.3; }, 0, 1, 0);
+  assert.ok(n <= J.MAX_STEPS + 2 && x < 0.3 && x > 0.3 - 1e-12, n + " " + x);
+  n = 0;
+  const y = J.smallest(v => { n++; return v > 0.3; }, 0, 1, 0);
+  assert.ok(n <= J.MAX_STEPS + 2 && y > 0.3 && y < 0.3 + 1e-12);
+});
+
+test("loads: push adds to the socket's load and the friction the lines beat; pull past the seat warns", () => {
+  const none = J.design(base({loads: {push: 0, pull: 0, twistMult: 1}})), push = J.design(base({loads: {push: 200, pull: 0, twistMult: 1}}));
+  assert.ok(Math.abs(push.Nmax - none.Nmax - 200) < 1e-6);
+  assert.ok(push.worstDrive < none.worstDrive && push.press > none.press);
+  const pull = J.design(base({loads: {push: 0, pull: 40, twistMult: 1}}));
+  assert.ok(pull.flags.some(t => /lifts the head off its seat/.test(t)) && pull.hold.seated < 40);
+  const c = pull.checks.find(k => /Holds your pull/.test(k.name));
+  assert.ok(c && Math.abs(c.sf - pull.hold.pullCap / 40) < 1e-9);
+  /* pulled straight out, all four cords stretch alike until one breaks: 4 x its break here */
+  assert.ok(Math.abs(pull.hold.pullCap - 4 * pull.ties[0].breakN) / pull.hold.pullCap < 1e-6);
+});
+
+test("twist: an oval cams up its socket and holds more than a round head; push helps; it comes back", () => {
+  const oval = J.design(base({loads: LOADS})), round = J.design(base({width: 26, depth: 26, flexRange: 30, sideRange: 30, loads: LOADS}));
+  assert.ok(oval.ok && round.ok, JSON.stringify([oval.problems, round.problems]));
+  /* a round head twists free in its socket (no lift), held by the cords leaning alone */
+  assert.ok(round.twistCurve.every(q => q.psi > 0) && J.liftOf({R: J.rot([0, 0, 1], 0.5), t: [0, 0, 0]}, J.headPoints(round.geo).dome, round.socket) < 1e-9);
+  const at = (S, deg) => S.twistCurve[deg - 1].torque;
+  assert.ok(at(oval, 30) > at(round, 30), at(oval, 30) + " vs " + at(round, 30));
+  /* more push, more torque to turn it while it rides up (on average over the turn: the lift
+   * rises in steps as other points of the dome take the load) */
+  const pushed = J.design(base({loads: Object.assign({}, LOADS, {push: 300})}));
+  const mean = S => S.twistCurve.slice(9, 60).reduce((t, q) => t + q.torque, 0) / 51;
+  assert.ok(mean(pushed) > mean(oval) * 1.1, mean(pushed) + " vs " + mean(oval));
+  /* the auto twist: multiplier x pull x the mean radius; the check is the peak over it */
+  assert.ok(Math.abs(oval.twist.load - 10 * Math.sqrt(18 * 13) * 1e-3) < 1e-12);
+  assert.ok(Math.abs(oval.twist.sf - oval.twist.peak / oval.twist.load) < 1e-12 && oval.twist.turn > 0);
+  assert.ok(oval.twist.returns, "comes back to centre");
+  /* the curve runs on smoothly: no jump from one degree to the next past a tenth of its peak */
+  for (let k = 1; k < oval.twistCurve.length; k++) assert.ok(Math.abs(oval.twistCurve[k].torque - oval.twistCurve[k - 1].torque) < 0.1 * oval.twist.peak + 0.05, "jump at " + k);
+});
+
+test("sleeve: stiffer in twist than cords, holds the pull, and its lines anchor past it", () => {
+  const cords = J.design(base({loads: LOADS})), sl = J.design(base(Object.assign({loads: LOADS}, SLEEVE)));
+  assert.deepEqual(sl.problems, {shape: [], lines: [], ties: []});
+  const at = (S, deg) => S.twistCurve[deg - 1].torque;
+  assert.ok(at(sl, 5) > 2 * at(cords, 5), at(sl, 5) + " vs " + at(cords, 5));
+  assert.ok(sl.ties.every(cl => cl.anchor === "clamp" && cl.head.holes.length === 1) && sl.fibers.length > 0);
+  for (const l of sl.lines) assert.ok(l.ear.z0 > sl.sleeve.zHigh, "line " + l.i + " past the sleeve");
+  /* a line put under the sleeve is a problem, the sleeve being a full cover */
+  const under = J.design(base(Object.assign({loads: LOADS, lines: [0, 90, 180, 270].map(a => ({angle: a, distance: 5, pull: 100, speed: 50, anchor: "tie"}))}, SLEEVE)));
+  assert.ok(under.problems.lines.some(t => /under the sleeve/.test(t)));
+});
+
+test("sleeve shape: straight at rest, tangent to each part at its ends as the joint turns, closed", () => {
+  const S = J.design(base(Object.assign({loads: LOADS}, SLEEVE))), I = {R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0]};
+  const rest = J.sleeveSurface(S, I, 16);
+  for (let j = 0; j < 16; j++) for (const q of rest.inner[j]) assert.ok(Math.abs(Math.hypot(q[0] / 18, q[1] / 13) * 18 - 18 - J.SLEEVE_GAP) < 1e-9, "on the oval, a gap off, at rest");
+  const T = J.viewPose(S, 40, 0), bent = J.sleeveSurface(S, T, 16);
+  for (let j = 0; j < 16; j++) {
+    const col = bent.inner[j], d0 = [0, 1, 2].map(k => col[2][k] - col[1][k]), n0 = Math.hypot(...d0);
+    assert.ok(d0[2] / n0 > 0.9, "leaves the socket going up its side, column " + j + ": " + d0[2] / n0);
+  }
+  for (const T2 of [I, T]) {
+    const m = J.sleeveMesh(S, T2, 48), P = m.positions, corners = [];
+    for (const v of m.triangles) corners.push(P[3 * v], P[3 * v + 1], P[3 * v + 2]);
+    const c = ST.check(Float32Array.from(corners));
+    assert.ok(c.closed && c.shells === 1 && c.volume > 0, JSON.stringify(c));
+  }
+});
+
+test("parts with a sleeve: head, socket and sleeve closed; the sleeve has a hole per clamp screw", async () => {
+  const w = await kernel(), S = J.design(base(Object.assign({loads: LOADS}, SLEEVE))), P = JS.build(w, S);
+  for (const k of ["head", "socket", "sleeve"]) {
+    const c = ST.check(KN.cornersOf(P[k]));
+    assert.ok(c.closed && c.shells === 1 && c.volume > 0, k + ": " + JSON.stringify(c));
+  }
+  /* the band is one handle; each of 4 clamps, at both ends, adds a hole */
+  assert.equal(P.genus.sleeve, 1 + 2 * S.ties.length);
+  /* the sleeve never cuts into the head or the socket: at rest, half way and at the range's
+   * edge every way, and twisted by your load */
+  const {Manifold} = w, man = m => new Manifold(new w.Mesh({numProp: 3, vertProperties: Float32Array.from(m.positions), triVerts: Uint32Array.from(m.triangles)}));
+  const head = man(P.head), socket = man(P.socket);
+  const tf = T => [T.R[0][0], T.R[1][0], T.R[2][0], 0, T.R[0][1], T.R[1][1], T.R[2][1], 0, T.R[0][2], T.R[1][2], T.R[2][2], 0, T.t[0], T.t[1], T.t[2], 1];
+  const poses = [J.viewPose(S, 0, 0)];
+  for (let i = 0; i < 8; i++) for (const f of [0.5, 1]) { const al = i * Math.PI / 4, e = f * J.rangeAt(S.p, al) / J.DEG; poses.push(J.viewPose(S, e * Math.cos(al), e * Math.sin(al))); }
+  poses.push({R: J.rot([0, 0, 1], S.twist.turn), t: [0, 0, 0]});
+  for (const T of poses) {
+    const sl = man(J.sleeveMesh(S, T, 96));
+    assert.ok(sl.volume() > 0, "a valid sleeve");
+    const vh = Manifold.intersection([sl, head.transform(tf(T))]).volume(), vs = Manifold.intersection([sl, socket]).volume();
+    assert.ok(Math.abs(vh) < 1e-6 && Math.abs(vs) < 1e-6, "overlap: head " + vh + ", socket " + vs);
+  }
+});
+
 test("the kernel the page imports is the version the tests run", () => {
   const pkg = require("../package.json");
   assert.equal(pkg.devDependencies["manifold-3d"], KN.VERSION);
@@ -195,6 +292,20 @@ test("page: mounts from the landing page, sizes the default joint, and its STL p
   assert.deepEqual(r.list.map(p => p.file), ["head", "socket"]);
   for (const p of r.list) assert.ok(p.check.closed && p.check.volume > 0, p.file);
   assert.ok(r.files["assembly.html"] && r.files["design/design.json"]);
+});
+
+test("page: a sleeve swaps in silicone, sizes, and adds a sleeve STL", async () => {
+  const {ctx, els} = await page();
+  els.hold.value = "sleeve"; els.hold.fire("change");
+  assert.match(els.tmat.value, /Silicone 30A/);
+  const S = ctx.jointPage.strength();
+  assert.ok(S && S.ok && S.sleeve, els.tieerr.textContent + els.lnerr.textContent);
+  assert.match(els.checks.innerHTML, /Twist out of socket/);
+  await ctx.jointPage.built();
+  const r = ctx.jointPage.exportStl();
+  assert.ok(r, els.stlerr.textContent);
+  assert.deepEqual(r.list.map(p => p.file), ["head", "socket", "sleeve"]);
+  assert.ok(r.list.every(p => p.check.closed));
 });
 
 test("page: lists add and remove rows; a bad row shows in its red bar", async () => {

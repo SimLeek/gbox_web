@@ -17,10 +17,13 @@ const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(
 
 /* ---------- fields: units, locks ---------- */
 const KIND = {wd: "length", dp: "length", dm: "length", t: "length", rim: "length", gap: "length", tool: "length", rf: "angle", rs: "angle", capt: "length", mu: "plain", tsf: "plain",
-              ld: "length", lb: "force", cd: "length", st: "percent", tmod: "pressure", tbrk: "pressure"};
+              ld: "length", lb: "force", cd: "length", st: "percent", tmod: "pressure", tbrk: "pressure",
+              lpush: "force", lpull: "force", twm: "plain", tw: "torque", slt: "length", srl: "length", sru: "length", ssp: "length"};
 const COLS = {angle: "angle", distance: "length", pull: "force", speed: "velocity", span: "length"};
 const UNIT = {};
-const LOCK = {dm: false, t: false, rim: false, tmod: false, tbrk: false};
+const LOCK = {dm: false, t: false, rim: false, tmod: false, tbrk: false, tw: false, ssp: false};
+/* each hold's own default material: Pebax cord, or the softest silicone for a sleeve */
+const HOLD_MAT = {cords: "Pebax 2533 (77A)", sleeve: "Silicone 30A (cast, Elastosil LR 3003/30)"};
 function setLock(f, on) {
   LOCK[f] = on;
   const b = page.querySelector('button.lock[data-f="' + f + '"]');
@@ -128,6 +131,18 @@ function inputs() {
   if (!(cordDia > 0)) tieErr.push("Cord: over 0 mm.");
   if (!(stretch >= 0)) tieErr.push("Stretch: 0% or more.");
   const tieE = LOCK.tmod ? val("tmod") : 0, tieUts = LOCK.tbrk ? val("tbrk") : 0;
+  const push = val("lpush"), pull = val("lpull"), twistMult = val("twm"), twist = LOCK.tw ? val("tw") : 0;
+  const loadErr = [];
+  if (!(push >= 0) || !(pull >= 0)) loadErr.push("Push and pull: 0 N or more.");
+  if (!(twistMult >= 0)) loadErr.push("Twist x pull: 0 or more.");
+  if (LOCK.tw && !(twist >= 0)) loadErr.push("Twist: 0 N m or more, or unlock it.");
+  const hold = $("hold").value === "sleeve" ? "sleeve" : "cords";
+  const slt = val("slt"), srl = val("srl"), sru = val("sru"), ssp = LOCK.ssp ? val("ssp") : 0;
+  if (hold === "sleeve") {
+    if (!(slt > 0)) tieErr.push("Sleeve: over 0 mm thick.");
+    if (!(srl >= 0) || !(sru >= 0)) tieErr.push("Sleeve radii: 0 mm or more.");
+    if (LOCK.ssp && !(ssp > 0)) tieErr.push("Sleeve span: over 0 mm, or unlock it.");
+  }
   const ties = [];
   TIES.forEach((t, j) => {
     const angle = parseText(t.angle, "angle", "ti.angle"), span = parseText(t.span, "length", "ti.span");
@@ -137,13 +152,15 @@ function inputs() {
     else ties.push({row: j, angle, anchor: t.anchor === "screw" ? "screw" : "tie", span: span > 0 ? span : 0});
   });
   if (!ties.length) tieErr.push("At least one tie holds the head in.");
-  bar("shapeerr", shape); bar("motionerr", motion); bar("lnerr", lnErr); bar("tieerr", tieErr);
+  bar("shapeerr", shape); bar("motionerr", motion); bar("lnerr", lnErr); bar("tieerr", tieErr); bar("loaderr", loadErr);
   const tool = val("tool");
   const p = {width, depth, dome: dome > 0 ? dome : 0, wall: wall > 0 ? wall : 0, rim: rim > 0 ? rim : 0, gap: gap >= 0 ? gap : 0.2, cap: capName !== "none" ? {name: capName, t: capT} : null,
              mat: $("mat").value, make: {method: $("make").value, tool: tool > 0 ? tool : 0.4}, target, flexRange, sideRange, mu: mu >= 0 ? mu : 0.04,
              lines, lineDia, lineBreak: lineBreak > 0 ? lineBreak : 0, ties, tieMat: $("tmat").value, tieE: tieE > 0 ? tieE : 0, tieUts: tieUts > 0 ? tieUts : 0,
-             cordDia, stretch: (stretch >= 0 ? stretch : 10) / 100, screw: $("scr").value || null, cover: !!$("cover").checked};
-  return {p, ok: !shape.length && !motion.length && !lnErr.length && !tieErr.length};
+             cordDia, stretch: (stretch >= 0 ? stretch : 10) / 100, screw: $("scr").value || null, cover: !!$("cover").checked,
+             hold, sleeve: hold === "sleeve" ? {t: slt, rLow: srl, rUp: sru, span: ssp > 0 ? ssp : 0} : null,
+             loads: {push: push >= 0 ? push : 0, pull: pull >= 0 ? pull : 0, twist: twist > 0 ? twist : 0, twistMult: twistMult >= 0 ? twistMult : 1}};
+  return {p, ok: !shape.length && !motion.length && !lnErr.length && !tieErr.length && !loadErr.length};
 }
 
 /* ---------- design ---------- */
@@ -158,6 +175,8 @@ function sizeDesign() {
   if (!LOCK.rim) show("rim", g.hs);
   if (!LOCK.tmod) show("tmod", S.tie.E);
   if (!LOCK.tbrk) show("tbrk", S.tie.uts);
+  if (!LOCK.tw) show("tw", S.twist.load);
+  if (S.sleeve && !LOCK.ssp) show("ssp", S.ties.length ? S.ties[0].L0 : 0);
   bar("shapeerr", S.problems.shape); bar("lnerr", S.problems.lines); bar("tieerr", S.problems.ties);
 }
 
@@ -174,8 +193,10 @@ function renderLists() {
     if (o) o.textContent = "at " + fx(r.distance) + " mm" + (r.auto ? " (auto)" : "") + ", arm " + fx(r.offset) + " mm: " + Nm(r.torque) + ", " + UN.fmt(r.rpm, 3) + " rpm at centre";
   }
   for (const t of S.ties) {
-    const o = $("ti" + t.row + "out");
-    if (o) o.textContent = "span " + fx(t.L0) + " mm" + (t.span > 0 ? "" : " (auto)") + ", cut " + fx(t.Lf) + " mm free; " + N(t.k * (t.L0 - t.Lf)) + " at rest";
+    const o = $("ti" + t.j + "out");
+    if (!o) continue;
+    if (S.sleeve) o.textContent = "clamp " + fx(t.e) + " mm past the rim and the dome, " + S.screw.name;
+    else o.textContent = "span " + fx(t.L0) + " mm" + (t.span > 0 ? "" : " (auto)") + ", cut " + fx(t.Lf) + " mm free; " + N(t.k * (t.L0 - t.Lf)) + " at rest";
   }
 }
 function renderChecks() {
@@ -190,7 +211,10 @@ function renderChecks() {
     ['<span class="tip" title="Every angle in the range, every way: the lines\' torque over what the ties and friction take">Lines turn it everywhere</span>', S.lines.length ? ok(S.worstDrive >= 1, S.worstDrive >= 1 ? "yes, " + UN.fmt(S.worstDrive, 3) + "x" : "no") : ok(false, "no lines")],
     ['<span class="tip" title="With the lines slack, the ties beat friction from the edge in to this angle; nearer centre it stays put">Ties pull back to centre</span>', ok(!S.problems.ties.some(t => /pull it back/.test(t)), S.deadband > 0 ? "to " + fx(S.deadband / J.DEG) + "&deg;" : "all the way")],
     ['<span class="tip" title="Head pulled straight out: the ties hold it seated to the first, and to the second before a cord reaches its limit">Holds, seated / at limit</span>', N(S.hold.seated) + " / " + N(S.hold.beforeBreak)],
-    ['<span class="tip" title="All lines pulling plus the ties at rest">Socket load</span>', N(S.Nmax)],
+    ['<span class="tip" title="Twisted about the limb, the oval rides up its socket against the ties and your push. Past this torque it climbs out">Twist out of socket</span>', Nm(S.twist.peak) + " at " + fx(S.twist.peakAt / J.DEG) + "&deg;"],
+    ['<span class="tip" title="Your twist load, and how far it turns the joint">Your twist</span>', Nm(S.twist.load) + (S.twist.turn !== null ? ", turns " + fx(S.twist.turn / J.DEG) + "&deg;" : S.twist.load > 0 ? ", " + ok(false, "climbs out") : "")],
+    ['<span class="tip" title="Let go when twisted: the ties and your push turn it back while they beat friction; nearer centre it stays put">Twist back to centre</span>', ok(S.twist.returns, !S.twist.returns ? "no" : S.twist.sticksFrom > 0 ? "to " + fx(S.twist.sticksFrom / J.DEG) + "&deg;" : "all the way")],
+    ['<span class="tip" title="All lines pulling, the ties at rest and your push">Socket load</span>', N(S.Nmax)],
     ['<span class="tip" title="The head rides up as the oval turns; the ties\' stretch from it centres the joint">Most lift</span>', mm(S.maxLift)],
     ["Rim, floor", mm(g.hs) + " (" + Math.round(100 * g.cover) + "% of dome), " + mm(g.floor)],
     ["Holes: line, cord", mm(S.holes.line) + ", " + mm(S.holes.cord)]
@@ -210,6 +234,7 @@ function renderStrength() {
 }
 
 /* ---------- 3D model ---------- */
+const SLEEVE_COLS = 48;
 let renderer = null, scene = null, camera = null, controls = null, mats = {}, parts = {}, playing = false, last = 0, swing = 0, buildNo = 0, built = Promise.resolve(null), lastBuild = null;
 const GROUPS = [["head", "Head"], ["socket", "Socket"], ["cap", "Cap"], ["lines", "Pull lines"], ["ties", "Flex ties"]];
 /* pull lines blue, flex ties green, on the model and their show boxes alike */
@@ -218,7 +243,8 @@ const SHOW = {};
 function initModel() {
   scene = new THREE.Scene();
   const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.2, roughness: 0.6}, extra || {}));
-  mats = {head: mk(COLOR.head), socket: mk(COLOR.socket, {transparent: true}), cap: mk(COLOR.cap, {transparent: true}), line: mk(COLOR.lines), tie: mk(COLOR.ties)};
+  mats = {head: mk(COLOR.head), socket: mk(COLOR.socket, {transparent: true}), cap: mk(COLOR.cap, {transparent: true}), line: mk(COLOR.lines), tie: mk(COLOR.ties),
+          sleeve: mk(COLOR.ties, {transparent: true, opacity: 0.75, side: THREE.DoubleSide})};
 }
 function initScene() {
   const view = $("view");
@@ -270,10 +296,21 @@ function place(design, P) {
   parts.cap = P.cap ? new THREE.Mesh(geometryOf(P.cap), mats.cap) : new THREE.Group();
   parts.lines = new THREE.Group(); parts.ties = new THREE.Group();
   const rod = (d, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(d / 2, d / 2, 1, 10), mat); m.matrixAutoUpdate = false; return m; };
-  /* each line or cord: up to three straight runs (wrapped over the head's edge and the rim) */
+  /* each line or cord: up to three straight runs (wrapped over the head's edge and the rim);
+   * over a sleeve, a line in short runs that ride over it */
   const rods = (n, d, mat, group) => Array.from({length: n}, () => [0, 1, 2].map(() => { const m = rod(d, mat); group.add(m); return m; }));
-  parts.lineRods = rods(design.lines.length, Math.max(0.5, design.p.lineDia), mats.line, parts.lines);
-  parts.tieRods = rods(design.ties.length, design.p.cordDia, mats.tie, parts.ties);
+  parts.lineRods = design.sleeve ? Array.from({length: design.lines.length}, () => Array.from({length: 64}, () => { const m = rod(Math.max(0.5, design.p.lineDia), mats.line); parts.lines.add(m); return m; }))
+    : rods(design.lines.length, Math.max(0.5, design.p.lineDia), mats.line, parts.lines);
+  parts.tieRods = design.sleeve ? [] : rods(design.ties.length, design.p.cordDia, mats.tie, parts.ties);
+  /* a sleeve: one mesh, its points moved each frame as the joint turns; the STL copy (with
+   * its screw holes) stays out of the scene */
+  parts.sleeve = null; parts.sleeveStl = null;
+  if (design.sleeve) {
+    const m = J.sleeveMesh(design, {R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0]}, SLEEVE_COLS);
+    parts.sleeve = new THREE.Mesh(geometryOf({positions: Float32Array.from(m.positions), triangles: Uint32Array.from(m.triangles)}), mats.sleeve);
+    parts.ties.add(parts.sleeve);
+    if (P.sleeve) parts.sleeveStl = new THREE.Mesh(geometryOf(P.sleeve), mats.tie);
+  }
   for (const [k] of GROUPS) scene.add(parts[k]);
   const span = Math.max(design.geo.zTop - design.geo.zBot, 2 * design.geo.Ao);
   if (camera && !camera.userData.placed) { camera.position.set(1.2 * span, -1.6 * span, 0.8 * span); controls.target.set(0, 0, design.geo.c); camera.userData.placed = true; }
@@ -306,7 +343,11 @@ function update() {
   parts.cap.position.z = ex / 2;
   const lay = (set, path) => set.forEach((m, k) => { m.visible = k + 1 < path.length; if (m.visible) stretchRod(m, path[k], path[k + 1]); });
   D.lines.forEach((l, i) => lay(parts.lineRods[i], D.lineRoute(Tl, l)));
-  D.ties.forEach((t, j) => lay(parts.tieRods[j], D.tieRoute(Tl, t)));
+  if (!D.sleeve) D.ties.forEach((t, j) => lay(parts.tieRods[j], D.tieRoute(Tl, t)));
+  else if (parts.sleeve) {
+    const m = J.sleeveMesh(D, Tl, SLEEVE_COLS), at = parts.sleeve.geometry.attributes.position;
+    at.array.set(m.positions); at.needsUpdate = true; parts.sleeve.geometry.computeVertexNormals();
+  }
   const fl = +$("vflex").value || 0, sd = +$("vside").value || 0, al = Math.atan2(sd, fl), out = Math.hypot(fl, sd) * J.DEG > J.rangeAt(D.p, al) + 1e-9;
   $("hud").textContent = "Flex " + fx(fl) + " deg, side " + fx(sd) + " deg, lift " + fx(T.lift || 0) + " mm" + (out ? ", past the range" : "");
 }
@@ -336,6 +377,7 @@ function stlParts() {
   list.push({file: "head", folder: made, material: S.p.mat, meshes: meshes(parts.head)});
   list.push({file: "socket", folder: made, material: S.p.mat, meshes: meshes(parts.socket)});
   if (S.cap && lastBuild.P.cap) list.push({file: "cap", folder: S.cap.made, material: S.cap.name, meshes: meshes(parts.cap)});
+  if (S.sleeve && parts.sleeveStl) list.push({file: "sleeve", folder: SL.resolveSleeve(S.p.tieMat).cast ? "cast" : "printed", material: S.p.tieMat, meshes: [parts.sleeveStl]});
   K.partsToStl(list, G.stl.check);
   $("vflex").value = keep.f; $("vside").value = keep.s; $("expl").value = keep.e; update();
   return list;
@@ -361,9 +403,13 @@ function assemblyHtml() {
   const tieKinds = new Set(S.ties.map(t => t.anchor)), lineKinds = new Set(S.lines.map(l => l.anchor));
   if (S.cap) steps.push("Press the cap into the socket, its rim level with the socket's rim.");
   steps.push("Oil the socket" + (S.cap ? " (the cap's inside)" : "") + " and set the head in it, dome down.");
-  if (tieKinds.has("tie")) steps.push("Tie-in ties: push each cord in one end of the U in the socket's side, just below the rim, out the other, and tie it off.");
-  if (tieKinds.has("screw")) steps.push("Screw ties: lay each cord's end in the counterbore in the socket's side, just below the rim, and clamp it under a " + S.screw.name + " screw.");
-  steps.push("Run each cord straight up to its anchor in the head's side at the same angle and fix it there the same way. Its free span, socket anchor to head anchor, is cut " + S.ties.map(t => fx(t.Lf)).join(", ") + " mm (ties 1 on), so it stretches to " + S.ties.map(t => fx(t.L0)).join(", ") + " mm with the head seated.");
+  if (S.sleeve) {
+    steps.push("Slide the sleeve over the socket, its lower holes on the socket's tapped holes, and screw each down with a " + S.screw.name + " screw and a washer.");
+    steps.push("Stretch the sleeve up over the head, its upper holes on the head's tapped holes, and screw each down the same way. Its free span, clamp to clamp, is " + fx(S.ties.length ? S.ties[0].L0 : 0) + " mm with the head seated.");
+  }
+  if (!S.sleeve && tieKinds.has("tie")) steps.push("Tie-in ties: push each cord in one end of the U in the socket's side, just below the rim, out the other, and tie it off.");
+  if (!S.sleeve && tieKinds.has("screw")) steps.push("Screw ties: lay each cord's end in the counterbore in the socket's side, just below the rim, and clamp it under a " + S.screw.name + " screw.");
+  if (!S.sleeve) steps.push("Run each cord straight up to its anchor in the head's side at the same angle and fix it there the same way. Its free span, socket anchor to head anchor, is cut " + S.ties.map(t => fx(t.Lf)).join(", ") + " mm (ties 1 on), so it stretches to " + S.ties.map(t => fx(t.L0)).join(", ") + " mm with the head seated.");
   if (S.p.cover) steps.push("Fit the cover over the ties.");
   steps.push("Fix each line in its anchor in the head's side, above the ties" + (lineKinds.has("tie") ? ": tie-in, in one end of the U and out the other, then tied" : "") + (lineKinds.has("screw") ? (lineKinds.has("tie") ? "; screw, wrapped under a " : ": wrapped under a ") + S.screw.name + " screw head" : "") + ".");
   steps.push("Lead the lines straight down the socket's side to their motors (mount: later).");
@@ -393,7 +439,7 @@ function exportStl() {
 }
 
 /* ---------- save, restore, refresh ---------- */
-const INPUTS = ["wd", "dp", "dm", "t", "rim", "gap", "mat", "make", "tool", "rf", "rs", "cap", "capt", "mu", "oil", "tsf", "ld", "lb", "tmat", "cd", "st", "tmod", "tbrk", "scr", "cover"];
+const INPUTS = ["wd", "dp", "dm", "t", "rim", "gap", "mat", "make", "tool", "rf", "rs", "cap", "capt", "mu", "oil", "tsf", "ld", "lb", "tmat", "cd", "st", "tmod", "tbrk", "scr", "cover", "lpush", "lpull", "twm", "tw", "hold", "slt", "srl", "sru", "ssp"];
 function savedState() { const o = {}; for (const i of INPUTS) o[i] = $(i).type === "checkbox" ? $(i).checked : $(i).value; o.lines = LINES; o.ties = TIES; o.locks = LOCK; o.units = UNIT; return o; }
 function save() { try { localStorage.setItem("joint", JSON.stringify(savedState())); } catch (e) { /* storage off */ } }
 function restore() {
@@ -416,12 +462,19 @@ function refresh() {
 
 /* ---------- wiring ---------- */
 const THREE_OK = !!(window.THREE && THREE.BufferGeometry);
-fillSelects(); restore(); drawLists(); showBoxes();
+const holdClass = () => { const f = $("holdset"); if (f && f.classList) f.classList.toggle("sleeve", $("hold").value === "sleeve"); };
+fillSelects(); restore(); drawLists(); showBoxes(); holdClass();
 for (const b of page.querySelectorAll ? Array.from(page.querySelectorAll("button.lock")) : []) b.addEventListener("click", () => { setLock(b.dataset.f, !LOCK[b.dataset.f]); refresh(); });
 for (const id of INPUTS) if ($(id)) $(id).addEventListener("change", () => {
   if (id in LOCK && !LOCK[id]) setLock(id, true);
   if (id === "oil" || id === "cap") $("mu").value = String(J.frictionOf($("cap").value, $("oil").checked));
   if (id === "tmat") { setLock("tmod", false); setLock("tbrk", false); }
+  if (id === "twm") setLock("tw", false);
+  if (id === "hold") {
+    const other = $("hold").value === "sleeve" ? "cords" : "sleeve";
+    if ($("tmat").value === HOLD_MAT[other]) { $("tmat").value = HOLD_MAT[$("hold").value]; setLock("tmod", false); setLock("tbrk", false); }
+    holdClass();
+  }
   refresh();
 });
 $("lnadd").addEventListener("click", () => {

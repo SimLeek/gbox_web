@@ -10,6 +10,8 @@
  * No tabs: every screw and tie-in point is cut into a part's side.
  *   cap:    (with a cap) the shell between the socket's hollow and the running surface,
  *           up to the rim.
+ *   sleeve: (with a sleeve) the elastomer band over the joint at rest, as joint_calc.js
+ *           sleeveMesh gives it, less a clear hole for each clamp screw.
  * Curves are flats within lib/facets.js's FACET_TOL of the true surface. Outer surfaces
  * have their corners on the true surface (flats a hair inside); hollows and holes are grown
  * so their flats lie on or outside it (corners at r / cos(pi / n), or the semi-axes grown
@@ -19,6 +21,7 @@
 (function (root) {
 const FA = typeof module !== "undefined" ? require("../lib/facets.js") : root.gbox.facets;
 const KN = typeof module !== "undefined" ? require("../lib/kernel.js") : root.gbox.kernel;
+const JC = typeof module !== "undefined" ? require("./joint_calc.js") : root.gbox.joint;
 const DEG = 180 / Math.PI;
 /* points and vectors for manifold's binding, which takes them as arrays it tests with
  * instanceof Array: built with the page's own Array (Array.of), so code run in another
@@ -79,7 +82,14 @@ function build(w, S) {
   const bore = g.headSolid ? [] : [ovalPrism(g.a - g.t, g.b - g.t, g.c, g.zTop + 1, true)];
   const head = k(Manifold.difference([domedTube()].concat(bore, holesOf(headAnchors))));
 
-  let socket = ovalPrism(g.Ao, g.Bo, g.zBot, g.hs);
+  /* with a sleeve, the rim's outer edge is rounded (joint_calc.js rimRound): the sleeve wraps it */
+  const roundedTop = rr => {
+    const n = Math.max(4, Math.ceil(FA.facetsFor(rr) / 4)), prof = [V(0, g.zBot), V(g.a, g.zBot)];
+    for (let i = 0; i <= n; i++) { const t = Math.PI / 2 * i / n; prof.push(V(g.a - rr + rr * Math.cos(t), g.hs - rr + rr * Math.sin(t))); }
+    prof.push(V(0, g.hs));
+    return k(k(Manifold.revolve(k(new CrossSection([prof])), FA.facetsFor(g.a))).scale(V(1, g.b / g.a, 1)));
+  };
+  let socket = S.sleeve ? roundedTop(JC.rimRound(S.sleeve)) : ovalPrism(g.Ao, g.Bo, g.zBot, g.hs);
   const hollow = ellipsoid(g.a + g.gap + tol, g.b + g.gap + tol, g.c + g.gap + tol, g.c);
   socket = k(Manifold.difference([socket, hollow, ovalPrism(g.Ao - g.t, g.Bo - g.t, g.zBot - 1, -g.gap - g.floor, true)].concat(holesOf(socketAnchors))));
 
@@ -89,8 +99,20 @@ function build(w, S) {
     const below = k(k(Manifold.cube(V(4 * g.Ao, 4 * g.Bo, g.hs + g.gap + 1))).translate(V(-2 * g.Ao, -2 * g.Bo, -g.gap - 1)));
     cap = k(Manifold.difference([k(Manifold.intersection([shell, below])), run]));
   }
-  const out = {head: KN.meshOf(head), socket: KN.meshOf(socket), cap: cap ? KN.meshOf(cap) : null,
-               volumes: {head: head.volume(), socket: socket.volume(), cap: cap ? cap.volume() : 0}, genus: {head: head.genus(), socket: socket.genus()}};
+  let sleeve = null;
+  if (S.sleeve) {
+    const sm = JC.sleeveMesh(S, {R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0]});
+    sleeve = k(new Manifold(new w.Mesh({numProp: 3, vertProperties: Float32Array.from(sm.positions), triVerts: Uint32Array.from(sm.triangles)})));
+    /* a screw's clear hole through the sleeve at each clamp, square to the side */
+    const clear = S.screw.d + 0.3, rr = FA.holeRadius(clear / 2), n = FA.facetsFor(clear / 2), holes = [];
+    for (const cl of S.ties) for (const an of [cl.head, cl.base]) {
+      holes.push(k(k(k(k(Manifold.cylinder(S.sleeve.t + 3, rr, rr, n)).rotate(V(0, 90, 0))).translate(V(an.r - 1, 0, an.zScrew))).rotate(V(0, 0, an.th * DEG))));
+    }
+    sleeve = k(Manifold.difference([sleeve].concat(holes)));
+  }
+  const out = {head: KN.meshOf(head), socket: KN.meshOf(socket), cap: cap ? KN.meshOf(cap) : null, sleeve: sleeve ? KN.meshOf(sleeve) : null,
+               volumes: {head: head.volume(), socket: socket.volume(), cap: cap ? cap.volume() : 0, sleeve: sleeve ? sleeve.volume() : 0},
+               genus: {head: head.genus(), socket: socket.genus(), sleeve: sleeve ? sleeve.genus() : 0}};
   sc.free();
   return out;
 }

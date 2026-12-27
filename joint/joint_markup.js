@@ -74,6 +74,19 @@ const html = `<div id="pageerr" class="err" hidden></div>
         ${field("tsf", "Target SF", "Safety factor = limit / stress. 1.5 = 50% margin", "1.5")}
       </div>
     </fieldset>
+    <fieldset><legend>Loads</legend>
+      <div id="loaderr" class="err" hidden></div>
+      <div class="row">
+        ${field("lpush", "Push", "Into the socket along the limb, like weight on an ankle. Adds to the socket's pressure, and to the friction the lines must beat", "50 N")}
+        ${field("lpull", "Pull", "Out of the socket along the limb, like hanging on to climb. The ties or sleeve hold it", "10 N")}
+      </div>
+      <details><summary>Twist</summary>
+        <div class="row">
+          ${field("twm", "Twist &times; pull", "Auto twist = this x your pull x the oval's mean radius", "1")}
+          ${field("tw", "Twist", "About the limb, with your push on. Auto: from the multiplier", "", false)}
+        </div>
+      </details>
+    </fieldset>
     <fieldset><legend>Pull lines</legend>
       <div id="lnerr" class="err" hidden></div>
       <div class="row">
@@ -84,19 +97,28 @@ const html = `<div id="pageerr" class="err" hidden></div>
       <div id="lines" class="list"></div>
       <button id="lnadd" type="button">+ Line</button>
     </fieldset>
-    <fieldset><legend>Flex ties</legend>
+    <fieldset id="holdset"><legend>Flex ties</legend>
       <div id="tieerr" class="err" hidden></div>
-      <label><span class="tip" title="Cords from the socket's side to the head's side, nearest the joint, that hold it in and pull it back to centre">Cord</span><select id="tmat"></select></label>
       <div class="row">
+        <label><span class="tip" title="Cords: one tie at each angle. Sleeve: one elastomer band over the joint, screwed to each part at each angle; it holds twist far better">Hold</span><select id="hold"><option value="cords" selected>Cords</option><option value="sleeve">Sleeve</option></select></label>
+        <label><span class="tip" title="The cords' or the sleeve's material. Soft TPU, Pebax or silicone">Material</span><select id="tmat"></select></label>
+      </div>
+      <div class="row cordonly">
         ${field("cd", "Cord &#x2300;", "Round cord, or a strip of the same area", "2 mm")}
-        ${field("st", "Stretch", "At rest, over its free length", "10 %")}
-        <label class="chk tip" title="A printed or cast sleeve over the ties all round. Lines must anchor past it, or they cross it"><input id="cover" type="checkbox"> Full cover</label>
+        <label class="chk tip" title="A printed or cast cover over the ties all round. Lines must anchor past it, or they cross it"><input id="cover" type="checkbox"> Full cover</label>
+      </div>
+      <div class="row sleeveonly">
+        ${field("slt", "Thick", "The sleeve's wall", "1.5 mm")}
+        ${field("srl", "Lower r", "Where the sleeve leaves the socket's side as the joint turns: its bend radius", "3 mm")}
+        ${field("sru", "Upper r", "Where it meets the head's side: its bend radius", "3 mm")}
+        ${field("ssp", "Span", "Free sleeve, clamp to clamp, at rest. Auto: the shortest that stays under its limit, clears the hollow and lets the lines win", "", false)}
       </div>
       <div class="row">
-        ${field("tmod", "Modulus", "Auto: the cord material's", "", false)}
-        ${field("tbrk", "Break", "Break stress. Auto: the cord material's", "", false)}
+        ${field("st", "Stretch", "At rest, over its free length", "10 %")}
+        ${field("tmod", "Modulus", "Auto: the material's", "", false)}
+        ${field("tbrk", "Break", "Break stress. Auto: the material's", "", false)}
       </div>
-      <div class="lhead tie"><span>Angle</span><span title="Cut into the socket's side and the head's side. Tie-in: a U, tied or printed in place. Screw: clamped under a flush screw head">Anchor</span><span title="Free cord, socket anchor to head anchor, at rest. Empty: auto, the shortest that stays under its limit, clears the hollow and lets the lines win">Span</span><span></span></div>
+      <div class="lhead tie"><span title="Cords: each tie's angle. Sleeve: each clamp screw's angle">Angle</span><span class="cordcol" title="Cut into the socket's side and the head's side. Tie-in: a U, tied or printed in place. Screw: clamped under a flush screw head">Anchor</span><span class="cordcol" title="Free cord, socket anchor to head anchor, at rest. Empty: auto, the shortest that stays under its limit, clears the hollow and lets the lines win">Span</span><span></span></div>
       <div id="ties" class="list"></div>
       <button id="tieadd" type="button">+ Tie</button>
     </fieldset>
@@ -110,7 +132,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
   <div>
     <h2>Strength</h2>
     <ul class="checks" id="strength"></ul>
-    <p class="note" style="margin-top:10px">SF = limit / stress. Bar = % of limit used; black tick = target. Red: SF &lt; 1, yellow: &lt; 1.5. Ties are linear: an estimate for elastomers.</p>
+    <p class="note" style="margin-top:10px">SF = limit / stress. Bar = % of limit used; black tick = target. Red: SF &lt; 1, yellow: &lt; 1.5. Ties and sleeve are linear: an estimate for elastomers.</p>
   </div>
 </div></section>
 `;
@@ -118,6 +140,8 @@ const LIST_CSS = `
 .lhead,.lrow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.3fr) 44px;gap:4px;align-items:center}
 .lhead{font-size:13px;color:var(--soft)}.lhead span{text-decoration:underline dotted;text-underline-offset:3px}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px}
+#holdset.sleeve .cordonly,#holdset:not(.sleeve) .sleeveonly{display:none}
+#holdset.sleeve .lrow.tie select,#holdset.sleeve .lrow.tie input[id$="s"],#holdset.sleeve .cordcol{visibility:hidden}
 .lhead.tie,.lrow.tie{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr) 44px}
 .lrow input,.lrow select{padding:6px 4px;font-size:14px}
 .lrow button{padding:0;font-size:20px;line-height:1}
