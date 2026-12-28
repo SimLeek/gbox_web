@@ -515,7 +515,9 @@ function designOne(p) {
    * T = 0.577 x yield x A. R is the smallest from 2 hole widths (skin 1.5 widths deep at the
    * middle) that holds the load at the target */
   const arcSkin = (R, h) => { const z0 = Math.sqrt(Math.max(0, R * R - h * h)); return R * R * Math.asin(Math.min(1, z0 / R)) - h * z0; };
-  const uOf = (dh, P) => {
+  const uOf = (dh, P, loop) => {
+    /* (a loop you set: its diameter, hole centre to hole centre, at least two holes wide) */
+    if (loop > 0) { const R = Math.max(loop / 2, dh); return {R, e: R - dh / 2, capacity: tauPa * arcSkin(R, dh / 2) * 1e-6}; }
     const ok = R => tauPa * arcSkin(R, dh / 2) * 1e-6 >= P * target;
     let R = 2 * dh;
     if (!ok(R)) { let hi = 2 * R; for (let n = 0; n < MAX_GROW && !ok(hi); n++) hi *= 2; R = smallest(ok, R, hi, 0.005) || hi; }
@@ -527,7 +529,7 @@ function designOne(p) {
    * from above, going down. A U's legs go in square to the side, one past the other along
    * the limb, joined by a tunnel along the limb inside the wall; a screw goes in square to
    * the side, its head in a counterbore */
-  function sideAnchor(part, kind, th, zf, dh, cord, P, own) {
+  function sideAnchor(part, kind, th, zf, dh, cord, P, own, loop) {
     /* on a bevel a screw's head sits on a flat seat cut square to it, as deep as the side's
      * lowest under the head (top: its highest) */
     const seatOf = (z, d) => { let lo = Infinity, hi = 0; for (let k = 0; k <= 8; k++) { const v = sideR(part, th, z - d / 2 + d * k / 8); lo = Math.min(lo, v); hi = Math.max(hi, v); } return {r: lo, top: hi}; };
@@ -552,7 +554,7 @@ function designOne(p) {
     } else {
       /* on a bevel the side changes along the U: it sits at the narrowest, and each leg runs
        * straight out to the side where it opens */
-      const U = uOf(dh, P), zm = zf + dir * (U.R + dh / 2);
+      const U = uOf(dh, P, loop), zm = zf + dir * (U.R + dh / 2);
       for (let k = 0; k <= 8; k++) r = Math.min(r, sideR(part, th, zf + dir * 2 * (U.R + dh / 2) * k / 8));
       const stub = z => Math.max(1.5, sideR(part, th, z) - r + 1.5);
       out.holes.push({axis: "arc", u: r, v: 0, z: zm, R: U.R, d: dh, stubs: [stub(zm - U.R), stub(zm + U.R)]});
@@ -615,8 +617,8 @@ function designOne(p) {
   let t = p.wall > 0 ? p.wall : smallest(w => wallSf(w) >= target, tmin, Math.min(a, b, ta, tb), 0.01);
   if (t === null) t = Math.min(a, b, ta, tb);
   /* the deepest anchor, and whose it is (named if it can't fit) */
-  const depths = lines.map(l => ({an: sideAnchor("head", l.anchor, l.th, 0, dhL, p.lineDia, l.pull, l.screw), name: "Line " + (l.i + 1)}))
-    .concat(anchored.map(tt => ({an: sideAnchor("head", tt.anchor, tt.th, 0, dhF, cordDia, loadOf(tt), tt.screw), name: (sleeve ? "Clamp " : "Tie ") + (tt.j + 1)})));
+  const depths = lines.map(l => ({an: sideAnchor("head", l.anchor, l.th, 0, dhL, p.lineDia, l.pull, l.screw, l.loop), name: "Line " + (l.i + 1)}))
+    .concat(anchored.map(tt => ({an: sideAnchor("head", tt.anchor, tt.th, 0, dhF, cordDia, loadOf(tt), tt.screw, tt.loop), name: (sleeve ? "Clamp " : "Tie ") + (tt.j + 1)})));
   const deepAt = depths.reduce((w, d) => (!w || d.an.depth > w.an.depth ? d : w), null), deepest = deepAt ? Math.max(0, deepAt.an.depth) : 0;
   const holesNeed = deepest > 0 ? deepest + floorMin : 0;
   /* (no more than solid: past that the anchors don't fit, and that's said) */
@@ -822,8 +824,8 @@ function designOne(p) {
   const setTie = (tt, e) => {
     tt.e = e; tt.L0 = cordLength(IDENTITY, tt, e); tt.Lf = tt.L0 / (1 + pre); tt.k = E * tt.area * 1e-6 / tt.Lf;
     if (tt.fiber) return;
-    tt.head = sideAnchor("head", tt.anchor, tt.th, c + e, dhF, cordDia, loadOf(tt), tt.screw);
-    tt.base = sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, cordDia, loadOf(tt), tt.screw);
+    tt.head = sideAnchor("head", tt.anchor, tt.th, c + e, dhF, cordDia, loadOf(tt), tt.screw, tt.loop);
+    tt.base = sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, cordDia, loadOf(tt), tt.screw, tt.loop);
   };
   const placeClamps = e => {
     for (const cl of clamps) { setTie(cl, e); cl.k = 0; }
@@ -838,7 +840,7 @@ function designOne(p) {
     for (const T of posed) if (k * (cordLength(T, tt, e) - Lf) > tt.allow) return false;
     return true;
   };
-  const fits = (tt, e) => sockFits(sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, cordDia, loadOf(tt), tt.screw));
+  const fits = (tt, e) => sockFits(sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, cordDia, loadOf(tt), tt.screw, tt.loop));
   const e0 = Math.max(edgeOf(dhF), cordDia, sleeve ? Math.max(rimRound(sleeve), sleeve.rUp) : 0), eMax = 20 * Math.max(a, b, c) + 100;
   /* one reach for a group (a cord alone, or the sleeve's strips with its clamps) */
   /* a sleeve's head end, at reach x, has to stay out of the socket's mouth at every pose,
@@ -971,7 +973,7 @@ function designOne(p) {
     for (const l of lines) {
       const zf = l.auto ? Math.ceil((tieTop + edgeOf(dhL)) * 10 - 1e-9) / 10 : c + l.distance;
       l.zA = zf; l.distance = zf - c;
-      l.ear = sideAnchor("head", l.anchor, l.th, zf, dhL, p.lineDia, l.pull, l.screw);
+      l.ear = sideAnchor("head", l.anchor, l.th, zf, dhL, p.lineDia, l.pull, l.screw, l.loop);
     }
     lineOffsets(l => sideR("head", l.th, l.zA));
     return tieTop;
@@ -1101,6 +1103,9 @@ function designOne(p) {
       if (covered) problems.lines.push(text); else flags.push(text);
     }
   }
+  /* a loop you set must clear its own holes: two hole widths across */
+  for (const l of lines) if (l.anchor !== "screw" && l.loop > 0 && l.loop < 2 * dhL - 1e-9) problems.lines.push("Line " + (l.i + 1) + "'s loop: at least " + fx(Math.ceil(2 * dhL * 100) / 100) + " mm across for its holes, or unlock it.");
+  if (!sleeve) for (const tt of ties) if (tt.anchor !== "screw" && tt.loop > 0 && tt.loop < 2 * dhF - 1e-9) problems.ties.push("Tie " + (tt.j + 1) + "'s loop: at least " + fx(Math.ceil(2 * dhF * 100) / 100) + " mm across for its holes, or unlock it.");
   /* holes that crowd each other on a part's side (their angles and heights), and a line or
    * cord running over another's holes */
   const angGap = (t1, t2) => { const d = Math.abs(((t1 - t2) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI); return d; };

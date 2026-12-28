@@ -423,6 +423,7 @@ test("the kernel the page imports is the version the tests run", () => {
   assert.ok(KN.SOURCE.includes("manifold-3d@" + KN.VERSION + "/"));
 });
 
+const UNfmt = v => require("../lib/units.js").format(v, "length", "mm", 3);
 const page = async (saved, before) => {
   const w = await kernel();
   return load(path.join(__dirname, "..", "index.html"), saved, ctx => { ctx.gbox.kernelModule = w; if (before) before(ctx); }, {libraries: true, markup: "jointMarkup", page: "jointPage"});
@@ -534,12 +535,15 @@ test("page: a saved torque and speeds carry to each way; unlocked screws show th
   const S = ctx.jointPage.strength();
   assert.deepEqual(Object.values(S.p.loads.torques), [5, 5, 5, 5]);
   assert.equal(els.vsu.value, "90 deg/s"); assert.equal(els.vsd.value, "90 deg/s"); assert.equal(els.vfu.value, "300 deg/s");
-  /* a screw from before, with no size, gets the size the design picked, in its own row only */
-  assert.equal(els.ln0k.value, S.lines[0].ear.screw.name);
-  assert.equal(ctx.jointPage.lists().lines[0].anchor, S.lines[0].ear.screw.name);
+  /* a screw with its size unlocked: the size the design picked shows in its own row's Size box */
+  assert.equal(ctx.jointPage.lists().lines[0].anchor, "screw");
+  assert.equal(els.ln0z.value, S.lines[0].ear.screw.name);
   assert.ok(S.lines.slice(1).every(l => l.anchor === "tie" && !l.ear.screw), JSON.stringify(S.lines.map(l => [l.anchor, l.ear.screw && l.ear.screw.name])));
   const options = (ul, id) => (new RegExp('id="' + id + '"[^>]*>(.*?)</select>').exec(ul.innerHTML) || [])[1] || "";
-  assert.ok(!/auto/.test(options(els.lines, "ln0k")) && /Tie-in/.test(options(els.lines, "ln0k")) && /M3/.test(options(els.lines, "ln0k")));
+  assert.ok(/Tie-in.*Screw/.test(options(els.lines, "ln0k")) && !/M3/.test(options(els.lines, "ln0k")), "anchor: tie-in or screw");
+  assert.ok(!/auto/.test(options(els.lines, "ln0z")) && /M3/.test(options(els.lines, "ln0z")), "size: the screws");
+  /* a tie-in's Size is its loop across, auto */
+  assert.equal(els.ln1z.value, UNfmt(2 * S.lines[1].ear.arcRadius));
 });
 
 test("page: a sleeve's clamp rows show their screw and no anchor or span boxes; the old Screws box goes to its rows", async () => {
@@ -550,10 +554,25 @@ test("page: a sleeve's clamp rows show their screw and no anchor or span boxes; 
   assert.ok(S.sleeve);
   assert.equal(S.ties[0].head.screw.name, "M3", "the old Screws box's size, on the row that had a screw");
   const options = (ul, id) => (new RegExp('id="' + id + '"[^>]*>(.*?)</select>').exec(ul.innerHTML) || [])[1] || "";
-  assert.ok(!/Tie-in/.test(options(els.ties, "ti1k")) && /M3/.test(options(els.ties, "ti1k")), "clamps: screws only");
-  assert.equal(els.ti1k.value, S.ties[1].head.screw.name);
+  assert.ok(/M3/.test(options(els.ties, "ti1z")), "clamps: a screw size");
+  assert.equal(els.ti1z.value, S.ties[1].head.screw.name);
   assert.ok(!els.scr, "no Screws box");
   assert.match(els.ti1out.textContent, /M[0-9.]+$/);
+});
+
+test("page: a tie-in's loop, set and locked, sizes its U; too small for its holes is said", async () => {
+  const lines = [0, 90, 180, 270].map(a => ({angle: a + " deg", distance: "", pull: "", speed: "", anchor: "tie", loop: a === 90 ? "9 mm" : "", screw: "", locks: {loop: a === 90}}));
+  /* (and a row saved with a size in its anchor box: a screw of that size, locked) */
+  const saved = lines.map((l, i) => (i === 2 ? Object.assign({}, l, {anchor: "M3", locks: {anchor: true}}) : l));
+  const {ctx} = await page(JSON.stringify({version: 2, locks: {}, lines: saved}));
+  const S = ctx.jointPage.strength();
+  assert.equal(S.lines[2].ear.screw.name, "M3");
+  assert.ok(ctx.jointPage.lists().lines[2].locks.screw);
+  assert.equal(S.lines[1].ear.arcRadius, 4.5);
+  assert.notEqual(S.lines[0].ear.arcRadius, 4.5, "the others stay auto");
+  lines[1].loop = "0.5 mm";
+  const T = ctx.jointPage.setLists(lines, null) && ctx.jointPage.strength();
+  assert.ok(T.problems.lines.some(t => /^Line 2's loop: at least/.test(t)), JSON.stringify(T.problems.lines));
 });
 
 test("page: Fix adds the missing line, or the default four with none, and the missing tie", async () => {

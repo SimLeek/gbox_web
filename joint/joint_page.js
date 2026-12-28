@@ -77,13 +77,21 @@ const bar = (id, texts) => { const e = $(id), t = texts.filter(Boolean); e.hidde
 /* direct drive by default: lines front, back and to each side; ties at the corners */
 /* a row's fields each have a lock too. Unlocked: angle and anchor are the row's own default
  * (where it was added, a tie-in), distance, pull, speed and span the design's */
-const LINE_F = ["angle", "distance", "pull", "speed", "anchor"], TIE_F = ["angle", "anchor", "span"];
-const newLine = a => ({angle: a + " deg", distance: "", pull: "", speed: "", anchor: "tie", angle0: a + " deg", locks: {angle: false, distance: false, pull: false, speed: false, anchor: false}});
-const newTie = a => ({angle: a + " deg", anchor: "tie", span: "", angle0: a + " deg", locks: {angle: false, anchor: false, span: false}});
+/* an anchor is a tie-in, sized by its loop's diameter, or a screw, by its size; each with a lock */
+const LINE_F = ["angle", "distance", "pull", "speed", "anchor", "loop", "screw"], TIE_F = ["angle", "anchor", "loop", "screw", "span"];
+const newLine = a => ({angle: a + " deg", distance: "", pull: "", speed: "", anchor: "tie", loop: "", screw: "", angle0: a + " deg",
+  locks: {angle: false, distance: false, pull: false, speed: false, anchor: false, loop: false, screw: false}});
+const newTie = a => ({angle: a + " deg", anchor: "tie", loop: "", screw: "", span: "", angle0: a + " deg", locks: {angle: false, anchor: false, loop: false, screw: false, span: false}});
+/* (a size in the anchor box, from just before: a screw of that size) */
+const sizeInAnchor = r => {
+  if (!SC.screwNamed(r.anchor)) return r;
+  return Object.assign({}, r, {anchor: "screw", screw: r.anchor, locks: Object.assign({}, r.locks, {screw: !!(r.locks && r.locks.anchor)})});
+};
 const DEFAULT_LINES = () => [0, 90, 180, 270].map(newLine);
 const DEFAULT_TIES = () => [45, 135, 225, 315].map(newTie);
 /* a row from outside (a save without locks, or the page's API): what's filled in is set */
-const withLocks = (r, fields, make) => {
+const withLocks = (r0, fields, make) => {
+  const r = sizeInAnchor(r0);
   if (r.locks) return Object.assign(make(parseFloat(r.angle0 || r.angle) || 0), r);
   const out = Object.assign(make(parseFloat(r.angle) || 0), r, {locks: {}});
   for (const f of fields) out.locks[f] = f === "anchor" ? r.anchor === "screw" : String(r[f] || "").trim() !== "";
@@ -91,38 +99,43 @@ const withLocks = (r, fields, make) => {
 };
 let LINES = DEFAULT_LINES(), TIES = DEFAULT_TIES();
 const opt = (v, t, sel) => '<option value="' + esc(v) + '"' + (sel ? " selected" : "") + ">" + esc(t) + "</option>";
-/* an anchor: a tie-in, or a screw of a size (a sleeve's clamps: screws only). From before, "screw"
- * with no size: the design's size fills it in */
-const anchorSelect = (id, v, screwsOnly) => '<select id="' + id + '" aria-label="Anchor">' + (screwsOnly ? "" : opt("tie", "Tie-in", v === "tie")) +
-  SC.SCREWS.map(sz => opt(sz.name, sz.name, v === sz.name)).join("") + "</select>";
-/* a row's anchor for the design: unlocked, a tie-in (a clamp: the smallest screw that holds) */
-const anchorOf = row => {
-  const k = row.locks || {};
-  if (!k.anchor || row.anchor === "tie") return {anchor: "tie"};
-  return SC.screwNamed(row.anchor) ? {anchor: "screw", screw: row.anchor} : {anchor: "screw"};
+const anchorSelect = (id, v) => '<select id="' + id + '" aria-label="Anchor">' + opt("tie", "Tie-in", v !== "screw") + opt("screw", "Screw", v === "screw") + "</select>";
+const screwSelect = (id, v) => '<select id="' + id + '" aria-label="Screw">' + SC.SCREWS.map(sz => opt(sz.name, sz.name, v === sz.name)).join("") + "</select>";
+/* a row's anchor is a screw: set so, or a sleeve's clamp (always) */
+const isScrew = (row, clamp) => clamp || !!(row.locks && row.locks.anchor && row.anchor === "screw");
+/* a row's anchor for the design: unlocked, a tie-in with its loop auto; a screw's size and a
+ * loop's diameter each auto (the smallest that holds at your SF) unless locked */
+const anchorOf = (row, clamp) => {
+  const k = row.locks || {}, screw = isScrew(row, clamp), out = {anchor: screw ? "screw" : "tie"};
+  if (screw && k.screw && SC.screwNamed(row.screw)) out.screw = row.screw;
+  if (!screw && k.loop) out.loop = parseText(row.loop, "length", "ln.loop");
+  return out;
 };
 const rowLock = (id, on) => '<button type="button" class="lock" id="' + id + '" aria-pressed="' + (on ? "true" : "false") + '" aria-label="' + (on ? "Locked" : "Auto") + '" title="' + (on ? "Locked" : "Auto") + '">' + (on ? "&#x1F512;" : "&#x1F513;") + "</button>";
 const cell = (id, v, label, on, cls) => '<span class="lk' + (cls ? " " + cls : "") + '"><input id="' + id + '" type="text" value="' + esc(v) + '" aria-label="' + label + '" inputmode="decimal">' + rowLock(id + "L", on) + "</span>";
-const anchorCell = (id, v, on, screwsOnly) => '<span class="lk">' + anchorSelect(id, v, screwsOnly) + rowLock(id + "L", on) + "</span>";
+const anchorCell = (id, v, on, cls) => '<span class="lk' + (cls ? " " + cls : "") + '">' + anchorSelect(id, v) + rowLock(id + "L", on) + "</span>";
+/* the anchor's size: a screw's, or a tie-in's loop across */
+const sizeCell = (id, row, clamp) => isScrew(row, clamp) ? '<span class="lk">' + screwSelect(id, row.screw) + rowLock(id + "L", row.locks.screw) + "</span>"
+  : cell(id, row.loop, "Loop", row.locks.loop);
 function drawLists() {
   const sleeveMode = $("hold").value === "sleeve";
   $("lines").innerHTML = LINES.map((l, i) => '<div class="lrow">' + cell("ln" + i + "a", l.angle, "Angle", l.locks.angle) + cell("ln" + i + "y", l.distance, "Distance", l.locks.distance) +
-    cell("ln" + i + "f", l.pull, "Pull", l.locks.pull) + cell("ln" + i + "v", l.speed, "Speed", l.locks.speed) + anchorCell("ln" + i + "k", l.anchor, l.locks.anchor) +
+    cell("ln" + i + "f", l.pull, "Pull", l.locks.pull) + cell("ln" + i + "v", l.speed, "Speed", l.locks.speed) + anchorCell("ln" + i + "k", l.anchor, l.locks.anchor) + sizeCell("ln" + i + "z", l, false) +
     '<button type="button" id="ln' + i + 'del" aria-label="Remove line ' + (i + 1) + '" title="Remove">&times;</button></div><div class="lout" id="ln' + i + 'out"></div>').join("");
-  $("ties").innerHTML = TIES.map((t, j) => '<div class="lrow tie">' + cell("ti" + j + "a", t.angle, "Angle", t.locks.angle) + anchorCell("ti" + j + "k", t.anchor, t.locks.anchor, sleeveMode) + cell("ti" + j + "s", t.span, "Span", t.locks.span, "spancell") +
+  $("ties").innerHTML = TIES.map((t, j) => '<div class="lrow tie">' + cell("ti" + j + "a", t.angle, "Angle", t.locks.angle) + anchorCell("ti" + j + "k", t.anchor, t.locks.anchor, "anchorcell") + sizeCell("ti" + j + "z", t, sleeveMode) + cell("ti" + j + "s", t.span, "Span", t.locks.span, "spancell") +
     '<button type="button" id="ti' + j + 'del" aria-label="Remove tie ' + (j + 1) + '" title="Remove">&times;</button></div><div class="lout" id="ti' + j + 'out"></div>').join("");
   /* a value set locks its field; its lock toggles it (unlocked: back to auto or the row's default) */
   const wire = (row, id, f) => {
     const e = $(id), b = $(id + "L");
-    if (e) e.addEventListener("change", () => { row[f] = e.value; row.locks[f] = true; lockLook(b, true); refresh(); });
+    if (e) e.addEventListener("change", () => { row[f] = e.value; row.locks[f] = true; lockLook(b, true); if (f === "anchor") drawLists(); refresh(); });
     if (b) b.addEventListener("click", () => { row.locks[f] = !row.locks[f]; lockLook(b, row.locks[f]); if (!row.locks[f]) row[f] = f === "angle" ? row.angle0 : f === "anchor" ? "tie" : ""; drawLists(); refresh(); });
   };
   LINES.forEach((l, i) => {
-    for (const [k, f] of [["a", "angle"], ["y", "distance"], ["f", "pull"], ["v", "speed"], ["k", "anchor"]]) wire(l, "ln" + i + k, f);
+    for (const [k, f] of [["a", "angle"], ["y", "distance"], ["f", "pull"], ["v", "speed"], ["k", "anchor"], ["z", isScrew(l) ? "screw" : "loop"]]) wire(l, "ln" + i + k, f);
     $("ln" + i + "del").addEventListener("click", () => { LINES.splice(i, 1); drawLists(); refresh(); });
   });
   TIES.forEach((t, j) => {
-    for (const [k, f] of [["a", "angle"], ["k", "anchor"], ["s", "span"]]) wire(t, "ti" + j + k, f);
+    for (const [k, f] of [["a", "angle"], ["k", "anchor"], ["z", isScrew(t, sleeveMode) ? "screw" : "loop"], ["s", "span"]]) wire(t, "ti" + j + k, f);
     $("ti" + j + "del").addEventListener("click", () => { TIES.splice(j, 1); drawLists(); refresh(); });
   });
 }
@@ -178,6 +191,8 @@ function inputs() {
     /* pull and speed left empty: auto */
     const autoF = {pull: r.pull === undefined, speed: r.speed === undefined};
     const bad = ["angle", "distance", "pull", "speed"].filter(f => (autoF[f] ? false : !Number.isFinite(r[f]) || (f !== "angle" && f !== "distance" && !(r[f] > 0)) || (f === "distance" && r[f] < 0)));
+    if ("loop" in r && !(r.loop > 0)) bad.push("loop");
+    { const e = $("ln" + i + "z"); if (e) e.classList.toggle("badin", bad.includes("loop")); }
     if (autoF.pull) r.pull = null;
     if (autoF.speed) r.speed = null;
     for (const [k, f] of [["a", "angle"], ["y", "distance"], ["f", "pull"], ["v", "speed"]]) { const e = $("ln" + i + k); if (e) e.classList.toggle("badin", bad.includes(f)); }
@@ -214,10 +229,11 @@ function inputs() {
   TIES.forEach((t, j) => {
     const k = t.locks || {};
     const angle = parseText(k.angle ? t.angle : t.angle0 || t.angle, "angle", "ti.angle"), span = k.span ? parseText(t.span, "length", "ti.span") : undefined;
-    const bad = !Number.isFinite(angle) || span === null || (span !== undefined && !(span > 0));
-    for (const k of ["a", "s"]) { const e = $("ti" + j + k); if (e) e.classList.toggle("badin", bad); }
-    if (bad) tieErr.push("Tie " + (j + 1) + ": angle a number, span over 0 mm or empty.");
-    else ties.push(Object.assign({row: j, angle, span: span > 0 ? span : 0}, anchorOf(t)));
+    const an = anchorOf(t, $("hold").value === "sleeve");
+    const bad = !Number.isFinite(angle) || span === null || (span !== undefined && !(span > 0)) || ("loop" in an && !(an.loop > 0));
+    for (const k of ["a", "s", "z"]) { const e = $("ti" + j + k); if (e) e.classList.toggle("badin", bad); }
+    if (bad) tieErr.push("Tie " + (j + 1) + ": angle a number, span and loop over 0 mm or empty.");
+    else ties.push(Object.assign({row: j, angle, span: span > 0 ? span : 0}, an));
   });
   if (!ties.length) tieErr.push("At least one tie holds the head in.");
   bar("shapeerr", shape); bar("motionerr", motion); bar("lnerr", lnErr); bar("tieerr", tieErr); bar("loaderr", loadErr);
@@ -263,16 +279,17 @@ function sizeDesign() {
     if (!k.pull) fill("ln" + l.row + "f", UN.format(l.pull, "force", "N", 4));
     if (!k.speed) fill("ln" + l.row + "v", UN.format(l.speed, "velocity", "mm/s", 3));
     if (!k.anchor) fill("ln" + l.row + "k", "tie");
-    else if (row.anchor === "screw" && l.ear.screw) fill("ln" + l.row + "k", row.anchor = l.ear.screw.name);
+    /* the anchor's size, auto: the screw, or the loop across (hole centre to hole centre) */
+    if (l.ear.screw && !k.screw) fill("ln" + l.row + "z", l.ear.screw.name);
+    if (!l.ear.screw && !k.loop && l.ear.arcRadius) fill("ln" + l.row + "z", UN.format(2 * l.ear.arcRadius, "length", "mm", 3));
   }
   for (const t of S.ties) {
     const row = TIES[t.j], k = (row && row.locks) || {};
     if (!row) continue;
     if (!k.angle) fill("ti" + t.j + "a", row.angle0 || row.angle);
-    /* (a clamp shows its screw; a cord's anchor from before, "screw", gets its size) */
-    const own = t.head && t.head.screw ? t.head.screw.name : "tie";
-    if (!k.anchor || S.sleeve) fill("ti" + t.j + "k", S.sleeve ? own : "tie");
-    else if (row.anchor === "screw") fill("ti" + t.j + "k", row.anchor = own);
+    if (!k.anchor) fill("ti" + t.j + "k", "tie");
+    if (t.head.screw && !k.screw) fill("ti" + t.j + "z", t.head.screw.name);
+    if (!t.head.screw && !k.loop && t.head.arcRadius) fill("ti" + t.j + "z", UN.format(2 * t.head.arcRadius, "length", "mm", 3));
     if (!k.span && !S.sleeve) fill("ti" + t.j + "s", UN.format(t.L0, "length", "mm", 3));
   }
   if (S.sleeve && !LOCK.srl) show("srl", S.sleeve.rLow);
@@ -590,7 +607,7 @@ function restore() {
   }
   /* the one Screws box from before: its size goes to each row anchored by a screw */
   const oldScr = typeof o.scr === "string" && SC.screwNamed(o.scr) && !(o.locks && o.locks.scr === false) ? o.scr : null;
-  if (oldScr) for (const r of LINES.concat(TIES)) if (r.locks && r.locks.anchor && r.anchor === "screw") r.anchor = oldScr;
+  if (oldScr) for (const r of LINES.concat(TIES)) if (r.locks && r.locks.anchor && r.anchor === "screw" && !r.locks.screw) { r.screw = oldScr; r.locks.screw = true; }
   if (o.units) Object.assign(UNIT, o.units);
 }
 function refresh() {
@@ -624,7 +641,7 @@ for (const id of INPUTS) if ($(id)) $(id).addEventListener("change", () => {
 $("lnadd").addEventListener("click", () => {
   const base = LINES[LINES.length - 1] || DEFAULT_LINES()[0];
   const a = addAt(LINES);
-  LINES.push(Object.assign(newLine(a), {distance: base.distance, pull: base.pull, speed: base.speed, anchor: base.anchor, locks: Object.assign({}, base.locks, {angle: false})})); drawLists(); refresh();
+  LINES.push(Object.assign(newLine(a), {distance: base.distance, pull: base.pull, speed: base.speed, anchor: base.anchor, loop: base.loop, screw: base.screw, locks: Object.assign({}, base.locks, {angle: false})})); drawLists(); refresh();
 });
 $("tieadd").addEventListener("click", () => { TIES.push(newTie(addAt(TIES))); drawLists(); refresh(); });
 /* Fix: add lines (or ties) where a way has none; with none missing, unlock what sizes them */
