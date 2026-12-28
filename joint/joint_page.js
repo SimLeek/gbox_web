@@ -415,7 +415,7 @@ function assemblyHtml() {
   if (!S.sleeve) steps.push("Run each cord straight up to its anchor in the head's side at the same angle and fix it there the same way. Its free span, socket anchor to head anchor, is cut " + S.ties.map(t => fx(t.Lf)).join(", ") + " mm (ties 1 on), so it stretches to " + S.ties.map(t => fx(t.L0)).join(", ") + " mm with the head seated.");
   if (S.p.cover) steps.push("Fit the cover over the ties.");
   steps.push("Fix each line in its anchor in the head's side, above the ties" + (lineKinds.has("tie") ? ": tie-in, in one end of the U and out the other, then tied" : "") + (lineKinds.has("screw") ? (lineKinds.has("tie") ? "; screw, wrapped under a " : ": wrapped under a ") + S.screw.name + " screw head" : "") + ".");
-  steps.push("Lead the lines straight down the socket's side to their motors (mount: later).");
+  steps.push("Lead the lines straight down the socket's side to their motors (mount: later)" + (S.sleeve ? "." : ", each through its notches in the head's edge and the rim's edge."));
   steps.push("Turn the head by hand through its range: it should run smoothly and come back toward centre.");
   return "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Joint assembly</title></head><body><h1>Oval wrist joint assembly</h1><ol>" +
     steps.map(s => "<li>" + s + "</li>").join("") + "</ol></body></html>\n";

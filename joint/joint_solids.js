@@ -79,8 +79,17 @@ function build(w, S) {
   const headAnchors = S.lines.map(l => l.ear).concat(S.ties.map(t => t.head));
   const socketAnchors = S.ties.map(t => t.base);
 
+  /* a line's notch where it crosses an edge (the head's, at the dome's base; the rim's outer
+   * edge): a round slot in the plane of the line, as wide as its hole and half as deep, so
+   * the line can't slide round the edge. Not with a sleeve: the lines ride over it */
+  const notches = z => (S.sleeve ? [] : S.lines.map(l => {
+    const d = S.holes.line, R = d / 2, n = FA.facetsFor(R), r = JC.ovalRadius(g.a, g.b, l.th);
+    const dth = 1e-4, r1 = JC.ovalRadius(g.a, g.b, l.th + dth);
+    const tangent = Math.atan2(r1 * Math.sin(l.th + dth) - r * Math.sin(l.th), r1 * Math.cos(l.th + dth) - r * Math.cos(l.th));
+    return k(k(k(k(Manifold.cylinder(d, R, R, n, true)).rotate(V(0, 90, 0))).rotate(V(0, 0, tangent * DEG))).translate(V(r * Math.cos(l.th), r * Math.sin(l.th), z)));
+  }));
   const bore = g.headSolid ? [] : [ovalPrism(g.a - g.t, g.b - g.t, g.c, g.zTop + 1, true)];
-  const head = k(Manifold.difference([domedTube()].concat(bore, holesOf(headAnchors))));
+  const head = k(Manifold.difference([domedTube()].concat(bore, holesOf(headAnchors), notches(g.c))));
 
   /* with a sleeve, the rim's outer edge is rounded (joint_calc.js rimRound): the sleeve wraps it */
   const roundedTop = rr => {
@@ -91,7 +100,7 @@ function build(w, S) {
   };
   let socket = S.sleeve ? roundedTop(JC.rimRound(S.sleeve)) : ovalPrism(g.Ao, g.Bo, g.zBot, g.hs);
   const hollow = ellipsoid(g.a + g.gap + tol, g.b + g.gap + tol, g.c + g.gap + tol, g.c);
-  socket = k(Manifold.difference([socket, hollow, ovalPrism(g.Ao - g.t, g.Bo - g.t, g.zBot - 1, -g.gap - g.floor, true)].concat(holesOf(socketAnchors))));
+  socket = k(Manifold.difference([socket, hollow, ovalPrism(g.Ao - g.t, g.Bo - g.t, g.zBot - 1, -g.gap - g.floor, true)].concat(holesOf(socketAnchors), notches(g.hs))));
 
   let cap = null;
   if (S.cap && g.tc > 0) {

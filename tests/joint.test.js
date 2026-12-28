@@ -154,6 +154,22 @@ test("weaker lines (30 N): auto spans grow so the lines win", () => {
   assert.ok(weaker.worstDrive >= 1);
 });
 
+test("lines are guided: each crosses the edges in its own plane, so it keeps its arm at the range's diagonal edges", () => {
+  /* a big joint, strong lines and long cords: unguided, the far line slid round the head's
+   * edge at full flex and lost its arm (0 N m) */
+  const S = J.design(base({width: 50, depth: 38, flexRange: 65, cordDia: 4, lineDia: 1.5, loads: {push: 1400, pull: 785, twist: 9, twistMult: 1},
+                           lines: [0, 90, 180, 270].map(a => ({angle: a, distance: 0, pull: 1000, speed: 50, anchor: "tie"}))}));
+  assert.ok(S.worstDrive > 1, JSON.stringify(S.problems.lines));
+  for (const [f, sd] of [[65, 0], [-65, 0], [40, 18], [0, 25]]) {
+    const T = J.viewPose(S, f, sd);
+    for (const l of S.lines) for (const q of S.lineRoute(T, l)) {
+      /* across the line's plane (through the limb's axis, then posed with the head above the rim) */
+      const across = -Math.sin(l.th) * q[0] + Math.cos(l.th) * q[1];
+      if (q[2] < S.geo.hs + 1e-9) assert.ok(Math.abs(across) < 1e-6, l.angle + ": " + across);
+    }
+  }
+});
+
 test("parts: head, socket and cap are each one closed solid, ties and screws both", async () => {
   const w = await kernel();
   for (const anchor of ["tie", "screw"]) {

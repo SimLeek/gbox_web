@@ -411,7 +411,9 @@ function designOne(p) {
   /* the path of a line or cord at angle th from Hloc on the head (posed by T) down to S
    * beside the socket: straight, or wrapped over the head's edge (E, where its side meets the
    * dome) and the rim's outer edge (C) where straight would cut through either. Returns the
-   * corners, the length, the head's last touch A and the way u the cord leaves it */
+   * corners, the length, the head's last touch A and the way u the cord leaves it. A cord
+   * crosses each edge where its path is shortest; a line is guided, crossing each edge in a
+   * notch at its own angle, so it can't slide round the edge and lose its arm */
   const toHead = (T, P) => { const d = sub(P, T.t); return [T.R[0][0] * d[0] + T.R[1][0] * d[1] + T.R[2][0] * d[2], T.R[0][1] * d[0] + T.R[1][1] * d[1] + T.R[2][1] * d[2], T.R[0][2] * d[0] + T.R[1][2] * d[1] + T.R[2][2] * d[2]]; };
   const insideOval = (x, y) => (x / a) ** 2 + (y / b) ** 2 < 1 - 1e-9;
   const crossesIn = (P, Q, z) => {
@@ -419,7 +421,7 @@ function designOne(p) {
     const s = (z - P[2]) / (Q[2] - P[2]);
     return insideOval(P[0] + s * (Q[0] - P[0]), P[1] + s * (Q[1] - P[1]));
   };
-  function route(T, th, Hloc, S) {
+  function route(T, th, Hloc, S, guided) {
     /* the edges as rings: the head's where its side meets the dome (turning with it), the
      * rim's outer edge. A taut cord crosses each where its path is shortest, found round
      * the ring near its own angle; so its length runs on smoothly as a wrap starts */
@@ -429,7 +431,9 @@ function designOne(p) {
     const cutsHead = (P, Q) => crossesIn(toHead(T, P), toHead(T, Q), c), cutsRim = (P, Q) => crossesIn(P, Q, hs);
     const dist = (P, Q) => len(sub(P, Q));
     /* shortest over a ring's angle f (parametric: a cos f, b sin f) near th: a scan, then a golden search between the best's neighbours */
+    const fOwn = Math.atan2(a * Math.sin(th), b * Math.cos(th));
     const best = cost => {
+      if (guided) return fOwn;
       const N = 8, half = Math.PI / 3, step = 2 * half / N;
       let fb = th, cb = Infinity;
       for (let i = 0; i <= N; i++) { const f = th - half + i * step, v = cost(f); if (v < cb) { cb = v; fb = f; } }
@@ -574,7 +578,7 @@ function designOne(p) {
   /* a line leaves the head toward its motor, far down beside the socket */
   const farDown = hs - 10 * Math.max(a, b, c);
   const lineEnd = l => [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), farDown];
-  const lineArms = T => lines.map(l => route(T, l.th, [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), l.zA], lineEnd(l)));
+  const lineArms = T => lines.map(l => route(T, l.th, [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), l.zA], lineEnd(l), true));
   const armAbout = (la, al, lift) => dot(cross(sub(la.A, [0, 0, pivotRadius(g, al) + lift]), la.u), axisOf(al));   /* mm per N */
   const mu = p.mu;
   const DIR_SET = [];
@@ -778,7 +782,7 @@ function designOne(p) {
    * by the sleeve's thickness there, left out) */
   const lineRouteOf = (T, l) => {
     const cs = Math.cos(l.th), sn = Math.sin(l.th), H = [l.offset * cs, l.offset * sn, l.zA], foot = [l.offset * cs, l.offset * sn, zBot];
-    if (!sleeve) return route(T, l.th, H, foot).path;
+    if (!sleeve) return route(T, l.th, H, foot, true).path;
     const sc0 = sleeveColumn({geo: g, sleeve}, T, l.th, 24), col = sc0.outer, rows = col.length;
     const up = k => add(col[k], scaled(unit(sub(col[k], sc0.inner[k])), p.lineDia / 2));
     const over = [];
