@@ -215,9 +215,159 @@ function ovalRing(A, B, t) {
 /* a sleeve's stretch, unless you set it: the least that keeps every side of it taut at the
  * range's edge, so it never goes slack and folds. Found at the reach it gets with none, then
  * set (more stretch only lengthens the reach, which needs less) */
+/* the cords' or the sleeve's thickness, unless you set it: the default (CORD_DIA, SLEEVE_T),
+ * or thicker where your pull needs it at the target. The hold grows with the section (its
+ * stiffness and its break both do), so one rescale lands it; a second pass checks */
+const CORD_DIA = 2, SLEEVE_T = 1.5;
+/* your loads, unless you set them: a human wrist's, scaled to the tube's size by its area (a
+ * limb's strength goes with its section). At the bones of an adult wrist, 37 x 28 mm (the
+ * distal radius), a grip loads the joint 1.5 to 2 times body weight (Gislason 2009) and a
+ * one-arm dead hang pulls it one body weight; at 80 kg, 1400 N and 785 N */
+const HUMAN = {width: 37, depth: 28, push: 1400, pull: 785, torque: 12, flexSpeed: 300, sideSpeed: 102};
+const humanScale = p => (p.width * p.depth) / (HUMAN.width * HUMAN.depth);
+/* the oval end, unless you set it: as big as the tube, or bigger where the head's push on its
+ * socket needs it (bones bulge at their ends for the same reason). Hertz pressure in a
+ * conforming cup falls about as size^(4/3), so a rescale by (target / SF)^(3/4) nearly lands
+ * it; a few passes check */
+const END_PASSES = 4, END_ROUNDS = 3;
 function design(p) {
+  const loads = Object.assign({push: null, pull: null, twist: 0, twistMult: 0.5}, p.loads || {}), scale = humanScale(p);
+  const given = v => typeof v === "number" && v >= 0;
+  const auto = {push: !given(loads.push), pull: !given(loads.pull)};
+  if (auto.push) loads.push = Math.round(HUMAN.push * scale);
+  if (auto.pull) loads.pull = Math.round(HUMAN.pull * scale);
+  /* the torque the lines must give on top of the ties and friction: a wrist's flexion (12 N m
+   * for women, 17 for men, at 90 deg/s), scaled by area x arm, so size^3 */
+  auto.torque = !given(loads.torque);
+  if (auto.torque) loads.torque = Math.round(HUMAN.torque * Math.pow(scale, 1.5) * 10) / 10;
+  const tube = {a: p.width / 2, b: p.depth / 2};
+  const at = k => Object.assign({}, p, {loads, width: p.width * k, depth: p.depth * k, tube});
+  const pressSf = S => Math.min(Infinity, ...(S.checks || []).filter(x => x.kind === "contact").map(x => x.sf));
+  let k = p.end > 0 ? p.end : 1, plan = sizeParts(at(k), null);
+  if (!(p.end > 0)) {
+    /* the pressure alone, cheap, with the thickness, stretch and line pulls just found at
+     * another end: the least end (from 100 %) that passes, by growing then halving the
+     * bracket to 1 %. A bigger end gives the lines longer arms, so they're sized again there,
+     * and the end settled again, a few rounds; then one whole design */
+    const quick = k0 => {
+      const q = Object.assign(at(k0), {lines: plan.q.lines, lineDia: plan.q.lineDia, lineBreak: plan.q.lineBreak, cordDia: plan.q.cordDia, pressOnly: true});
+      if (plan.q.sleeve) q.sleeve = Object.assign({}, q.sleeve, {t: plan.q.sleeve.t, stretch: plan.stretch || 0});
+      return pressSf(designOne(q));
+    };
+    const settle = () => {
+      if (quick(1) >= p.target - 1e-9) return 1;
+      let lo = 1, hi = Math.max(k, 1.01);
+      for (let n = 0; n < END_PASSES * 4 && quick(hi) < p.target - 1e-9; n++) { lo = hi; hi = Math.ceil(hi * 1.25 * 100) / 100; }
+      while (hi - lo > 0.011) { const mid = Math.round((lo + hi) / 2 * 100) / 100; if (quick(mid) >= p.target - 1e-9) hi = mid; else lo = mid; }
+      return hi;
+    };
+    for (let round = 0; round < END_ROUNDS; round++) {
+      const kn = settle();
+      if (Math.abs(kn - k) < 0.011) break;
+      k = kn;
+      plan = sizeParts(at(k), plan.P);
+    }
+  }
+  let S = finish(plan);
+  /* the whole design can still press too hard (its stretch moved a little): one more step */
+  if (!(p.end > 0) && pressSf(S) < p.target - 1e-9 && S.geo) {
+    k = Math.ceil(k * Math.pow(p.target / pressSf(S), 3 / 4) * 100 - 1e-9) / 100;
+    S = finish(sizeParts(at(k), plan.P));
+  }
+  if (!(p.end > 0) && pressSf(S) < p.target - 1e-9 && S.flags) S.flags.push("End: " + fx(k * 100) + " % of the tube still presses too hard on its socket. A stiffer material, a cap, or less push.");
+  if (S.geo) S.end = {k, auto: !(p.end > 0), tube};
+  S.loads = Object.assign({}, S.loads || loads, {autoPush: auto.push, autoPull: auto.pull, autoTorque: auto.torque});
+  return S;
+}
+/* the cords' or sleeve's thickness, then the auto lines' pull, at one size: the inputs for
+ * the whole design, without it (see finish) */
+function sizeParts(p, guessP) {
+  const sleeveMode = p.hold === "sleeve", givenT = sleeveMode ? (p.sleeve || {}).t : p.cordDia;
+  const base = sleeveMode ? SLEEVE_T : CORD_DIA, power = sleeveMode ? 1 : 2;
+  const withSize = x => (sleeveMode ? Object.assign({}, p, {sleeve: Object.assign({}, p.sleeve, {t: x})}) : Object.assign({}, p, {cordDia: x}));
+  const need = p.target * ((p.loads || {}).pull || 0);
+  /* the hold alone, cheap: the sum of the ties' breaks */
+  const capAt = x0 => {
+    const q = withSize(x0);
+    q.lines = q.lines.map(l => (typeof l.pull === "number" && l.pull > 0 ? l : Object.assign({}, l, {pull: LINE_PULL_GUESS})));
+    if (!(q.lineDia > 0)) q.lineDia = LINE_DIA_MIN;
+    if (sleeveMode) q.sleeve = Object.assign({}, q.sleeve, {stretch: 0});
+    const C = designOne(Object.assign(q, {capOnly: true}));
+    return C.hold ? C.hold.pullCap : null;
+  };
+  let x = typeof givenT === "number" && givenT > 0 ? givenT : base;
+  if (!(typeof givenT === "number" && givenT > 0)) {
+    let cap = need > 0 ? capAt(x) : null;
+    for (let pass = 0; pass < 3 && cap !== null && cap < need - 1e-9; pass++) {
+      x = Math.ceil(x * Math.pow(need / Math.max(cap, 1e-9), 1 / power) * 10 - 1e-9) / 10;
+      cap = capAt(x);
+    }
+  }
+  /* lines left without a pull: the least that turns it at the target (see linePullNeed),
+   * found at the design it makes (a pull sizes the line's anchor and diameter, which move
+   * its arm a little), a few passes to settle */
+  const autoRow = l => !(typeof l.pull === "number" && l.pull > 0);
+  const dAuto = !(p.lineDia > 0);
+  const q = withSize(x);
+  let P = null, stretch = null, reachHint = null;
+  const withPull = P0 => {
+    const ls = q.lines.map(l => (autoRow(l) ? Object.assign({}, l, {pull: P0, pullAuto: true}) : l));
+    const top = Math.max(0, ...ls.map(l => l.pull));
+    const d = dAuto ? lineDiaFor(top, p.target) : p.lineDia;
+    return Object.assign({}, q, {lines: ls, lineDia: d, lineBreak: dAuto && !(p.lineBreak > 0) ? lineBreakOf(d) : p.lineBreak});
+  };
+  const autoStretch = sleeveMode && !(typeof (p.sleeve || {}).stretch === "number" && p.sleeve.stretch >= 0);
+  if (p.lines.some(autoRow)) {
+    P = guessP > 0 ? guessP : LINE_PULL_GUESS;
+    for (let pass = 0; pass < LINE_PASSES; pass++) {
+      let r = withPull(P);
+      if (autoStretch) {
+        /* its stretch, found once (the lines barely move the sleeve's reach) */
+        if (stretch === null) { const N = designOne(Object.assign({}, r, {sleeve: Object.assign({}, r.sleeve, {stretch: 0}), needOnly: true})); stretch = N.sleeve ? N.sleeve.need : 0; }
+        r = Object.assign({}, r, {sleeve: Object.assign({}, r.sleeve, {stretch})});
+      }
+      const D = designOne(Object.assign({}, r, {driveOnly: true, reachHint}));
+      reachHint = D.reaches;
+      const needP = D.linePullNeed;
+      if (!(needP < Infinity)) { P = null; break; }
+      const next = Math.max(1, Math.ceil(needP));
+      if (Math.abs(next - P) <= Math.max(1, 0.03 * P)) { P = Math.max(P, next); break; }
+      P = next;
+    }
+  } else if (dAuto) P = 0;
+  return {q: P !== null ? withPull(P) : withPull(LINE_PULL_GUESS), P, x, stretch, reachHint, auto: p.lines.some(autoRow), withPull};
+}
+/* the whole design from sizeParts' inputs; if a pose between the quick passes' needs more
+ * pull, scale up once */
+function finish(plan) {
+  const target = plan.q.target;
+  let S = designStretch(Object.assign({}, plan.q, {reachHint: plan.reachHint}), plan.stretch);
+  let P = plan.P;
+  if (plan.auto && P !== null && P > 0 && S.worstDrive < target - 1e-9) {
+    P = Math.ceil(P * target / Math.max(S.worstDrive, 1e-9));
+    S = designStretch(Object.assign({}, plan.withPull(P), {reachHint: plan.reachHint}), S.sleeve ? S.sleeve.stretch : null);
+  }
+  if (S.hold) S.autoSize = plan.x;
+  if (plan.auto) {
+    S.linePull = P;
+    if (P === null && S.flags) S.flags.push("Lines: no pull turns it every way, since their own friction grows faster than their torque. A wider oval, less push or less friction.");
+  }
+  return S;
+}
+/* a line's diameter for its pull at the target, as braided UHMWPE (Dyneema or Spectra) on
+ * its nominal diameter: about LINE_STRESS (an estimate; set your line's break to check it) */
+const LINE_STRESS = 1000, LINE_PULL_GUESS = 100, LINE_PASSES = 5, LINE_DIA_MIN = 0.3;     /* MPa, N */
+const lineDiaFor = (P, target) => Math.max(LINE_DIA_MIN, Math.ceil(Math.sqrt(4 * target * P / (Math.PI * LINE_STRESS)) * 20 - 1e-9) / 20);
+const lineBreakOf = d => LINE_STRESS * Math.PI / 4 * d * d;
+function designStretch(p, known) {
   const set = (p.sleeve || {}).stretch;
   if (p.hold === "sleeve" && !(typeof set === "number" && set >= 0)) {
+    /* a stretch already found for this sleeve (by the lines' passes) is used if it still
+     * keeps it taut at the reach this design lands on */
+    if (known >= 0) {
+      const S = designOne(Object.assign({}, p, {sleeve: Object.assign({}, p.sleeve, {stretch: known})}));
+      if (!S.sleeve || S.sleeve.need <= known + 1e-9) { if (S.sleeve) S.sleeve.auto = true; return S; }
+    }
     const S0 = designOne(Object.assign({}, p, {sleeve: Object.assign({}, p.sleeve, {stretch: 0}), needOnly: true}));
     if (!S0.sleeve) return S0;
     const S = designOne(Object.assign({}, p, {sleeve: Object.assign({}, p.sleeve, {stretch: S0.sleeve.need})}));
@@ -228,19 +378,24 @@ function design(p) {
 }
 function designOne(p) {
   const problems = {shape: [], lines: [], ties: []}, flags = [];
+  const cordDia = p.cordDia > 0 ? p.cordDia : CORD_DIA;
   const mat = MA.resolve(p.mat), yieldPa = mat.bendAllow / MA.BEND_OF_YIELD, tauPa = SC.SHEAR_OF_YIELD * yieldPa, target = p.target;
   const tmin = Math.max(MT.smallestWallOf({make: p.make}), 1);
   const edgeOf = dh => Math.max(1, dh, tmin);
   const cap = p.cap ? capMaterial(p.cap.name) : null, tc = cap ? p.cap.t : 0;
   const a = p.width / 2, b = p.depth / 2, c = p.dome > 0 ? p.dome : b, gc = p.gap;
-  const g = {a, b, c, gc, tc, gap: gc + tc};
+  /* the limb's tube past the anchors, the end's oval scaled (it can be bigger or smaller) */
+  const ta = p.tube ? p.tube.a : a, tb = p.tube ? p.tube.b : b;
+  const g = {a, b, c, gc, tc, gap: gc + tc, ta, tb};
   if (!(c > 0) || !(a > 0) || !(b > 0)) { problems.shape.push("Width, depth and dome: over 0 mm."); return {problems, flags, ok: false}; }
-  const dhL = p.lineDia + HOLE_EXTRA, dhF = p.cordDia + HOLE_EXTRA;
+  const dhL = p.lineDia + HOLE_EXTRA, dhF = cordDia + HOLE_EXTRA;
   const tieMat = SL.resolveSleeve(p.tieMat), E = p.tieE > 0 ? p.tieE : tieMat.E, uts = p.tieUts > 0 ? p.tieUts : tieMat.uts;
-  const sleeveIn = p.hold === "sleeve" ? Object.assign({t: 1.5, rLow: 3, rUp: 3, span: 0, stretch: 0}, p.sleeve || {}) : null;
+  const sleeveIn = p.hold === "sleeve" ? Object.assign({rLow: 3, rUp: 3, span: 0, stretch: 0}, p.sleeve || {}) : null;
+  if (sleeveIn && !(sleeveIn.t > 0)) sleeveIn.t = SLEEVE_T;
   const pre = sleeveIn ? sleeveIn.stretch : p.stretch;
-  const lines = p.lines.map((l, i) => Object.assign({}, l, {i: l.row !== undefined ? l.row : i, th: l.angle * DEG}));
-  const loads = Object.assign({push: 0, pull: 0, twist: 0, twistMult: 1}, p.loads || {});
+  const lines = p.lines.map((l, i) => Object.assign({}, l, {i: l.row !== undefined ? l.row : i, th: l.angle * DEG, pullAuto: !!l.pullAuto}));
+  const loads = Object.assign({push: 0, pull: 0, twist: 0, twistMult: 0.5, torque: 0, flexSpeed: 0, sideSpeed: 0}, p.loads || {});
+  for (const f of ["flexSpeed", "sideSpeed"]) loads[f] = loads[f] > 0 ? loads[f] : HUMAN[f] * DEG;
   /* holding: cords, each a tie of its own; or a sleeve (an elastomer tube over the joint),
    * taken as FIBERS strips round the oval, each its share of the sleeve's section, all with
    * one reach, clamped to each part by a screw at each of the list's angles */
@@ -260,10 +415,13 @@ function designOne(p) {
       }
       ties.push({j: k, th, anchor: "fiber", fiber: true, span: sleeve.span, area: sleeve.t * ds});
     }
-  } else ties = p.ties.map((t, j) => Object.assign({}, t, {j: rowOf(t, j), th: t.angle * DEG, area: Math.PI / 4 * p.cordDia ** 2}));
+  } else ties = p.ties.map((t, j) => Object.assign({}, t, {j: rowOf(t, j), th: t.angle * DEG, area: Math.PI / 4 * cordDia ** 2}));
   /* each tie: break, its limit at the target, and its pull at rest: E A x stretch (L0 - Lf = pre Lf) */
   for (const tt of ties) { tt.breakN = uts * tt.area * 1e-6; tt.allow = tt.breakN / target; tt.rest = E * tt.area * 1e-6 * pre; }
   const holdBreak0 = ties.reduce((s0, tt) => s0 + tt.breakN, 0);
+  /* the hold pulled straight out: like ties share one stretch and break together, so it is
+   * the sum of their breaks (pullCapOf below, once they're placed, says the same) */
+  if (p.capOnly) return {p, hold: {pullCap: holdBreak0}, problems, flags, ok: false};
   /* what anchors in the parts: the cords' own ends, or the sleeve's clamp screws */
   const anchored = sleeve ? clamps : ties;
 
@@ -335,8 +493,18 @@ function designOne(p) {
     return out;
   }
 
+  /* the turn speed you want each way: flex and side, an ellipse between (like the range) */
+  const wantSpeed = m => 1 / Math.hypot(Math.cos(m) / loads.flexSpeed, Math.sin(m) / loads.sideSpeed);   /* rad/s */
   for (const l of lines) {
     l.offset = rHead(l.th);
+    /* a line left without a speed: fast enough for your turn speed every way it helps. At
+     * rest it runs straight down the side, so its arm about the axis at m is r sin(m - th) */
+    l.speedAuto = !(typeof l.speed === "number" && l.speed > 0);
+    if (l.speedAuto) {
+      l.speed = 0;
+      for (let i = 0; i < 4 * DIRS; i++) { const m = 2 * Math.PI * i / (4 * DIRS), arm = l.offset * Math.sin(m - l.th); if (arm > 0) l.speed = Math.max(l.speed, wantSpeed(m) * arm); }
+      l.speed = Math.ceil(l.speed - 1e-9);
+    }
     l.torque = l.pull * l.offset * mm;                         /* N m */
     l.rpm = l.speed / l.offset * 60 / (2 * Math.PI);
     l.auto = !(l.distance > 0);
@@ -366,16 +534,19 @@ function designOne(p) {
     for (const L of tubeLoads) worst = Math.max(worst, (L.N / s.area + L.Mx / s.Zx + L.My / s.Zy) * 1e6);
     return worst > 0 ? mat.bendAllow / worst : Infinity;
   };
-  let t = p.wall > 0 ? p.wall : smallest(w => tubeSf(a, b, w) >= target, tmin, Math.min(a, b), 0.01);
-  if (t === null) { t = Math.min(a, b); problems.shape.push("Tube fails at any wall: a wider oval or less pull."); }
+  const wallSf = w => Math.min(tubeSf(a, b, w), tubeSf(ta, tb, w));
+  let t = p.wall > 0 ? p.wall : smallest(w => wallSf(w) >= target, tmin, Math.min(a, b, ta, tb), 0.01);
+  if (t === null) { t = Math.min(a, b, ta, tb); flags.push("Tube: even solid it holds only " + fx(wallSf(t)) + "x your loads. A stronger material, or less push, pull or torque."); }
   const deepest = Math.max(0, ...lines.map(l => sideAnchor("head", l.anchor, l.th, 0, dhL, p.lineDia, l.pull).depth),
-    ...anchored.map(tt => sideAnchor("head", tt.anchor, tt.th, 0, dhF, p.cordDia, loadOf(tt)).depth));
+    ...anchored.map(tt => sideAnchor("head", tt.anchor, tt.th, 0, dhF, cordDia, loadOf(tt)).depth));
   const holesNeed = deepest > 0 ? deepest + floorMin : 0;
   if (!(p.wall > 0)) t = Math.ceil(Math.max(t, holesNeed) * 100 - 1e-9) / 100;
   else if (p.wall < holesNeed - 1e-9) problems.shape.push("Wall " + fx(p.wall) + " mm is too thin for the anchors: at least " + fx(Math.ceil(holesNeed * 100) / 100) + " mm, or unlock it.");
   g.t = t; g.Ao = a; g.Bo = b;
   /* a wall that leaves under a floor's worth of bore makes the head solid */
-  g.headSolid = t >= Math.min(a, b) - floorMin;
+  g.headSolid = t >= Math.min(a, b, ta, tb) - floorMin;
+  /* the bore runs through both, so it fits the narrower */
+  g.boreA = Math.min(a, ta) - t; g.boreB = Math.min(b, tb) - t;
   /* rim: the deepest socket whose rim the head's tube never rests on, over the range, and
    * whose edge (the oval less the hollow) stays at least tmin thick */
   const poses = posesOf(p), pts = headPoints(g);
@@ -389,6 +560,22 @@ function designOne(p) {
   } else if (!(hsMax > 0)) { hs = 0; problems.shape.push("The oval is too small for a rim edge " + fx(tmin) + " mm thick: a wider oval or a smaller gap."); }
   else { hs = largest(rimOk, 0, Math.min(c, hsMax), 0.01); if (hs === null) hs = 0; hs = Math.floor(hs * 100 + 1e-9) / 100; }
   g.hs = hs;
+  /* the head on its socket: every line pulling, the ties at rest and your push, as Hertz
+   * contact in the conforming cup (or spread over the whole cup once it fills it) */
+  const pressOf = () => {
+    const Nall = lines.reduce((s0, l) => s0 + l.pull, 0) + ties.reduce((s0, tt) => s0 + tt.rest, 0) + loads.push;
+    const runA = a + gc, runB = b + gc, runC = c + gc;
+    const capE = cap ? cap.E : mat.E, capNu = cap ? cap.nu : mat.nu;
+    const contact = hertz(Nall, [a * a / c, b * b / c], [runA * runA / runC, runB * runB / runC], mat.E, mat.nu, capE, capNu);
+    const rimHalf = (A, C) => A * Math.sqrt(Math.max(0, 1 - ((hs - c) / C) ** 2));
+    const rimA = rimHalf(runA, runC), rimB = rimHalf(runB, runC), socketArea = Math.PI * rimA * rimB;
+    let press = contact.pmax, fills = false;
+    if (!(contact.ax * 1e3 < rimA && contact.ay * 1e3 < rimB)) { press = Math.max(press, 1.5 * Nall / (socketArea * 1e-6)); fills = true; }
+    /* pitting: the contact stress against 0.5 x tensile (as the gear pages), for the head and
+     * socket and for a cap in between */
+    return {Nall, contact, rimA, rimB, press, fills, sf: mat.contactAllow / press, capSf: cap ? cap.allow / press : Infinity};
+  };
+  if (p.pressOnly) { const q0 = pressOf(); return {p, checks: [{name: "Head on socket: pitting", sf: q0.sf, kind: "contact"}, {name: "Cap: pitting", sf: q0.capSf, kind: "contact"}], problems, flags, ok: false}; }
   if (sleeve) {
     const edge = Math.min(a, b) - (Math.min(a, b) + g.gap) * Math.sqrt(Math.max(0, 1 - ((hs - c) / (c + g.gap)) ** 2));
     if (rimRound(sleeve) > edge - tmin + 1e-9) problems.ties.push("Sleeve: lower radius " + fx(sleeve.rLow) + " mm is too big for the rim's edge: at most " + fx(Math.max(0, Math.floor((edge - tmin) * 100) / 100)) + " mm.");
@@ -439,7 +626,7 @@ function designOne(p) {
       for (let i = 0; i <= N; i++) { const f = th - half + i * step, v = cost(f); if (v < cb) { cb = v; fb = f; } }
       let lo = fb - step, hi = fb + step;
       const gr = (Math.sqrt(5) - 1) / 2;
-      for (let n = 0; n < 14; n++) { const m1 = hi - gr * (hi - lo), m2 = lo + gr * (hi - lo); if (cost(m1) < cost(m2)) hi = m2; else lo = m1; }
+      for (let n = 0; n < 10; n++) { const m1 = hi - gr * (hi - lo), m2 = lo + gr * (hi - lo); if (cost(m1) < cost(m2)) hi = m2; else lo = m1; }
       return (lo + hi) / 2;
     };
     let path;
@@ -473,8 +660,8 @@ function designOne(p) {
   const setTie = (tt, e) => {
     tt.e = e; tt.L0 = cordLength(IDENTITY, tt, e); tt.Lf = tt.L0 / (1 + pre); tt.k = E * tt.area * 1e-6 / tt.Lf;
     if (tt.fiber) return;
-    tt.head = sideAnchor("head", tt.anchor, tt.th, c + e, dhF, p.cordDia, loadOf(tt));
-    tt.base = sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, p.cordDia, loadOf(tt));
+    tt.head = sideAnchor("head", tt.anchor, tt.th, c + e, dhF, cordDia, loadOf(tt));
+    tt.base = sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, cordDia, loadOf(tt));
   };
   const placeClamps = e => {
     for (const cl of clamps) { setTie(cl, e); cl.k = 0; }
@@ -489,8 +676,8 @@ function designOne(p) {
     for (const T of posed) if (k * (cordLength(T, tt, e) - Lf) > tt.allow) return false;
     return true;
   };
-  const fits = (tt, e) => sockFits(sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, p.cordDia, loadOf(tt)));
-  const e0 = Math.max(edgeOf(dhF), p.cordDia, sleeve ? Math.max(rimRound(sleeve), sleeve.rUp) : 0), eMax = 20 * Math.max(a, b, c) + 100;
+  const fits = (tt, e) => sockFits(sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, cordDia, loadOf(tt)));
+  const e0 = Math.max(edgeOf(dhF), cordDia, sleeve ? Math.max(rimRound(sleeve), sleeve.rUp) : 0), eMax = 20 * Math.max(a, b, c) + 100;
   /* one reach for a group (a cord alone, or the sleeve's strips with its clamps) */
   /* a sleeve's head end, at reach x, has to stay out of the socket's mouth at every pose,
    * by the sleeve's thickness and its gap, or the sleeve would be pinched between the parts:
@@ -501,7 +688,9 @@ function designOne(p) {
     const q = apply(T, [px, py, c + x]);
     return q[2] >= hs + room || Math.hypot(q[0] / a, q[1] / b) * a >= a + room;
   }));
-  const reachOf = (group, anchors, span, name, what) => {
+  /* a reach found by an earlier pass at the same size (the lines don't change it) is kept */
+  const reachOf = (group, anchors, span, name, what, hint) => {
+    if (hint > 0 && !(span > 0)) return hint;
     const ok = x => group.every(tt => tensionOk(tt, x)) && anchors.every(tt => fits(tt, x)) && (!sleeve || headEndClear(x));
     let e = span > 0 ? (span - (c - hs)) / 2 : smallest(ok, e0, eMax, 0.05);
     if (e === null) { e = eMax; problems.ties.push(name + ": no span keeps the " + what + " under its limit over the range. Less range, less stretch or a stronger " + what + "."); }
@@ -516,24 +705,26 @@ function designOne(p) {
   };
   if (sleeve) {
     sleeve.span0 = c - hs;
-    const e = reachOf(ties, clamps, sleeve.span, "Sleeve", "sleeve");
+    const e = reachOf(ties, clamps, sleeve.span, "Sleeve", "sleeve", p.reachHint ? p.reachHint[0] : 0);
     for (const tt of ties) setTie(tt, e);
     placeClamps(e);
     /* the stretch it needs: the taut length of each side at the range's edge against its rest
      * length; less than that and a side goes slack and folds out */
     let shortest = Infinity;
-    posed.forEach((T, i) => { if (poses[i].edge) for (let j = 0; j < SLACK_COLS; j++) shortest = Math.min(shortest, sleeveTaut({geo: g, sleeve}, T, 2 * Math.PI * j / SLACK_COLS, 24).L); });
-    sleeve.need = Math.ceil(Math.max(0, (2 * e + sleeve.span0) / shortest - 1) * 100 - 1e-9) / 100;
-    if (p.needOnly) return {sleeve, problems, flags, ok: false};
+    /* (a quick pass for the lines skips these looks at the sleeve's shape) */
+    if (!p.driveOnly) posed.forEach((T, i) => { if (poses[i].edge) for (let j = 0; j < SLACK_COLS; j++) shortest = Math.min(shortest, sleeveTaut({geo: g, sleeve}, T, 2 * Math.PI * j / SLACK_COLS, 24).L); });
+    sleeve.need = p.driveOnly ? pre : Math.ceil(Math.max(0, (2 * e + sleeve.span0) / shortest - 1) * 100 - 1e-9) / 100;
+    if (p.needOnly) return {sleeve, problems, flags, ok: false, reaches: [e]};
     /* how far it bulges at the range's edge (see sleeveBulge) */
     sleeve.bulge = {mm: 0, al: 0, phi: 0};
-    posed.forEach((T, i) => { if (!poses[i].edge) return; const v = sleeveBulge({geo: g, sleeve}, T, 12); if (v > sleeve.bulge.mm) sleeve.bulge = {mm: v, al: poses[i].al, phi: poses[i].phi}; });
+    if (!p.driveOnly) posed.forEach((T, i) => { if (!poses[i].edge) return; const v = sleeveBulge({geo: g, sleeve}, T, 12); if (v > sleeve.bulge.mm) sleeve.bulge = {mm: v, al: poses[i].al, phi: poses[i].phi}; });
     if (pre < sleeve.need - 1e-9) flags.push("Sleeve: at " + fx(pre * 100) + " % stretch a side goes slack at the range's edge and folds out. " + fx(sleeve.need * 100) + " % keeps it taut; clear it for auto.");
     /* at the range's edge the sleeve must not lie on both parts at once: it would be pinched
      * in the crack between the head and the socket */
-    const pinched = posed.some((T, i) => poses[i].edge && sleeveSurface({geo: g, sleeve}, T, 24).inner.some(col => col.some(q => { const k = contacts(g, T, q, rimRound(sleeve)); return k.socket && k.head; })));
+    const pinched = !p.driveOnly && posed.some((T, i) => poses[i].edge && sleeveSurface({geo: g, sleeve}, T, 24).inner.some(col => col.some(q => { const k = contacts(g, T, q, rimRound(sleeve)); return k.socket && k.head; })));
     if (pinched) problems.ties.push("Sleeve: at the range's edge the head pinches it against the socket. Less range, or a less steep dome.");
-  } else for (const tt of ties) setTie(tt, reachOf([tt], [tt], tt.span, "Tie " + (tt.j + 1), "cord"));
+  } else ties.forEach((tt, j) => setTie(tt, reachOf([tt], [tt], tt.span, "Tie " + (tt.j + 1), "cord", p.reachHint ? p.reachHint[j] : 0)));
+  const reaches = sleeve ? [ties[0].e] : ties.map(tt => tt.e);
   /* lines anchor past the ties on the head: auto ones just past the highest tie anchor */
   const placeLines = () => {
     const tieTop = sleeve ? sleeve.zHigh : Math.max(c, ...ties.map(tt => tt.head.z1));
@@ -545,6 +736,12 @@ function designOne(p) {
     return tieTop;
   };
   placeLines();
+  /* pulled straight out: every tie stretches the same, until the first one breaks (the
+   * sum of their breaks for like ties, whatever their length or stretch) */
+  const pullCapOf = () => {
+    const bs = Math.min(...ties.map(tt => tt.breakN / tt.k - (tt.L0 - tt.Lf)));
+    return ties.reduce((s, tt) => s + tt.k * Math.max(0, tt.L0 + bs - tt.Lf), 0);
+  };
 
   /* ---------- motion: ties' energy, lines' torque ---------- */
   /* a sleeve also takes twist in shear, as a thin closed tube (Bredt): torque = G J psi / L,
@@ -577,7 +774,13 @@ function designOne(p) {
   const tieTorque = (T0, al) => (energy(turned(T0, al, H)).U - energy(turned(T0, al, -H)).U) / (2 * H) * mm;   /* N m, + resists a turn in +al */
   /* a line leaves the head toward its motor, far down beside the socket */
   const farDown = hs - 10 * Math.max(a, b, c);
-  const lineEnd = l => [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), farDown];
+  /* where the tube is wider than the end (a neck), a line leaves the socket over the
+   * shoulder where the taper meets the tube, at the tube's radius */
+  const taperLen = 2 * Math.max(Math.abs(a - ta), Math.abs(b - tb)), edgeAll = Math.max(edgeOf(dhL), edgeOf(dhF));
+  const neckAt = th => ovalRadius(ta, tb, th) > ovalRadius(a, b, th) + 1e-9;
+  const endBottom = fl => Math.min(-g.gap - fl - 2 * t, ...anchored.map(tt => tt.base.z0 - edgeAll), sleeve ? sleeve.zLow - edgeAll : Infinity);
+  const shoulderOf = (l, fl) => { const r = ovalRadius(ta, tb, l.th); return [r * Math.cos(l.th), r * Math.sin(l.th), endBottom(fl) - taperLen]; };
+  const lineEnd = l => (neckAt(l.th) ? shoulderOf(l, t) : [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), farDown]);
   const lineArms = T => lines.map(l => route(T, l.th, [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), l.zA], lineEnd(l), true));
   const armAbout = (la, al, lift) => dot(cross(sub(la.A, [0, 0, pivotRadius(g, al) + lift]), la.u), axisOf(al));   /* mm per N */
   const mu = p.mu;
@@ -596,6 +799,55 @@ function designOne(p) {
     }
     return worst;
   };
+  /* the least pull for the lines you left empty (all alike) that turns it every way at
+   * every angle with the target to spare: at each pose and way, the lines that help give
+   * P x their arms, and their pull adds P to the friction they must beat, so
+   *   P (sum arm - target mu n rho) >= target (ties + mu (N_fixed + Nz + push) rho) - fixed's torque.
+   * Infinity where the auto lines can't help, or their own friction grows faster than their torque */
+  /* at centre, flexing and turning to the side each way, the lines also give your torque on
+   * top of the ties and friction (a wrist's strength is measured there) */
+  const CENTRE_WAYS = [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2];
+  const centreNeedOf = (arms, m, Npull, en) => Math.max(0, tieTorque(IDENTITY, m)) + mu * (Npull + en.Nz + loads.push) * pivotRadius(g, m) * mm + loads.torque;
+  const linePullNeed = only => {
+    if (!lines.some(l => l.pullAuto)) return 0;
+    let P = 0;
+    if (loads.torque > 0) {
+      const arms = lineArms(IDENTITY), en = energy(IDENTITY);
+      for (const m of CENTRE_WAYS) {
+        let availF = 0, Nf = 0, armA = 0, nA = 0;
+        for (let k = 0; k < lines.length; k++) {
+          const arm = armAbout(arms[k], m, 0);
+          if (!(arm > 0)) continue;
+          if (lines[k].pullAuto) { armA += arm; nA++; } else { availF += lines[k].pull * arm; Nf += lines[k].pull; }
+        }
+        const rho = pivotRadius(g, m), want = target * (centreNeedOf(arms, m, Nf, en) / mm) - availF;
+        if (want <= 0) continue;
+        const per = armA - target * mu * nA * rho;
+        if (!(per > 0)) return Infinity;
+        P = Math.max(P, want / per);
+      }
+    }
+    for (let i = 0; i < posed.length; i++) {
+      if (only && !only(i)) continue;
+      const T = posed[i], lift = liftsB[i], en = energy(T), arms = lineArms(T);
+      for (const m of DIR_SET) {
+        let availF = 0, Nf = 0, armA = 0, nA = 0;
+        for (let k = 0; k < lines.length; k++) {
+          const arm = armAbout(arms[k], m, lift);
+          if (!(arm > 0)) continue;
+          if (lines[k].pullAuto) { armA += arm; nA++; } else { availF += lines[k].pull * arm; Nf += lines[k].pull; }
+        }
+        const rho = pivotRadius(g, m), want = target * (Math.max(0, tieTorque(T, m)) / mm + mu * (Nf + en.Nz + loads.push) * rho) - availF;
+        if (want <= 0) continue;
+        const per = armA - target * mu * nA * rho;
+        if (!(per > 0)) return Infinity;
+        P = Math.max(P, want / per);
+      }
+    }
+    return P;
+  };
+  /* a quick pass looks at the range's edge and half way out, where the lines work hardest */
+  if (p.driveOnly) return {p, reaches, linePullNeed: linePullNeed(i => poses[i].edge || Math.abs(poses[i].phi - rangeAt(p, poses[i].al) / 2) < 1e-9), problems, flags, ok: false};
   /* auto spans: when the lines can't beat the ties at the edge and half way out, every auto
    * span grows by one factor until they can (longer cords pull back more gently), up to 4x */
   const outer = poses.map((q, i) => i).filter(i => poses[i].edge || Math.abs(poses[i].phi - rangeAt(p, poses[i].al) / 2) < 1e-9);
@@ -647,8 +899,8 @@ function designOne(p) {
     runsOver(l.th, p.lineDia, -Infinity, hs, null, sockFeats, "Line " + (l.i + 1), problems.lines);
   }
   if (!sleeve) for (const tt of ties) {
-    runsOver(tt.th, p.cordDia, c, c + tt.e, tt.head, headFeats, "Tie " + (tt.j + 1) + "'s cord", problems.ties);
-    runsOver(tt.th, p.cordDia, hs - tt.e, hs, tt.base, sockFeats, "Tie " + (tt.j + 1) + "'s cord", problems.ties);
+    runsOver(tt.th, cordDia, c, c + tt.e, tt.head, headFeats, "Tie " + (tt.j + 1) + "'s cord", problems.ties);
+    runsOver(tt.th, cordDia, hs - tt.e, hs, tt.base, sockFeats, "Tie " + (tt.j + 1) + "'s cord", problems.ties);
   }
   let worstDrive = Infinity, worstAt = null, edgeT = 0, edgeTie = null, edgeSf = Infinity, maxLift = 0, deadband = 0;
   const noReturn = [];
@@ -680,15 +932,23 @@ function designOne(p) {
     return {torque: avail, rpm: isFinite(w) ? w * 60 / (2 * Math.PI) : 0};
   };
   const motion = {flexUp: atCentre(0), flexDown: atCentre(Math.PI), sideUp: atCentre(Math.PI / 2), sideDown: atCentre(3 * Math.PI / 2)};
+  /* your torque at centre, each way: what the lines give over the ties, friction and yours */
+  let torqueSf = Infinity;
+  if (loads.torque > 0 && lines.length) {
+    const en0 = energy(IDENTITY);
+    for (const m of CENTRE_WAYS) {
+      let avail = 0, Npull = 0;
+      centre.forEach((la, k) => { const arm = armAbout(la, m, 0); if (arm > 0) { avail += lines[k].pull * arm * mm; Npull += lines[k].pull; } });
+      torqueSf = Math.min(torqueSf, avail / centreNeedOf(centre, m, Npull, en0));
+    }
+  }
 
   /* ---------- holding, compression, contact ---------- */
   const restTension = ties.reduce((s, tt) => s + tt.k * (tt.L0 - tt.Lf), 0);
   let stretchTo = Infinity;
   for (const tt of ties) stretchTo = Math.min(stretchTo, tt.allow / tt.k - (tt.L0 - tt.Lf));
   const holdBreak = ties.reduce((s, tt) => s + tt.k * Math.max(0, tt.L0 + stretchTo - tt.Lf), 0);
-  /* pulled straight out: every tie stretches the same, until the first one breaks */
-  const breakStretch = Math.min(...ties.map(tt => tt.breakN / tt.k - (tt.L0 - tt.Lf)));
-  const pullCap = ties.reduce((s, tt) => s + tt.k * Math.max(0, tt.L0 + breakStretch - tt.Lf), 0);
+  const pullCap = pullCapOf();
   const pullSum = lines.reduce((s, l) => s + l.pull, 0), Nmax = pullSum + restTension + loads.push;
 
   /* ---------- twist about the limb ----------
@@ -732,20 +992,14 @@ function designOne(p) {
       if (sleeve) twist.shearSf = 0.5 * uts * 1e-6 / (twistStiff() * twist.turn / (2 * sleeveRing.Am * sleeve.t));
     }
   }
-  const runA = a + gc, runB = b + gc, runC = c + gc;
-  const capE = cap ? cap.E : mat.E, capNu = cap ? cap.nu : mat.nu;
-  const contact = hertz(Nmax, [a * a / c, b * b / c], [runA * runA / runC, runB * runB / runC], mat.E, mat.nu, capE, capNu);
-  const rimHalf = (A, C) => A * Math.sqrt(Math.max(0, 1 - ((hs - c) / C) ** 2));
-  const rimA = rimHalf(runA, runC), rimB = rimHalf(runB, runC), socketArea = Math.PI * rimA * rimB;
-  let press = contact.pmax, fills = false;
-  if (!(contact.ax * 1e3 < rimA && contact.ay * 1e3 < rimB)) { press = Math.max(press, 1.5 * Nmax / (socketArea * 1e-6)); fills = true; }
+  const {contact, rimA, rimB, press, fills} = pressOf();
 
   /* ---------- strength list ---------- */
   const checks = [];
   const worst = (list, f) => list.reduce((w, o) => (!w || f(o) < f(w) ? o : w), null);
-  checks.push({name: "Head on socket: pressure", sf: mat.contactAllow / press, kind: "contact"});
-  if (cap) checks.push({name: "Cap: pressure", sf: cap.allow / press, kind: "contact"});
-  checks.push({name: "Tube: squeeze and bend", sf: tubeSf(a, b, t), kind: "tube"});
+  checks.push({name: "Head on socket: pitting", sf: mat.contactAllow / press, kind: "contact"});
+  if (cap) checks.push({name: "Cap: pitting", sf: cap.allow / press, kind: "contact"});
+  checks.push({name: "Tube: squeeze and bend", sf: wallSf(t), kind: "tube"});
   if (lines.length) {
     const wa = worst(lines, l => l.ear.holdSf);
     checks.push({name: "Line anchors (worst: " + (wa.i + 1) + ", " + (wa.anchor === "screw" ? "screw" : "tie-in") + ")", sf: wa.ear.holdSf, kind: "line"});
@@ -765,6 +1019,7 @@ function designOne(p) {
     if (twist.turn !== null) checks.push({name: (sleeve ? "Sleeve" : "Tie cords") + " under your twist", sf: Math.min(twist.tieSf, twist.shearSf || Infinity), kind: "load"});
   }
   if (lines.length) checks.push({name: "Lines turn it every way, every angle", sf: worstDrive, kind: "drive"});
+  if (lines.length && loads.torque > 0) checks.push({name: "Your torque at centre, " + fx(loads.torque) + " N m", sf: torqueSf, kind: "drive"});
 
   /* the socket's floor under the hollow: a simply supported round plate (radius the bore's
    * smaller half width) loaded at its middle over the contact patch (Timoshenko and
@@ -775,19 +1030,23 @@ function designOne(p) {
   checks.push({name: "Socket floor bends", sf: mat.bendAllow * 1e-6 * floor * floor / (6 * Mfloor), kind: "tube"});
   const edgeMax = Math.max(edgeOf(dhL), edgeOf(dhF));
   const zTop = Math.max(c + 2 * t, ...lines.map(l => l.ear.z1), ...anchored.map(tt => tt.head.z1), sleeve ? sleeve.zHigh : -Infinity) + edgeMax;
-  const zBot = Math.min(-g.gap - floor - 2 * t, ...anchored.map(tt => tt.base.z0 - edgeMax), sleeve ? sleeve.zLow - edgeMax : Infinity);
-  Object.assign(g, {zTop, zBot, floor, rimA, rimB, rimDepth: hs, cover: hs / c});
+  const zBot = endBottom(floor);
+  /* past the anchors the end tapers to the tube (about 27 deg off the limb), then a stub of tube */
+  const taper = taperLen, stub = taper > 0 ? Math.max(5, 2 * t) : 0;
+  Object.assign(g, {zEndTop: zTop, zEndBot: zBot, taper, zTop: zTop + taper + stub, zBot: zBot - taper - stub, floor, rimA, rimB, rimDepth: hs, cover: hs / c});
   /* with a sleeve, a line rides over it: down the head's side to the sleeve's top, along the
    * sleeve's outside at its angle, then down the socket's side (for the view; its arm grows
    * by the sleeve's thickness there, left out) */
   const lineRouteOf = (T, l) => {
-    const cs = Math.cos(l.th), sn = Math.sin(l.th), H = [l.offset * cs, l.offset * sn, l.zA], foot = [l.offset * cs, l.offset * sn, zBot];
-    if (!sleeve) return route(T, l.th, H, foot, true).path;
+    const cs = Math.cos(l.th), sn = Math.sin(l.th), H = [l.offset * cs, l.offset * sn, l.zA];
+    const neck = neckAt(l.th), rf = neck ? ovalRadius(ta, tb, l.th) : l.offset, foot = [rf * cs, rf * sn, g.zBot];
+    const shoulder = neck ? [shoulderOf(l, floor)] : [];
+    if (!sleeve) return neck ? route(T, l.th, H, shoulder[0], true).path.concat([foot]) : route(T, l.th, H, foot, true).path;
     const sc0 = sleeveColumn({geo: g, sleeve}, T, l.th, 24), col = sc0.outer, rows = col.length;
     const up = k => add(col[k], scaled(unit(sub(col[k], sc0.inner[k])), p.lineDia / 2));
     const over = [];
     for (let k = rows - 1; k >= 0; k--) over.push(up(k));
-    return [apply(T, H)].concat(over, [foot]);
+    return [apply(T, H)].concat(over, shoulder, [foot]);
   };
   const ok = !problems.shape.length && !problems.lines.length && !problems.ties.length;
   return {p, geo: g, mat, cap, lines, ties: anchored, fibers: sleeve ? ties : [], sleeve, screw, poses, lifts: liftsB, socket: sk, checks, problems, flags, ok, motion, edgeTension: edgeT,

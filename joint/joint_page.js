@@ -18,10 +18,10 @@ const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(
 /* ---------- fields: units, locks ---------- */
 const KIND = {wd: "length", dp: "length", dm: "length", t: "length", rim: "length", gap: "length", tool: "length", rf: "angle", rs: "angle", capt: "length", mu: "plain", tsf: "plain",
               ld: "length", lb: "force", cd: "length", st: "percent", tmod: "pressure", tbrk: "pressure",
-              lpush: "force", lpull: "force", twm: "plain", tw: "torque", slt: "length", srl: "length", sru: "length", ssp: "length", sst: "percent"};
+              lpush: "force", lpull: "force", end: "percent", ltq: "torque", spf: "speed", sps: "speed", twm: "plain", tw: "torque", slt: "length", srl: "length", sru: "length", ssp: "length", sst: "percent"};
 const COLS = {angle: "angle", distance: "length", pull: "force", speed: "velocity", span: "length"};
 const UNIT = {};
-const LOCK = {dm: false, t: false, rim: false, tmod: false, tbrk: false, tw: false, ssp: false, sst: false};
+const LOCK = {dm: false, t: false, rim: false, tmod: false, tbrk: false, tw: false, ssp: false, sst: false, cd: false, slt: false, ld: false, end: false, lpush: false, lpull: false, ltq: false};
 /* each hold's own default material: Pebax cord, or the softest silicone for a sleeve */
 const HOLD_MAT = {cords: "Pebax 2533 (77A)", sleeve: "Silicone 30A (cast, Elastosil LR 3003/30)"};
 function setLock(f, on) {
@@ -51,7 +51,7 @@ const bar = (id, texts) => { const e = $(id), t = texts.filter(Boolean); e.hidde
 
 /* ---------- the two lists: each row's raw texts, the source of truth ---------- */
 /* direct drive by default: lines front, back and to each side; ties at the corners */
-const DEFAULT_LINES = () => [0, 90, 180, 270].map(a => ({angle: a + " deg", distance: "", pull: "100 N", speed: "50 mm/s", anchor: "tie"}));
+const DEFAULT_LINES = () => [0, 90, 180, 270].map(a => ({angle: a + " deg", distance: "", pull: "", speed: "", anchor: "tie"}));
 const DEFAULT_TIES = () => [45, 135, 225, 315].map(a => ({angle: a + " deg", anchor: "tie", span: ""}));
 let LINES = DEFAULT_LINES(), TIES = DEFAULT_TIES();
 const opt = (v, t, sel) => '<option value="' + esc(v) + '"' + (sel ? " selected" : "") + ">" + esc(t) + "</option>";
@@ -59,7 +59,7 @@ const anchorSelect = (id, v) => '<select id="' + id + '" aria-label="Anchor">' +
 const cell = (id, v, label, ph) => '<input id="' + id + '" type="text" value="' + esc(v) + '" aria-label="' + label + '" inputmode="decimal"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + ">";
 function drawLists() {
   $("lines").innerHTML = LINES.map((l, i) => '<div class="lrow">' + cell("ln" + i + "a", l.angle, "Angle") + cell("ln" + i + "y", l.distance, "Distance", "auto") +
-    cell("ln" + i + "f", l.pull, "Pull") + cell("ln" + i + "v", l.speed, "Speed") + anchorSelect("ln" + i + "k", l.anchor) +
+    cell("ln" + i + "f", l.pull, "Pull", "auto") + cell("ln" + i + "v", l.speed, "Speed", "auto") + anchorSelect("ln" + i + "k", l.anchor) +
     '<button type="button" id="ln' + i + 'del" aria-label="Remove line ' + (i + 1) + '" title="Remove">&times;</button></div><div class="lout" id="ln' + i + 'out"></div>').join("");
   $("ties").innerHTML = TIES.map((t, j) => '<div class="lrow tie">' + cell("ti" + j + "a", t.angle, "Angle") + anchorSelect("ti" + j + "k", t.anchor) + cell("ti" + j + "s", t.span, "Span", "auto") +
     '<button type="button" id="ti' + j + 'del" aria-label="Remove tie ' + (j + 1) + '" title="Remove">&times;</button></div><div class="lout" id="ti' + j + 'out"></div>').join("");
@@ -87,8 +87,8 @@ function addAt(list) {
 
 /* ---------- selects ---------- */
 function fillSelects() {
-  $("mat").innerHTML = Object.keys(MA.MATERIALS).map(n => opt(n, n, n === "PETG (Ultimaker)")).join("");
-  $("mat").value = "PETG (Ultimaker)";
+  $("mat").innerHTML = Object.keys(MA.MATERIALS).map(n => opt(n, n, n === "Nylon (Ultimaker)")).join("");
+  $("mat").value = "Nylon (Ultimaker)";
   $("cap").innerHTML = opt("none", "None", true) + J.CAP_NAMES().map(n => opt(n, n)).join("");
   $("cap").value = "none";
   $("tmat").innerHTML = Object.keys(SL.SLEEVE_MATERIALS).map(n => opt(n, n + (SL.SLEEVE_MATERIALS[n].est.length ? " (est.)" : ""))).join("");
@@ -115,31 +115,40 @@ function inputs() {
   if (capName !== "none" && !(capT > 0)) motion.push("Cap: over 0 mm thick.");
   const mu = val("mu");
   if (!(mu >= 0)) motion.push("Friction: 0 or more.");
-  const lineDia = val("ld", true), lineBreak = val("lb");
-  if (!(lineDia > 0)) lnErr.push("Line: over 0 mm.");
+  const lineDia = LOCK.ld ? val("ld", true) : null, lineBreak = val("lb");
+  if (LOCK.ld && !(lineDia > 0)) lnErr.push("Line: over 0 mm, or unlock it.");
   const lines = [];
   LINES.forEach((l, i) => {
     const r = {row: i, anchor: l.anchor === "screw" ? "screw" : "tie"};
     for (const f of ["angle", "distance", "pull", "speed"]) r[f] = parseText(l[f], COLS[f], "ln." + f);
     if (r.distance === undefined) r.distance = 0;
-    const bad = ["angle", "distance", "pull", "speed"].filter(f => !Number.isFinite(r[f]) || (f !== "angle" && f !== "distance" && !(r[f] > 0)) || (f === "distance" && r[f] < 0));
+    /* pull and speed left empty: auto */
+    const autoF = {pull: r.pull === undefined, speed: r.speed === undefined};
+    const bad = ["angle", "distance", "pull", "speed"].filter(f => (autoF[f] ? false : !Number.isFinite(r[f]) || (f !== "angle" && f !== "distance" && !(r[f] > 0)) || (f === "distance" && r[f] < 0)));
+    if (autoF.pull) r.pull = null;
+    if (autoF.speed) r.speed = null;
     for (const [k, f] of [["a", "angle"], ["y", "distance"], ["f", "pull"], ["v", "speed"]]) { const e = $("ln" + i + k); if (e) e.classList.toggle("badin", bad.includes(f)); }
-    if (bad.length) lnErr.push("Line " + (i + 1) + ": " + bad.join(", ") + " must be numbers over 0 (distance empty for auto).");
+    if (bad.length) lnErr.push("Line " + (i + 1) + ": " + bad.join(", ") + " must be numbers over 0 (distance, pull or speed empty for auto).");
     else lines.push(r);
   });
-  const cordDia = val("cd", true), stretch = val("st");
-  if (!(cordDia > 0)) tieErr.push("Cord: over 0 mm.");
+  const cordDia = LOCK.cd ? val("cd", true) : null, stretch = val("st");
+  if (LOCK.cd && !(cordDia > 0)) tieErr.push("Cord: over 0 mm, or unlock it.");
   if (!(stretch >= 0)) tieErr.push("Stretch: 0% or more.");
   const tieE = LOCK.tmod ? val("tmod") : 0, tieUts = LOCK.tbrk ? val("tbrk") : 0;
-  const push = val("lpush"), pull = val("lpull"), twistMult = val("twm"), twist = LOCK.tw ? val("tw") : 0;
+  const push = LOCK.lpush ? val("lpush") : null, pull = LOCK.lpull ? val("lpull") : null, twistMult = val("twm"), twist = LOCK.tw ? val("tw") : 0;
+  const end = LOCK.end ? val("end") : null;
+  const torque = LOCK.ltq ? val("ltq") : null, flexSpeed = val("spf"), sideSpeed = val("sps");
+  if (LOCK.ltq && !(torque >= 0)) loadErr.push("Torque: 0 N m or more, or unlock it.");
+  if (!(flexSpeed > 0) || !(sideSpeed > 0)) loadErr.push("Speeds: over 0.");
   const loadErr = [];
-  if (!(push >= 0) || !(pull >= 0)) loadErr.push("Push and pull: 0 N or more.");
+  if ((LOCK.lpush && !(push >= 0)) || (LOCK.lpull && !(pull >= 0))) loadErr.push("Push and pull: 0 N or more, or unlock them.");
+  if (LOCK.end && !(end > 0)) shape.push("End: over 0 %, or unlock it.");
   if (!(twistMult >= 0)) loadErr.push("Twist x pull: 0 or more.");
   if (LOCK.tw && !(twist >= 0)) loadErr.push("Twist: 0 N m or more, or unlock it.");
   const hold = $("hold").value === "sleeve" ? "sleeve" : "cords";
-  const slt = val("slt"), srl = val("srl"), sru = val("sru"), ssp = LOCK.ssp ? val("ssp") : 0, sst = LOCK.sst ? val("sst") : null;
+  const slt = LOCK.slt ? val("slt") : null, srl = val("srl"), sru = val("sru"), ssp = LOCK.ssp ? val("ssp") : 0, sst = LOCK.sst ? val("sst") : null;
   if (hold === "sleeve") {
-    if (!(slt > 0)) tieErr.push("Sleeve: over 0 mm thick.");
+    if (LOCK.slt && !(slt > 0)) tieErr.push("Sleeve: over 0 mm thick, or unlock it.");
     if (!(srl >= 0) || !(sru >= 0)) tieErr.push("Sleeve radii: 0 mm or more.");
     if (LOCK.ssp && !(ssp > 0)) tieErr.push("Sleeve span: over 0 mm, or unlock it.");
     if (LOCK.sst && !(sst >= 0)) tieErr.push("Sleeve stretch: 0% or more, or unlock it.");
@@ -160,7 +169,8 @@ function inputs() {
              lines, lineDia, lineBreak: lineBreak > 0 ? lineBreak : 0, ties, tieMat: $("tmat").value, tieE: tieE > 0 ? tieE : 0, tieUts: tieUts > 0 ? tieUts : 0,
              cordDia, stretch: (stretch >= 0 ? stretch : 10) / 100, screw: $("scr").value || null, cover: !!$("cover").checked,
              hold, sleeve: hold === "sleeve" ? {t: slt, rLow: srl, rUp: sru, span: ssp > 0 ? ssp : 0, stretch: LOCK.sst && sst >= 0 ? sst / 100 : null} : null,
-             loads: {push: push >= 0 ? push : 0, pull: pull >= 0 ? pull : 0, twist: twist > 0 ? twist : 0, twistMult: twistMult >= 0 ? twistMult : 1}};
+             end: end > 0 ? end / 100 : null, loads: {push: push >= 0 ? push : null, pull: pull >= 0 ? pull : null, twist: twist > 0 ? twist : 0, twistMult: twistMult >= 0 ? twistMult : 1,
+               torque: torque >= 0 ? torque : null, flexSpeed: flexSpeed > 0 ? flexSpeed * 2 * Math.PI / 60 : 0, sideSpeed: sideSpeed > 0 ? sideSpeed * 2 * Math.PI / 60 : 0}};
   return {p, ok: !shape.length && !motion.length && !lnErr.length && !tieErr.length && !loadErr.length};
 }
 
@@ -179,6 +189,16 @@ function sizeDesign() {
   if (!LOCK.tw) show("tw", S.twist.load);
   if (S.sleeve && !LOCK.ssp) show("ssp", S.ties.length ? S.ties[0].L0 : 0);
   if (S.sleeve && !LOCK.sst) show("sst", S.sleeve.stretch * 100);
+  if (!LOCK.end && S.end) show("end", S.end.k * 100);
+  if (!LOCK.ld) show("ld", S.p.lineDia);
+  /* each auto line's pull, shown in its empty box */
+  if (S.linePull > 0) LINES.forEach((l, i) => { const e = $("ln" + i + "f"); if (e) e.placeholder = "auto " + UN.format(S.linePull, "force", "N", 4); });
+  for (const l of S.lines) if (l.speedAuto) { const e = $("ln" + l.i + "v"); if (e) e.placeholder = "auto " + UN.format(l.speed, "velocity", "mm/s", 3); }
+  if (!LOCK.ltq) show("ltq", S.loads.torque);
+  if (!LOCK.lpush) show("lpush", S.loads.push);
+  if (!LOCK.lpull) show("lpull", S.loads.pull);
+  if (S.sleeve && !LOCK.slt) show("slt", S.sleeve.t);
+  if (!S.sleeve && !LOCK.cd) show("cd", S.p.cordDia);
   bar("shapeerr", S.problems.shape); bar("lnerr", S.problems.lines); bar("tieerr", S.problems.ties);
 }
 
@@ -442,7 +462,7 @@ function exportStl() {
 }
 
 /* ---------- save, restore, refresh ---------- */
-const INPUTS = ["wd", "dp", "dm", "t", "rim", "gap", "mat", "make", "tool", "rf", "rs", "cap", "capt", "mu", "oil", "tsf", "ld", "lb", "tmat", "cd", "st", "tmod", "tbrk", "scr", "cover", "lpush", "lpull", "twm", "tw", "hold", "slt", "srl", "sru", "ssp", "sst"];
+const INPUTS = ["wd", "dp", "dm", "t", "rim", "gap", "mat", "make", "tool", "rf", "rs", "cap", "capt", "mu", "oil", "tsf", "ld", "lb", "tmat", "cd", "st", "tmod", "tbrk", "scr", "cover", "lpush", "lpull", "twm", "tw", "hold", "slt", "srl", "sru", "ssp", "sst", "end", "ltq", "spf", "sps"];
 function savedState() { const o = {}; for (const i of INPUTS) o[i] = $(i).type === "checkbox" ? $(i).checked : $(i).value; o.lines = LINES; o.ties = TIES; o.locks = LOCK; o.units = UNIT; return o; }
 function save() { try { localStorage.setItem("joint", JSON.stringify(savedState())); } catch (e) { /* storage off */ } }
 function restore() {

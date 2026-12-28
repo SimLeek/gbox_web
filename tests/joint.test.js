@@ -20,7 +20,7 @@ const kernel = async () => {
 const base = over => Object.assign({width: 36, depth: 26, dome: 0, wall: 0, rim: 0, gap: 0.2, cap: null, mat: "PETG (Ultimaker)", make: {method: "print", tool: 0.4}, target: 1.5,
   flexRange: 60, sideRange: 25, mu: 0.04, lines: [0, 90, 180, 270].map(a => ({angle: a, distance: 0, pull: 100, speed: 50, anchor: "tie"})),
   lineDia: 0.5, lineBreak: 0, ties: [45, 135, 225, 315].map(a => ({angle: a, anchor: "tie", span: 0})), tieMat: "Pebax 2533 (77A)", tieE: 0, tieUts: 0,
-  cordDia: 2, stretch: 0.1, screw: null, cover: false}, over || {});
+  cordDia: 2, stretch: 0.1, screw: null, cover: false, loads: {push: 50, pull: 10, twist: 0, twistMult: 1, torque: 0}}, over || {});
 /* the socket's inside at height z along th (its hollow, then the bore), as the calc keeps
  * its anchors clear of */
 const insideAt = (g, z, th) => {
@@ -187,7 +187,7 @@ test("parts: head, socket and cap are each one closed solid, ties and screws bot
   }
 });
 
-const LOADS = {push: 50, pull: 10, twist: 0, twistMult: 1};
+const LOADS = {push: 50, pull: 10, twist: 0, twistMult: 1, torque: 0};
 const SLEEVE = {hold: "sleeve", tieMat: "Silicone 30A (cast, Elastosil LR 3003/30)", sleeve: {t: 1.5, rLow: 3, rUp: 3, span: 0}};
 
 test("bisection: a search that can't reach its tol stops at the cap and keeps its safe end", () => {
@@ -273,6 +273,52 @@ test("sleeve stretch: auto keeps every side taut so none folds out; slack folds 
   for (const [f, sd] of [[60, 0], [-60, 0], [0, 25], [0, -25]]) {
     const T = J.viewPose(S, f, sd);
     for (let j = 0; j < 24; j++) assert.ok(J.sleeveTaut(S, T, 2 * Math.PI * j / 24, 24).L >= free - 1e-6, f + " " + sd + " column " + j);
+  }
+});
+
+/* the auto design: human loads scaled to the tube, an end sized for pitting, cords and lines
+ * sized for the pull and the torque */
+const HUMANLIKE = {mat: "Nylon (Ultimaker)", cordDia: null, lineDia: null, end: null, loads: {push: null, pull: null, twist: 0, twistMult: 0.5},
+  lines: [0, 90, 180, 270].map(a => ({angle: a, distance: 0, pull: null, speed: null, anchor: "tie"}))};
+
+test("auto loads: a human wrist's push, pull and torque, scaled to the tube (area, area, size^3)", () => {
+  const S = J.design(base(HUMANLIKE)), sc = 36 * 26 / (37 * 28);
+  assert.equal(S.loads.push, Math.round(1400 * sc));
+  assert.equal(S.loads.pull, Math.round(785 * sc));
+  assert.ok(Math.abs(S.loads.torque - 12 * sc ** 1.5) < 0.06, String(S.loads.torque));
+  assert.deepEqual(S.problems, {shape: [], lines: [], ties: []});
+  const sf = re => S.checks.find(c => re.test(c.name)).sf;
+  /* each auto size lands on the target, not far past it */
+  assert.ok(sf(/Holds your pull/) >= 1.5 && sf(/Holds your pull/) < 1.8, "cords for the pull: " + sf(/Holds your pull/));
+  assert.ok(sf(/Your torque at centre/) >= 1.5 - 1e-9 && sf(/Your torque at centre/) < 1.6, "lines for the torque: " + sf(/Your torque at centre/));
+  assert.ok(sf(/Lines turn it every way/) >= 1.5 - 1e-9, "lines beat friction everywhere");
+  assert.ok(sf(/Head on socket: pitting/) >= 1.5 - 1e-9 && S.end.k > 1, "end grew for pitting: " + S.end.k);
+  /* a line's speed meets your turn speed with its arm: flex for the lines at 90 and 270 deg, side for 0 and 180 */
+  for (const l of S.lines) assert.ok(l.speedAuto && l.speed >= (l.angle % 180 ? 300 : 102) * Math.PI / 180 * l.offset * 0.99, l.angle + ": " + l.speed);
+  /* light loads: the end stays the tube's size */
+  const L = J.design(base({end: null}));
+  assert.equal(L.end.k, 1);
+});
+
+test("a material too weak for the loads still sizes: the tube goes solid and shows its SF", () => {
+  const S = J.design(base(Object.assign({}, HUMANLIKE, {mat: "PETG (Ultimaker)"})));
+  assert.deepEqual(S.problems.shape, []);
+  const tube = S.checks.find(c => /Tube/.test(c.name)).sf;
+  assert.ok(tube < 1.5 && tube > 1, String(tube));
+  assert.ok(S.flags.some(f => /even solid/.test(f)), S.flags.join(" | "));
+});
+
+test("parts with a bigger or smaller end: each one closed solid, tapered to the tube", async () => {
+  const w = await kernel();
+  for (const end of [1.3, 0.85]) {
+    const S = J.design(base({end}));
+    assert.ok(Math.abs(S.geo.a - 18 * end) < 1e-9 && S.geo.ta === 18, end + ": " + S.geo.a);
+    const P = JS.build(w, S);
+    for (const k of ["head", "socket"]) {
+      const c = ST.check(KN.cornersOf(P[k]));
+      assert.ok(c.closed && c.shells === 1 && c.volume > 0, end + " " + k + ": " + JSON.stringify(c));
+    }
+    assert.equal(P.genus.head, 8); assert.equal(P.genus.socket, 4);
   }
 });
 

@@ -41,8 +41,9 @@ const html = `<div id="pageerr" class="err" hidden></div>
     <fieldset><legend>Oval</legend>
       <div id="shapeerr" class="err" hidden></div>
       <div class="row">
-        ${field("wd", "Width", "Across the oval's long axis (x). Flex turns about it", "36 mm")}
-        ${field("dp", "Depth", "Across its short axis (y). Side turns about it", "26 mm")}
+        ${field("wd", "Width", "The limb's tube across its long axis (x). Flex turns about it", "36 mm")}
+        ${field("dp", "Depth", "The tube across its short axis (y). Side turns about it", "26 mm")}
+        ${field("end", "End", "The oval end (head and socket) over the tube. Auto: 100 %, or bigger where the push needs it, as bones bulge at their ends", "", false)}
       </div>
       <div class="row">
         ${field("dm", "Dome", "Height of the head's half oval. Auto: half the depth, so flex runs on a circle and side lifts the head to centre it", "", false)}
@@ -77,12 +78,17 @@ const html = `<div id="pageerr" class="err" hidden></div>
     <fieldset><legend>Loads</legend>
       <div id="loaderr" class="err" hidden></div>
       <div class="row">
-        ${field("lpush", "Push", "Into the socket along the limb, like weight on an ankle. Adds to the socket's pressure, and to the friction the lines must beat", "50 N")}
-        ${field("lpull", "Pull", "Out of the socket along the limb, like hanging on to climb. The ties or sleeve hold it", "10 N")}
+        ${field("lpush", "Push", "Into the socket along the limb. Auto: a human wrist's at a hard grip, 1400 N at 37 x 28 mm, scaled by the tube's area", "", false)}
+        ${field("lpull", "Pull", "Out of the socket along the limb. Auto: a one-arm dead hang, 785 N at 37 x 28 mm, scaled by the tube's area", "", false)}
+      </div>
+      <div class="row">
+        ${field("ltq", "Torque", "The lines give this at centre, each way, on top of the ties and friction. Auto: a wrist's flexion, 12 N m at 37 x 28 mm, scaled by size cubed", "", false)}
+        ${field("spf", "Flex speed", "Your turn speed in flex: auto line speeds meet it. 300 deg/s: a wrist in daily tasks", "300 deg/s")}
+        ${field("sps", "Side speed", "Your turn speed to the side. 102 deg/s: a wrist in daily tasks", "102 deg/s")}
       </div>
       <details><summary>Twist</summary>
         <div class="row">
-          ${field("twm", "Twist &times; pull", "Auto twist = this x your pull x the oval's mean radius", "1")}
+          ${field("twm", "Twist &times; pull", "Auto twist = this x your pull x the oval's mean radius", "0.5")}
           ${field("tw", "Twist", "About the limb, with your push on. Auto: from the multiplier", "", false)}
         </div>
       </details>
@@ -90,8 +96,8 @@ const html = `<div id="pageerr" class="err" hidden></div>
     <fieldset><legend>Pull lines</legend>
       <div id="lnerr" class="err" hidden></div>
       <div class="row">
-        ${field("ld", "Line &#x2300;", "Line diameter. Holes are 0.4 mm over", "0.5 mm")}
-        ${field("lb", "Line break", "Your line's rated break, for its SF (15 kg braid ~ 147 N). Empty: not checked", "")}
+        ${field("ld", "Line &#x2300;", "Line diameter; holes are 0.4 mm over. Auto: braided UHMWPE for the strongest line's pull at your SF, about 1000 MPa on its nominal size (an estimate)", "", false)}
+        ${field("lb", "Line break", "Your line's rated break, for its SF (15 kg braid ~ 147 N). Empty: estimated for an auto line, else not checked", "")}
       </div>
       <div class="lhead"><span title="Round the limb from the long axis. The line runs on the head's side there, so the oval's radius is its arm">Angle</span><span title="Up the head from the dome's base to the anchor. Empty: auto, just past the ties">Dist</span><span>Pull</span><span>Speed</span><span title="Cut into the head. Tie-in: a U the line goes through and is tied. Screw: wrapped under a flush screw head">Anchor</span><span></span></div>
       <div id="lines" class="list"></div>
@@ -104,12 +110,12 @@ const html = `<div id="pageerr" class="err" hidden></div>
         <label><span class="tip" title="The cords' or the sleeve's material. Soft TPU, Pebax or silicone">Material</span><select id="tmat"></select></label>
       </div>
       <div class="row cordonly">
-        ${field("cd", "Cord &#x2300;", "Round cord, or a strip of the same area", "2 mm")}
+        ${field("cd", "Cord &#x2300;", "Round cord, or a strip of the same area. Auto: 2 mm, or thicker to hold your pull", "", false)}
         ${field("st", "Stretch", "At rest, over its free length", "10 %")}
         <label class="chk tip" title="A printed or cast cover over the ties all round. Lines must anchor past it, or they cross it"><input id="cover" type="checkbox"> Full cover</label>
       </div>
       <div class="row sleeveonly">
-        ${field("slt", "Thick", "The sleeve's wall", "1.5 mm")}
+        ${field("slt", "Thick", "The sleeve's wall. Auto: 1.5 mm, or thicker to hold your pull", "", false)}
         ${field("srl", "Lower r", "Where the sleeve leaves the socket's side as the joint turns: its bend radius", "3 mm")}
         ${field("sru", "Upper r", "Where it meets the head's side: its bend radius", "3 mm")}
         ${field("ssp", "Span", "Free sleeve, clamp to clamp, at rest. Auto: the shortest that stays under its limit, clears the hollow and lets the lines win", "", false)}

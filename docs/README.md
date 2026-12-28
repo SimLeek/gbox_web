@@ -10,13 +10,24 @@
 
 - **Joint motor mount:** screw the motor, its gearbox and pulley to the joint's socket tube,
   and feed each line's pull and speed from that pulley's output (the bevel page's pulley
-  now shows its wire pull and wire speed). Until then each line takes them as typed.
+  now shows its wire pull and wire speed). Until then each line takes them as typed, or
+  sizes them itself (auto).
+- **Joint pitting over life:** the head-on-socket and cap checks hold the contact stress to
+  0.5 x tensile, as the gear pages do, with no count of cycles. Metals (and hard caps) need
+  a life factor; plastics creep under steady load instead.
+- **Joint auto line diameter:** braided UHMWPE at about 1000 MPa on its nominal diameter, an
+  estimate; a line's own rated break, typed in, overrides it.
+- **Joint solve time:** with everything auto it runs the design a few times over (end, cords,
+  lines); about 2 s with cords and 5 s with a sleeve. A worker thread would keep the page
+  responsive meanwhile.
 - **Joint sleeve:** its pull is taken as strips and its twist as a thin tube (Bredt), both
   linear, though its auto stretch runs past 100% where silicone isn't. The strips run the
   cords' paths, a little shorter than the sleeve's taut sides. A fold (a locked stretch too
   low) is drawn as a bow, not solved. Friction where a line rides over the sleeve is left out.
 - **Joint neck:** a waist on the head's tube would let the socket cover more of the dome
-  at the same range (today the rim stops where the tube would rest on it).
+  at the same range (today the rim stops where the tube would rest on it). The end can now
+  be smaller than the tube, with a taper past the anchors, but the rim still stops at the
+  end's own side.
 
 - **Solids in a CAD kernel, before STEP export:** the parts are built with three.js, a
   general 3D library, as touching closed meshes (a round hole is flats, a cut shaft is

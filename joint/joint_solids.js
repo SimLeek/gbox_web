@@ -43,12 +43,18 @@ function build(w, S) {
     const cs = k(k(CrossSection.circle(1, n)).scale(V(A * f, B * f)));
     return k(k(Manifold.extrude(cs, z1 - z0)).translate(V(0, 0, z0)));
   };
-  /* the head's outer: a quarter ellipse up from the tip, then the tube's side to zTop */
+  /* the tube's radius in the x profile (the end and the tube share their oval's shape, so one
+   * profile revolved and squeezed by b / a makes both) */
+  const taX = g.ta !== undefined ? g.ta : g.a, tapered = Math.abs(taX - g.a) > 1e-9;
+  const revolveProfile = prof => k(k(Manifold.revolve(k(new CrossSection([prof])), FA.facetsFor(Math.max(g.a, taX)))).scale(V(1, g.b / g.a, 1)));
+  /* the head's outer: a quarter ellipse up from the tip, the end's side past its anchors, a
+   * taper to the tube, then the tube to zTop */
   const domedTube = () => {
     const n = Math.max(3, Math.ceil(halfProfile(g.a, g.c) / 2)), prof = [V(0, 0)];
     for (let i = 1; i <= n; i++) { const t = Math.PI / 2 * i / n; prof.push(V(g.a * Math.sin(t), g.c - g.c * Math.cos(t))); }
-    prof.push(V(g.a, g.zTop), V(0, g.zTop));
-    return k(k(Manifold.revolve(k(new CrossSection([prof])), FA.facetsFor(g.a))).scale(V(1, g.b / g.a, 1)));
+    if (tapered) prof.push(V(g.a, g.zEndTop), V(taX, g.zEndTop + g.taper));
+    prof.push(V(taX, g.zTop), V(0, g.zTop));
+    return revolveProfile(prof);
   };
   /* a round hole of diameter d along z, u (outward from the axis) or v (across), in the
    * frame turned to the anchor's angle, as the calc gives it; corners at r / cos(pi / n) so
@@ -88,19 +94,25 @@ function build(w, S) {
     const tangent = Math.atan2(r1 * Math.sin(l.th + dth) - r * Math.sin(l.th), r1 * Math.cos(l.th + dth) - r * Math.cos(l.th));
     return k(k(k(k(Manifold.cylinder(d, R, R, n, true)).rotate(V(0, 90, 0))).rotate(V(0, 0, tangent * DEG))).translate(V(r * Math.cos(l.th), r * Math.sin(l.th), z)));
   }));
-  const bore = g.headSolid ? [] : [ovalPrism(g.a - g.t, g.b - g.t, g.c, g.zTop + 1, true)];
+  const bore = g.headSolid ? [] : [ovalPrism(g.boreA, g.boreB, g.c, g.zTop + 1, true)];
   const head = k(Manifold.difference([domedTube()].concat(bore, holesOf(headAnchors), notches(g.c))));
 
   /* with a sleeve, the rim's outer edge is rounded (joint_calc.js rimRound): the sleeve wraps it */
-  const roundedTop = rr => {
-    const n = Math.max(4, Math.ceil(FA.facetsFor(rr) / 4)), prof = [V(0, g.zBot), V(g.a, g.zBot)];
-    for (let i = 0; i <= n; i++) { const t = Math.PI / 2 * i / n; prof.push(V(g.a - rr + rr * Math.cos(t), g.hs - rr + rr * Math.sin(t))); }
+  /* the socket's outer: the tube from zBot, a taper to the end below its anchors, the end's
+   * side up to the rim, its outer edge square or rounded */
+  const socketOuter = rr => {
+    const prof = [V(0, g.zBot), V(taX, g.zBot)];
+    if (tapered) prof.push(V(taX, g.zEndBot - g.taper), V(g.a, g.zEndBot));
+    if (rr > 0) {
+      const n = Math.max(4, Math.ceil(FA.facetsFor(rr) / 4));
+      for (let i = 0; i <= n; i++) { const t = Math.PI / 2 * i / n; prof.push(V(g.a - rr + rr * Math.cos(t), g.hs - rr + rr * Math.sin(t))); }
+    } else prof.push(V(g.a, g.hs));
     prof.push(V(0, g.hs));
-    return k(k(Manifold.revolve(k(new CrossSection([prof])), FA.facetsFor(g.a))).scale(V(1, g.b / g.a, 1)));
+    return revolveProfile(prof);
   };
-  let socket = S.sleeve ? roundedTop(JC.rimRound(S.sleeve)) : ovalPrism(g.Ao, g.Bo, g.zBot, g.hs);
+  let socket = S.sleeve ? socketOuter(JC.rimRound(S.sleeve)) : tapered ? socketOuter(0) : ovalPrism(g.Ao, g.Bo, g.zBot, g.hs);
   const hollow = ellipsoid(g.a + g.gap + tol, g.b + g.gap + tol, g.c + g.gap + tol, g.c);
-  socket = k(Manifold.difference([socket, hollow, ovalPrism(g.Ao - g.t, g.Bo - g.t, g.zBot - 1, -g.gap - g.floor, true)].concat(holesOf(socketAnchors), notches(g.hs))));
+  socket = k(Manifold.difference([socket, hollow, ovalPrism(g.boreA, g.boreB, g.zBot - 1, -g.gap - g.floor, true)].concat(holesOf(socketAnchors), notches(g.hs))));
 
   let cap = null;
   if (S.cap && g.tc > 0) {
