@@ -293,7 +293,7 @@ function bevelProfile(r0, r1) {
   /* its radius over r0 at BEVEL_STEPS even steps along it, for quick lookups */
   const tab = new Float64Array(BEVEL_STEPS + 1);
   for (let i = 0, k = 1; i <= BEVEL_STEPS; i++) { const w = W * i / BEVEL_STEPS; while (k < pts.length - 1 && pts[k][1] < w) k++; const u = Math.max(0, Math.min(1, (w - pts[k - 1][1]) / Math.max(1e-12, pts[k][1] - pts[k - 1][1]))); tab[i] = (pts[k - 1][0] + u * (pts[k][0] - pts[k - 1][0])) / r0; }
-  return {pts, W, d: rf * Math.tan(alpha / 2), tab};
+  return {pts, W, d: rf * Math.tan(alpha / 2), tab, arc: rf * Math.sin(alpha)};
 }
 const BEVEL_STEPS = 256;
 /* its radius at w (as a fraction of r0, for any angle round the oval) */
@@ -376,7 +376,7 @@ function finish(plan) {
   let S = designStretch(Object.assign({}, plan.q, {reachHint: plan.reachHint}), plan.stretch);
   let P = plan.P;
   for (let n = 0; n < 2 && plan.auto && P !== null && P > 0 && S.worstDrive < target - 1e-9; n++) {
-    P = Math.ceil(P * target / Math.max(S.worstDrive, 1e-9));
+    P = Math.ceil(P * 1.01 * target / Math.max(S.worstDrive, 1e-9));
     S = designStretch(Object.assign({}, plan.withPull(P), {reachHint: plan.reachHint}), S.sleeve ? S.sleeve.stretch : null);
   }
   if (S.hold) S.autoSize = plan.x;
@@ -660,17 +660,37 @@ function designOne(p) {
    * crosses each edge where its path is shortest; a line is guided, crossing each edge in a
    * notch at its own angle, so it can't slide round the edge and lose its arm */
   const toHead = (T, P) => { const d = sub(P, T.t); return [T.R[0][0] * d[0] + T.R[1][0] * d[1] + T.R[2][0] * d[2], T.R[0][1] * d[0] + T.R[1][1] * d[1] + T.R[2][1] * d[2], T.R[0][2] * d[0] + T.R[1][2] * d[1] + T.R[2][2] * d[2]]; };
-  const insideOval = (x, y) => (x / a) ** 2 + (y / b) ** 2 < 1 - 1e-9;
-  const rings = [];
-  const buildRings = () => {
-    rings.length = 0;
-    /* (a bevel's edge only where it narrows to the tube, and stands clear of the head's own
-     * edge or the rim's: where it starts at either, theirs is the one) */
-    const narrows = bevel.W > 0 && ovalRadius(ta, tb, 0) < a - 1e-9;
-    if (narrows && zTh < Infinity && zTh + bevel.d - c > 1) rings.push({head: true, z: zTh + bevel.d});
-    rings.push({head: true, z: c}, {head: false, z: hs});
-    if (narrows && zTs > -Infinity && hs - (zTs - bevel.d) > 1) rings.push({head: false, z: zTs - bevel.d});
+  /* the parts' outsides as rings (a section of a side: radius a s, b s at height z, the
+   * head's in its own frame), out by a cord's or line's half thickness, so it lies on them
+   * and never through them: the dome up to its edge, the head's bevel, the rim's edge and
+   * the socket's bevel. Its convex stretches get a few rings each; a path that crosses
+   * none of them inside stays outside the parts (to the rings' spacing) */
+  /* the dome's rings: its edge, then half a DOME_STEP down and every step on, out by
+   * 1 / cos(half a step): the corners of a polygon whose sides touch the dome at the edge
+   * and every step, so a straight stretch between rings never cuts it (each section the
+   * dome's, out by off) */
+  const DOME_STEP = 10 * DEG, DOME_RINGS = Array.from({length: 8}, (_, k) => (k + 0.5) * DOME_STEP), domeOut = 1 / Math.cos(DOME_STEP / 2);
+  const ringSets = new Map();
+  const ringsFor = off => {
+    const key = Math.round(off * 1000);
+    if (!ringSets.has(key)) ringSets.set(key, []);
+    const set = ringSets.get(key);
+    if (!set.length) {
+      for (const psi of DOME_RINGS) set.push({head: true, z: c - (c + off) * Math.sin(psi) * domeOut, s: Math.cos(psi) * domeOut, off: off * Math.cos(psi) * domeOut});
+      set.push({head: true, z: c, s: 1, off}, {head: false, z: hs, s: 1, off});
+      if (bevel.W > 0) {
+        /* along the bevel's outer round edge (where it narrows, the one at the end; where it
+         * widens, the one at the tube): the rest is straight or hollow, and nothing wraps it */
+        const arc = bevel.arc, w0 = ta < a ? 0 : bevel.W - arc;
+        const at = [0.25, 0.5, 0.75, 1].map(f => w0 + f * arc).concat(ta < a ? [0] : [0, bevel.W]);
+        if (zTh < Infinity) for (const w of at) set.push({head: true, z: zTh + w, s: bevelScaleAt(bevel, a, w), off});
+        if (zTs > -Infinity) for (const w of at) if (zTs - w < hs - 1e-9) set.push({head: false, z: zTs - w, s: bevelScaleAt(bevel, a, w), off});
+      }
+    }
+    return set;
   };
+  const rings = {clear: () => ringSets.clear()};
+  const buildRings = () => rings.clear();
   buildRings();
   /* where the bevels start. Socket, auto: as near the rim as its side stays tmin outside the
    * cup (or the bore) all down the bevel. Head, auto: at the dome's base, or, where the tube
@@ -711,52 +731,45 @@ function designOne(p) {
     buildRings();
   };
   setBevels();
-  function route(T, th, Hloc, S, guided) {
-    /* the edges as rings, from the head down: the bevel's edge on the head (where its
-     * chamfer would meet the end's side), the head's edge (where its side meets the dome),
-     * the rim's outer edge and the bevel's edge on the socket; the head's turn with it. A
-     * path that would cross a ring's plane inside the oval goes over that ring instead, the
-     * first one along it first, at the angle where it is shortest (a line: its own angle) */
+  function route(T, th, Hloc, S, guided, off) {
+    const rings = ringsFor(off || 0);
+    /* the parts' outsides as rings (see ringsFor), the head's turned with it. A path that
+     * would cross a ring's plane inside it goes over that ring instead, the first one along
+     * it first */
+    /* each point kept in both frames (world, and the head's), so a crossing test is cheap */
     const H = apply(T, Hloc);
-    const ringPt = (r, f) => { const q = [a * Math.cos(f), b * Math.sin(f), r.z]; return r.head ? apply(T, q) : q; };
-    const crossAt = (r, P, Q) => {
-      const P1 = r.head ? toHead(T, P) : P, Q1 = r.head ? toHead(T, Q) : Q;
+    const put = (r, f) => { const q = [(a * r.s + r.off) * Math.cos(f), (b * r.s + r.off) * Math.sin(f), r.z]; return r.head ? [apply(T, q), q] : [q, toHead(T, q)]; };
+    const crossAt = (r, k) => {
+      const P1 = r.head ? ph[k] : path[k], Q1 = r.head ? ph[k + 1] : path[k + 1];
       if ((P1[2] - r.z) * (Q1[2] - r.z) >= 0) return Infinity;
       const u = (r.z - P1[2]) / (Q1[2] - P1[2]);
-      return insideOval(P1[0] + u * (Q1[0] - P1[0]), P1[1] + u * (Q1[1] - P1[1])) ? u : Infinity;
+      const x = P1[0] + u * (Q1[0] - P1[0]), y = P1[1] + u * (Q1[1] - P1[1]), ra = a * r.s + r.off, rb = b * r.s + r.off;
+      return (x / ra) ** 2 + (y / rb) ** 2 < 1 - 1e-9 ? u : Infinity;
     };
-    const dist = (P, Q) => len(sub(P, Q));
-    /* shortest over a ring's angle f (parametric: a cos f, b sin f) near th: a scan, then a golden search between the best's neighbours */
+    /* where a straight path between points i and j crosses a ring's plane, the ring's angle
+     * there (its oval's own parameter): over a ring the taut path bends where its chord
+     * would cross. A line takes its own angle instead (it lies in a notch) */
     const fOwn = Math.atan2(a * Math.sin(th), b * Math.cos(th));
-    /* (from f0: only a golden search round it, a scan's step either way) */
-    const best = (cost, f0) => {
+    const fAt = (r, i, j) => {
       if (guided) return fOwn;
-      const N = 8, half = Math.PI / 3, step = 2 * half / N;
-      let fb = th, cb = Infinity;
-      if (f0 === undefined) for (let i = 0; i <= N; i++) { const f = th - half + i * step, v = cost(f); if (v < cb) { cb = v; fb = f; } }
-      else fb = f0;
-      let lo = fb - step, hi = fb + step;
-      const gr = (Math.sqrt(5) - 1) / 2;
-      for (let n = 0; n < 10; n++) { const m1 = hi - gr * (hi - lo), m2 = lo + gr * (hi - lo); if (cost(m1) < cost(m2)) hi = m2; else lo = m1; }
-      return (lo + hi) / 2;
+      const P1 = r.head ? ph[i] : path[i], Q1 = r.head ? ph[j] : path[j], dz = Q1[2] - P1[2];
+      const u = Math.abs(dz) > 1e-12 ? Math.max(0, Math.min(1, (r.z - P1[2]) / dz)) : 0.5;
+      return Math.atan2((P1[1] + u * (Q1[1] - P1[1])) / (b * r.s + r.off), (P1[0] + u * (Q1[0] - P1[0])) / (a * r.s + r.off));
     };
-    const path = [H, S], on = [null, null], fs = [0, 0];
+    const path = [H, S], ph = [toHead(T, H), toHead(T, S)], on = [null, null], used = new Set();
     for (let n = 0; n < rings.length; n++) {
       let pick = null;
       for (let k = 0; k + 1 < path.length && !pick; k++) {
         let uMin = Infinity, rMin = null;
-        for (const r of rings) { if (on.includes(r)) continue; const u = crossAt(r, path[k], path[k + 1]); if (u < uMin) { uMin = u; rMin = r; } }
+        for (const r of rings) { if (used.has(r)) continue; const u = crossAt(r, k); if (u < uMin) { uMin = u; rMin = r; } }
         if (rMin) pick = {k, r: rMin};
       }
       if (!pick) break;
-      const P0 = path[pick.k], P1 = path[pick.k + 1], f = best(f0 => dist(P0, ringPt(pick.r, f0)) + dist(ringPt(pick.r, f0), P1));
-      path.splice(pick.k + 1, 0, ringPt(pick.r, f)); on.splice(pick.k + 1, 0, pick.r); fs.splice(pick.k + 1, 0, f);
+      const [w, h] = put(pick.r, fAt(pick.r, pick.k, pick.k + 1));
+      path.splice(pick.k + 1, 0, w); ph.splice(pick.k + 1, 0, h); on.splice(pick.k + 1, 0, pick.r); used.add(pick.r);
     }
-    /* with more than one wrap, each is moved to the shortest between its neighbours, twice */
-    if (!guided && path.length > 3) for (let pass = 0; pass < 2; pass++) for (let i = 1; i + 1 < path.length; i++) {
-      const r = on[i], P0 = path[i - 1], P1 = path[i + 1];
-      fs[i] = best(f0 => dist(P0, ringPt(r, f0)) + dist(ringPt(r, f0), P1), fs[i]); path[i] = ringPt(r, fs[i]);
-    }
+    /* with more than one wrap, each is moved to where its neighbours' chord crosses, a few times */
+    if (!guided && path.length > 3) for (let pass = 0; pass < 3; pass++) for (let i = 1; i + 1 < path.length; i++) [path[i], ph[i]] = put(on[i], fAt(on[i], i - 1, i + 1));
     let last = 0;
     for (let i = 1; i + 1 < path.length; i++) if (on[i].head) last = i;
     path.viaHead = last > 0;
@@ -765,9 +778,14 @@ function designOne(p) {
     const A = path[last], w = sub(path[last + 1], A), wl = len(w);
     return {path, L, A, u: [w[0] / wl, w[1] / wl, w[2] / wl]};
   }
-  const tieHead = (tt, e) => { const r = sideR("head", tt.th, c + e); return [r * Math.cos(tt.th), r * Math.sin(tt.th), c + e]; };
-  const tieSock = (tt, e) => { const r = sideR("socket", tt.th, hs - e); return [r * Math.cos(tt.th), r * Math.sin(tt.th), hs - e]; };
-  const cordLength = (T, tt, e) => route(T, tt.th, tieHead(tt, e), tieSock(tt, e)).L;
+  /* a cord leaves its anchor lying on the side: its middle half its thickness out */
+  const tieOff = sleeve ? 0 : cordDia / 2, lineOff = p.lineDia > 0 ? p.lineDia / 2 : 0;
+  /* (out from a side as the rings are: the side's oval grown by off, at angle th) */
+  const outR = (part, th, z, off) => { const sc = sideR(part, th, z) / ovalRadius(a, b, th); return ovalRadius(a * sc + off, b * sc + off, th); };
+  const tieHead = (tt, e) => { const r = outR("head", tt.th, c + e, tieOff); return [r * Math.cos(tt.th), r * Math.sin(tt.th), c + e]; };
+  const tieSock = (tt, e) => { const r = outR("socket", tt.th, hs - e, tieOff); return [r * Math.cos(tt.th), r * Math.sin(tt.th), hs - e]; };
+  const tieRouteOf = (T, tt, e) => route(T, tt.th, tieHead(tt, e), tieSock(tt, e), false, tieOff);
+  const cordLength = (T, tt, e) => tieRouteOf(T, tt, e).L;
   const posed = poses.map((q, i) => { const P = poseOf(g, q.al, q.phi); return {R: P.R, t: add(P.t, [0, 0, liftsB[i]])}; });
   /* ties: the shortest reach e (each end from the joint) that keeps the cord under its
    * limit over the range and the socket's anchor clear of its hollow. A sleeve's strips
@@ -833,7 +851,7 @@ function designOne(p) {
   const energy = T => {
     let Ue = 0, Nz = 0;
     for (const tt of ties) {
-      const R = route(T, tt.th, tieHead(tt, tt.e), tieSock(tt, tt.e)), s = R.L - tt.Lf;
+      const R = tieRouteOf(T, tt, tt.e), s = R.L - tt.Lf;
       if (s > 0) { Ue += 0.5 * tt.k * s * s; Nz -= tt.k * s * R.u[2]; }
     }
     if (sleeve) Ue += 0.5 * twistStiff() * twistOf(T) ** 2;
@@ -848,7 +866,9 @@ function designOne(p) {
   };
   const tieTorque = (T0, al) => (energy(turned(T0, al, H)).U - energy(turned(T0, al, -H)).U) / (2 * H) * mm;   /* N m, + resists a turn in +al */
   /* a line leaves the head toward its motor, far down beside the socket */
-  const lineArms = T => lines.map(l => route(T, l.th, [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), l.zA], lineEnd(l), true));
+  const lineStart = l => { const r = outR("head", l.th, l.zA, lineOff); return [r * Math.cos(l.th), r * Math.sin(l.th), l.zA]; };
+  const footOut = th => (ovalRadius(ta, tb, th) > ovalRadius(a, b, th) ? ovalRadius(ta + lineOff, tb + lineOff, th) : ovalRadius(a + lineOff, b + lineOff, th));
+  const lineArms = T => lines.map(l => route(T, l.th, lineStart(l), lineEnd(l), true, lineOff));
   const armAbout = (la, al, lift) => dot(cross(sub(la.A, [0, 0, pivotRadius(g, al) + lift]), la.u), axisOf(al));   /* mm per N */
   const mu = p.mu;
   const DIR_SET = [];
@@ -926,9 +946,8 @@ function designOne(p) {
     return tieTop;
   };
   const farDown = hs - 10 * Math.max(a, b, c);
-  /* it hangs straight down outside the socket: past the end's side, or the tube's if wider */
-  const footR = th => Math.max(ovalRadius(a, b, th), ovalRadius(ta, tb, th));
-  const lineEnd = l => [footR(l.th) * Math.cos(l.th), footR(l.th) * Math.sin(l.th), farDown];
+  /* it hangs straight down outside the socket: past the end's side, or the tube's if wider (footOut) */
+  const lineEnd = l => [footOut(l.th) * Math.cos(l.th), footOut(l.th) * Math.sin(l.th), farDown];
   /* auto, on a head wider than its tube: the bevel starts as near the dome as lets the lines
    * (on the narrower part, past the ties or sleeve) turn it with at most LEVER_COST more pull
    * than with the end's full width up past their anchors, from half way out to the range's
@@ -1212,9 +1231,9 @@ function designOne(p) {
    * sleeve's outside at its angle, then down the socket's side (for the view; its arm grows
    * by the sleeve's thickness there, left out) */
   const lineRouteOf = (T, l) => {
-    const cs = Math.cos(l.th), sn = Math.sin(l.th), H = [l.offset * cs, l.offset * sn, l.zA];
-    const foot = [footR(l.th) * cs, footR(l.th) * sn, g.zBot];
-    if (!sleeve) return route(T, l.th, H, foot, true).path;
+    const cs = Math.cos(l.th), sn = Math.sin(l.th), H = lineStart(l);
+    const foot = [footOut(l.th) * cs, footOut(l.th) * sn, g.zBot];
+    if (!sleeve) return route(T, l.th, H, foot, true, lineOff).path;
     const sc0 = sleeveColumn({geo: g, sleeve}, T, l.th, 24), col = sc0.outer, rows = col.length;
     const up = k => add(col[k], scaled(unit(sub(col[k], sc0.inner[k])), p.lineDia / 2));
     const over = [];
@@ -1229,7 +1248,7 @@ function designOne(p) {
           press, fills, contact, Nmax, maxLift, deadband, worstDrive, worstAt, holes: {line: dhL, cord: dhF},
           /* for the view: a line's or tie's path at pose T, to the socket's foot for a line */
           lineRoute: lineRouteOf,
-          tieRoute: (T, tt) => route(T, tt.th, tieHead(tt, tt.e), tieSock(tt, tt.e)).path};
+          tieRoute: (T, tt) => tieRouteOf(T, tt, tt.e).path};
 }
 const fx = v => String(+(+v).toFixed(2));
 

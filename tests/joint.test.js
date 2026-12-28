@@ -71,9 +71,11 @@ test("design: the default wrist sizes with no problems, and its numbers hold tog
    * turns it to the side (arm a), and the lines on the axis add nothing */
   assert.ok(Math.abs(S.lines[0].offset - 18) < 1e-12 && Math.abs(S.lines[1].offset - 13) < 1e-12);
   assert.ok(Math.abs(S.lines[1].torque - 100 * 13 * 1e-3) < 1e-12);
-  assert.ok(Math.abs(S.motion.flexUp.torque - 100 * 13 * 1e-3) < 1e-9 && Math.abs(S.motion.sideUp.torque - 100 * 18 * 1e-3) < 1e-9);
+  /* (the line itself runs half its thickness out from the side) */
+  const half = S.p.lineDia / 2;
+  assert.ok(Math.abs(S.motion.flexUp.torque - 100 * (13 + half) * 1e-3) < 1e-9 && Math.abs(S.motion.sideUp.torque - 100 * (18 + half) * 1e-3) < 1e-9, S.motion.flexUp.torque + " " + S.motion.sideUp.torque);
   /* speed = line speed / arm */
-  assert.ok(Math.abs(S.motion.flexUp.rpm - 50 / 13 * 60 / (2 * Math.PI)) < 1e-9);
+  assert.ok(Math.abs(S.motion.flexUp.rpm - 50 / (13 + half) * 60 / (2 * Math.PI)) < 1e-9);
   /* no tabs: every anchor is cut into a part's side, the wall deep enough for it; the
    * socket's outside is the head's oval, so lines and cords run straight down one side */
   assert.ok(S.geo.Ao === 18 && S.geo.Bo === 13);
@@ -232,7 +234,8 @@ test("twist: an oval cams up its socket and holds more than a round head; push h
 });
 
 test("sleeve: stiffer in twist than cords, holds the pull, and its lines anchor past it", () => {
-  const cords = J.design(base({loads: LOADS})), sl = J.design(base(Object.assign({loads: LOADS}, SLEEVE)));
+  const strong = [0, 90, 180, 270].map(a => ({angle: a, distance: 0, pull: 120, speed: 50, anchor: "tie"}));
+  const cords = J.design(base({loads: LOADS})), sl = J.design(base(Object.assign({loads: LOADS, lines: strong}, SLEEVE)));
   assert.deepEqual(sl.problems, {shape: [], lines: [], ties: []});
   const at = (S, deg) => S.twistCurve[deg - 1].torque;
   assert.ok(at(sl, 5) > 2 * at(cords, 5), at(sl, 5) + " vs " + at(cords, 5));
@@ -357,6 +360,35 @@ test("parts with a set bevel, a sleeve, or screws: each one closed solid", async
       const c = ST.check(KN.cornersOf(P[k]));
       assert.ok(c.closed && c.shells === 1 && c.volume > 0, JSON.stringify(o).slice(0, 30) + " " + k + ": " + JSON.stringify(c));
     }
+  }
+});
+
+test("cords and lines lie on the parts, not through them, as the joint turns", async () => {
+  const w = await kernel(), {Manifold} = w, S = J.design(base({end: 1.3, cordDia: 3})), P = JS.build(w, S);
+  const man = m => new Manifold(new w.Mesh({numProp: 3, vertProperties: Float32Array.from(m.positions), triVerts: Uint32Array.from(m.triangles)}));
+  const head = man(P.head), socket = man(P.socket);
+  const rod = (A, B, d) => {
+    const v = [0, 1, 2].map(k => B[k] - A[k]), L = Math.hypot(...v), ez = v.map(x => x / L), ref = Math.abs(ez[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    let ex = [ref[1] * ez[2] - ref[2] * ez[1], ref[2] * ez[0] - ref[0] * ez[2], ref[0] * ez[1] - ref[1] * ez[0]];
+    const nl = Math.hypot(...ex); ex = ex.map(x => x / nl);
+    const ey = [ez[1] * ex[2] - ez[2] * ex[1], ez[2] * ex[0] - ez[0] * ex[2], ez[0] * ex[1] - ez[1] * ex[0]];
+    return Manifold.cylinder(L, d / 2, d / 2, 12).transform([...ex, 0, ...ey, 0, ...ez, 0, ...A, 1]);
+  };
+  /* (less a mm at an anchored end, where it goes into its hole) */
+  const trim = (P, Q, x) => { const v = [0, 1, 2].map(k => Q[k] - P[k]), L = Math.hypot(...v); return P.map((p0, k) => p0 + v[k] * Math.min(x, L / 2) / L); };
+  const along = (path, d, both) => {
+    const q = path.slice();
+    q[0] = trim(q[0], q[1], 1);
+    if (both) q[q.length - 1] = trim(q[q.length - 1], q[q.length - 2], 1);
+    return Manifold.union(q.slice(1).map((B, k) => rod(q[k], B, d)));
+  };
+  const tf = T => [T.R[0][0], T.R[1][0], T.R[2][0], 0, T.R[0][1], T.R[1][1], T.R[2][1], 0, T.R[0][2], T.R[1][2], T.R[2][2], 0, ...T.t, 1];
+  for (const [fl, sd] of [[0, 0], [50, 0], [-50, 0], [0, 25], [35, 18]]) {
+    const T = J.viewPose(S, fl, sd), h = head.transform(tf(T)), into = m => Manifold.intersection(m, h).volume() + Manifold.intersection(m, socket).volume();
+    /* (a straight stretch between the rings that stand for a curved side sags into it a little:
+     * under a third of a mm of cord, a quarter of a mm of line) */
+    for (const tt of S.ties) assert.ok(into(along(S.tieRoute(T, tt), S.p.cordDia, true)) < Math.PI / 4 * S.p.cordDia ** 2 / 3, "cord at " + tt.th + ", pose " + fl + "/" + sd);
+    for (const l of S.lines) { const v = into(along(S.lineRoute(T, l), S.p.lineDia, false)); assert.ok(v < Math.PI / 4 * S.p.lineDia ** 2 / 4 + 1e-6, "line at " + l.th + ", pose " + fl + "/" + sd + ": " + v); }
   }
 });
 
