@@ -431,8 +431,10 @@ function designOne(p) {
   if (!(c > 0) || !(a > 0) || !(b > 0)) { problems.shape.push("Width, depth and dome: over 0 mm."); return {problems, flags, ok: false}; }
   const dhL = p.lineDia + HOLE_EXTRA, dhF = cordDia + HOLE_EXTRA;
   const tieMat = SL.resolveSleeve(p.tieMat), E = p.tieE > 0 ? p.tieE : tieMat.E, uts = p.tieUts > 0 ? p.tieUts : tieMat.uts;
-  const sleeveIn = p.hold === "sleeve" ? Object.assign({rLow: 3, rUp: 3, span: 0, stretch: 0}, p.sleeve || {}) : null;
+  const sleeveIn = p.hold === "sleeve" ? Object.assign({span: 0, stretch: 0}, p.sleeve || {}) : null;
   if (sleeveIn && !(sleeveIn.t > 0)) sleeveIn.t = SLEEVE_T;
+  /* radii left empty: auto (SLEEVE_R, the lower one less where the rim's edge is thin) */
+  if (sleeveIn) for (const k of ["rLow", "rUp"]) { sleeveIn[k + "Auto"] = !(typeof sleeveIn[k] === "number" && sleeveIn[k] >= 0); if (sleeveIn[k + "Auto"]) sleeveIn[k] = SLEEVE_R; }
   const pre = sleeveIn ? sleeveIn.stretch : p.stretch;
   const lines = p.lines.map((l, i) => Object.assign({}, l, {i: l.row !== undefined ? l.row : i, th: l.angle * DEG, pullAuto: !!l.pullAuto}));
   const loads = Object.assign({push: 0, pull: 0, twist: 0, twistMult: 0.5, torque: 0, flexSpeed: 0, sideSpeed: 0}, p.loads || {});
@@ -598,13 +600,16 @@ function designOne(p) {
   const deepest = Math.max(0, ...lines.map(l => sideAnchor("head", l.anchor, l.th, 0, dhL, p.lineDia, l.pull).depth),
     ...anchored.map(tt => sideAnchor("head", tt.anchor, tt.th, 0, dhF, cordDia, loadOf(tt)).depth));
   const holesNeed = deepest > 0 ? deepest + floorMin : 0;
-  if (!(p.wall > 0)) t = Math.ceil(Math.max(t, holesNeed) * 100 - 1e-9) / 100;
+  /* (no more than solid: past that the anchors don't fit, and that's said) */
+  const solidT = Math.min(a, b, ta, tb);
+  if (!(p.wall > 0)) t = Math.min(solidT, Math.ceil(Math.max(t, holesNeed) * 100 - 1e-9) / 100);
   else if (p.wall < holesNeed - 1e-9) problems.shape.push("Wall " + fx(p.wall) + " mm is too thin for the anchors: at least " + fx(Math.ceil(holesNeed * 100) / 100) + " mm, or unlock it.");
+  if (holesNeed > solidT + 1e-9) problems.shape.push("Anchors need " + fx(Math.ceil(holesNeed * 100) / 100) + " mm of wall, more than the " + fx(solidT) + " mm tube holds solid: a thinner line or cord, screw anchors, or a bigger oval.");
   g.t = t; g.Ao = a; g.Bo = b;
   /* a wall that leaves under a floor's worth of bore makes the head solid */
   g.headSolid = t >= Math.min(a, b, ta, tb) - floorMin;
   /* the bore runs through both, so it fits the narrower */
-  g.boreA = Math.min(a, ta) - t; g.boreB = Math.min(b, tb) - t;
+  g.boreA = Math.max(0, Math.min(a, ta) - t); g.boreB = Math.max(0, Math.min(b, tb) - t);
   /* rim: the deepest socket whose rim the head's tube never rests on, over the range, and
    * whose edge (the oval less the hollow) stays at least tmin thick */
   const poses = posesOf(p), pts = headPoints(g);
@@ -636,6 +641,8 @@ function designOne(p) {
   if (p.pressOnly) { const q0 = pressOf(); return {p, checks: [{name: "Head on socket: pitting", sf: q0.sf, kind: "contact"}, {name: "Cap: pitting", sf: q0.capSf, kind: "contact"}], problems, flags, ok: false}; }
   if (sleeve) {
     const edge = Math.min(a, b) - (Math.min(a, b) + g.gap) * Math.sqrt(Math.max(0, 1 - ((hs - c) / (c + g.gap)) ** 2));
+    const fit = Math.floor((edge - tmin) * 100) / 100;
+    if (sleeve.rLowAuto && sleeve.rLow > fit) sleeve.rLow = Math.max(RIM_ROUND_MIN, fit);
     if (rimRound(sleeve) > edge - tmin + 1e-9) problems.ties.push("Sleeve: lower radius " + fx(sleeve.rLow) + " mm is too big for the rim's edge: at most " + fx(Math.max(0, Math.floor((edge - tmin) * 100) / 100)) + " mm.");
     if (sleeve.span > 0 && sleeve.rLow + sleeve.rUp > sleeve.span) problems.ties.push("Sleeve: lower and upper radii, " + fx(sleeve.rLow + sleeve.rUp) + " mm together, don't fit its span of " + fx(sleeve.span) + " mm.");
   }
@@ -645,7 +652,7 @@ function designOne(p) {
    * the bore (taken from just under the hollow, a floor's worth to spare) */
   const insideAt = (z, th) => {
     if (z >= -g.gap) { const q = Math.sqrt(Math.max(0, 1 - ((z - c) / (c + g.gap)) ** 2)); return ovalRadius((a + g.gap) * q, (b + g.gap) * q, th); }
-    return ovalRadius(g.boreA, g.boreB, th);
+    return g.boreA > 0 && g.boreB > 0 ? ovalRadius(g.boreA, g.boreB, th) : 0;
   };
   /* a socket anchor clears the inside by tmin all along its height */
   const sockFits = an => {
@@ -826,7 +833,9 @@ function designOne(p) {
     if (hint > 0 && !(span > 0)) return hint;
     const ok = x => group.every(tt => tensionOk(tt, x)) && anchors.every(tt => fits(tt, x)) && (!sleeve || headEndClear(x));
     let e = span > 0 ? (span - (c - hs)) / 2 : smallest(ok, e0, eMax, 0.05);
-    if (e === null) { e = eMax; problems.ties.push(name + ": no span keeps the " + what + " under its limit over the range. Less range, less stretch or a stronger " + what + "."); }
+    /* (none fits: the shortest that keeps the tension, or the shortest of all, rather than a
+     * run off to the limit) */
+    if (e === null) { e = smallest(x => group.every(tt => tensionOk(tt, x)), e0, eMax, 0.05) || e0; problems.ties.push(name + ": no span keeps the " + what + " under its limit over the range. Less range, less stretch or a stronger " + what + "."); }
     if (!(span > 0)) e = Math.ceil(e * 10 - 1e-9) / 10;
     if (span > 0) {
       if (e < e0 - 1e-9) problems.ties.push(name + ": span " + fx(span) + " mm is too short to anchor: at least " + fx(c - hs + 2 * e0) + " mm.");
@@ -1057,7 +1066,7 @@ function designOne(p) {
     const t2 = smallest(w => wallSf(w) >= target, t, Math.min(a, b, ta, tb), 0.01);
     t = t2 === null ? Math.min(a, b, ta, tb) : Math.ceil(t2 * 100 - 1e-9) / 100;
     g.t = t; g.headSolid = t >= Math.min(a, b, ta, tb) - floorMin;
-    g.boreA = Math.min(a, ta) - t; g.boreB = Math.min(b, tb) - t;
+    g.boreA = Math.max(0, Math.min(a, ta) - t); g.boreB = Math.max(0, Math.min(b, tb) - t);
   }
   if (wallSf(t) < target - 1e-9) flags.push("Tube: " + (t >= Math.min(a, b, ta, tb) - 1e-9 ? "even solid it" : "its " + fx(t) + " mm wall") + " holds only " + fx(wallSf(t)) + "x your loads. A stronger material, or less push, pull or torque.");
 
@@ -1315,7 +1324,8 @@ const SLACK_COLS = 24, LEVER_COST = 0.1;
 const SLEEVE_GAP = 0.1;
 /* the rim's outer edge is rounded by the lower radius, and by 1 mm at least, so the sleeve
  * never wraps a sharp edge (rows would have to be packed too close to stay off it) */
-const rimRound = sv => Math.max(1, sv.rLow);
+const RIM_ROUND_MIN = 1, SLEEVE_R = 3;     /* mm */
+const rimRound = sv => Math.max(RIM_ROUND_MIN, sv.rLow);
 /* round the oval the sleeve's mesh has at least this many columns; where it crosses the
  * rounded rim on a slant (twisted) a facet can span two of them, so off that edge the gap
  * grows by such a facet's sag over the edge's radius */

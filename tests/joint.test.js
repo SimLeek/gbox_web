@@ -470,9 +470,35 @@ test("page: lists add and remove rows; a bad row shows in its red bar", async ()
   els.tieadd.fire("click");
   assert.equal(ctx.jointPage.lists().ties.length, 5);
   const lines = ctx.jointPage.lists().lines;
-  lines[1].pull = "lots";
+  lines[1].pull = "lots"; lines[1].locks.pull = true;
   await ctx.jointPage.setLists(lines);
   assert.ok(!els.lnerr.hidden && /Line 2: pull/.test(els.lnerr.textContent), els.lnerr.textContent);
+});
+
+test("page: an old save keeps only what you changed; unlocked boxes and row fields are auto and not kept", async () => {
+  /* a save from before every box had a lock: lines at the old default 100 N and 50 mm/s, and a material picked */
+  const old = {wd: "36 mm", dp: "26 mm", mat: "Aluminum 7075-T6 (milled)", srl: "3 mm", locks: {ld: false},
+    lines: [0, 90, 180, 270].map(a => ({angle: a + " deg", distance: "", pull: "100 N", speed: "50 mm/s", anchor: "tie"})), ties: [45, 135, 225, 315].map(a => ({angle: a + " deg", anchor: "tie", span: ""}))};
+  const {ctx, els} = await page(JSON.stringify(old));
+  const S = ctx.jointPage.strength(), L = ctx.jointPage.lists().lines;
+  assert.equal(S.p.mat, "Aluminum 7075-T6 (milled)", "a changed pick is kept, locked");
+  assert.ok(L.every(l => !l.locks.pull && !l.locks.speed), "the old default pulls and speeds are auto");
+  assert.ok(S.lines.every(l => l.pullAuto && l.speedAuto && l.pull > 100), "lines sized: " + S.lines.map(l => l.pull));
+  /* the auto values show in their boxes */
+  assert.match(els.ln0f.value, /N$/);
+  assert.match(els.ln0v.value, /mm\/s$/);
+  /* only locked boxes are saved */
+  const kept = JSON.parse(ctx.saved);
+  assert.equal(kept.version, 2);
+  assert.ok("mat" in kept && !("wd" in kept) && !("ld" in kept), Object.keys(kept).join(","));
+});
+
+test("a line too thick for the tube: said, and the parts stay their size", () => {
+  const S = J.design(base({lineDia: 10, hold: "sleeve", tieMat: "Silicone 30A (cast, Elastosil LR 3003/30)", sleeve: {t: 1.5, rLow: null, rUp: null, span: 0}}));
+  assert.ok(S.problems.shape.some(m => /^Anchors need .* mm of wall/.test(m)), JSON.stringify(S.problems.shape));
+  assert.ok(S.geo.t <= Math.min(S.geo.a, S.geo.b) + 1e-9 && S.geo.zTop - S.geo.zBot < 300, "wall " + S.geo.t + ", length " + (S.geo.zTop - S.geo.zBot));
+  /* auto radii: the lower one fits the rim's edge */
+  assert.ok(S.sleeve.rLowAuto && S.sleeve.rLow <= 3);
 });
 
 test("page: a cap sets dry PTFE's friction, oiled 0.04, and adds a cap STL", async () => {

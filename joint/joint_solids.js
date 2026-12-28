@@ -115,7 +115,7 @@ function build(w, S) {
   };
   let socket = S.sleeve ? socketOuter(JC.rimRound(S.sleeve)) : tapered ? socketOuter(0) : ovalPrism(g.Ao, g.Bo, g.zBot, g.hs);
   const hollow = ellipsoid(g.a + g.gap + tol, g.b + g.gap + tol, g.c + g.gap + tol, g.c);
-  socket = k(Manifold.difference([socket, hollow, ovalPrism(g.boreA, g.boreB, g.zBot - 1, -g.gap - g.floor, true)].concat(holesOf(socketAnchors), notches(g.hs))));
+  socket = k(Manifold.difference([socket, hollow].concat(g.headSolid || !(g.boreA > 0) ? [] : [ovalPrism(g.boreA, g.boreB, g.zBot - 1, -g.gap - g.floor, true)], holesOf(socketAnchors), notches(g.hs))));
 
   let cap = null;
   if (S.cap && g.tc > 0) {

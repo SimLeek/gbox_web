@@ -21,13 +21,32 @@ const KIND = {wd: "length", dp: "length", dm: "length", t: "length", rim: "lengt
               lpush: "force", lpull: "force", end: "percent", bev: "length", ltq: "torque", spf: "speed", sps: "speed", twm: "plain", tw: "torque", slt: "length", srl: "length", sru: "length", ssp: "length", sst: "percent"};
 const COLS = {angle: "angle", distance: "length", pull: "force", speed: "velocity", span: "length"};
 const UNIT = {};
-const LOCK = {dm: false, t: false, rim: false, tmod: false, tbrk: false, tw: false, ssp: false, sst: false, cd: false, slt: false, ld: false, end: false, bev: false, lpush: false, lpull: false, ltq: false};
+const INPUTS = ["wd", "dp", "dm", "t", "rim", "gap", "mat", "make", "tool", "rf", "rs", "cap", "capt", "mu", "oil", "tsf", "ld", "lb", "tmat", "cd", "st", "tmod", "tbrk", "scr", "cover", "lpush", "lpull", "twm", "tw", "hold", "slt", "srl", "sru", "ssp", "sst", "end", "bev", "ltq", "spf", "sps"];
+/* every input has a lock. Locked: your value, kept. Unlocked: auto (the design's, shown in its
+ * box) or its default, and not kept. Setting a value locks it */
+const LOCK = {};
+for (const i of INPUTS) LOCK[i] = false;
+/* the ones the design fills in when unlocked; the rest go back to their default */
+const AUTO = new Set(["dm", "t", "rim", "tmod", "tbrk", "tw", "ssp", "sst", "cd", "slt", "ld", "end", "bev", "lpush", "lpull", "ltq", "srl", "sru", "lb", "mu", "tmat", "scr"]);
+const DEFAULT_VAL = {};
 /* each hold's own default material: Pebax cord, or the softest silicone for a sleeve */
 const HOLD_MAT = {cords: "Pebax 2533 (77A)", sleeve: "Silicone 30A (cast, Elastosil LR 3003/30)"};
+const lockLook = (b, on) => { if (b) { b.setAttribute("aria-pressed", on ? "true" : "false"); b.setAttribute("aria-label", on ? "Locked" : "Auto"); b.title = on ? "Locked" : "Auto"; b.textContent = on ? "\u{1F512}" : "\u{1F513}"; } };
 function setLock(f, on) {
   LOCK[f] = on;
-  const b = page.querySelector('button.lock[data-f="' + f + '"]');
-  if (b) { b.setAttribute("aria-pressed", on ? "true" : "false"); b.setAttribute("aria-label", on ? "Locked" : "Auto"); b.title = on ? "Locked" : "Auto"; b.textContent = on ? "\u{1F512}" : "\u{1F513}"; }
+  lockLook(page.querySelector('button.lock[data-f="' + f + '"]'), on);
+}
+/* an unlocked input back to its default (an auto one is filled in by the design) */
+function applyDefaults() {
+  for (const i of INPUTS) {
+    if (LOCK[i] || !(i in DEFAULT_VAL)) continue;
+    if (i === "mu") $("mu").value = String(J.frictionOf($("cap").value, $("oil").checked));
+    else if (i === "tmat") $("tmat").value = HOLD_MAT[$("hold").value === "sleeve" ? "sleeve" : "cords"];
+    else if (i === "scr") $("scr").value = "";
+    else if (AUTO.has(i)) continue;
+    else if ($(i).type === "checkbox") $(i).checked = DEFAULT_VAL[i];
+    else $(i).value = DEFAULT_VAL[i];
+  }
 }
 /* a text's value in base units; undefined if empty, null if it does not read */
 function parseText(txt, kind, unitKey) {
@@ -51,25 +70,44 @@ const bar = (id, texts) => { const e = $(id), t = texts.filter(Boolean); e.hidde
 
 /* ---------- the two lists: each row's raw texts, the source of truth ---------- */
 /* direct drive by default: lines front, back and to each side; ties at the corners */
-const DEFAULT_LINES = () => [0, 90, 180, 270].map(a => ({angle: a + " deg", distance: "", pull: "", speed: "", anchor: "tie"}));
-const DEFAULT_TIES = () => [45, 135, 225, 315].map(a => ({angle: a + " deg", anchor: "tie", span: ""}));
+/* a row's fields each have a lock too. Unlocked: angle and anchor are the row's own default
+ * (where it was added, a tie-in), distance, pull, speed and span the design's */
+const LINE_F = ["angle", "distance", "pull", "speed", "anchor"], TIE_F = ["angle", "anchor", "span"];
+const newLine = a => ({angle: a + " deg", distance: "", pull: "", speed: "", anchor: "tie", angle0: a + " deg", locks: {angle: false, distance: false, pull: false, speed: false, anchor: false}});
+const newTie = a => ({angle: a + " deg", anchor: "tie", span: "", angle0: a + " deg", locks: {angle: false, anchor: false, span: false}});
+const DEFAULT_LINES = () => [0, 90, 180, 270].map(newLine);
+const DEFAULT_TIES = () => [45, 135, 225, 315].map(newTie);
+/* a row from outside (a save without locks, or the page's API): what's filled in is set */
+const withLocks = (r, fields, make) => {
+  if (r.locks) return Object.assign(make(parseFloat(r.angle0 || r.angle) || 0), r);
+  const out = Object.assign(make(parseFloat(r.angle) || 0), r, {locks: {}});
+  for (const f of fields) out.locks[f] = f === "anchor" ? r.anchor === "screw" : String(r[f] || "").trim() !== "";
+  return out;
+};
 let LINES = DEFAULT_LINES(), TIES = DEFAULT_TIES();
 const opt = (v, t, sel) => '<option value="' + esc(v) + '"' + (sel ? " selected" : "") + ">" + esc(t) + "</option>";
 const anchorSelect = (id, v) => '<select id="' + id + '" aria-label="Anchor">' + opt("tie", "Tie-in", v === "tie") + opt("screw", "Screw", v === "screw") + "</select>";
-const cell = (id, v, label, ph) => '<input id="' + id + '" type="text" value="' + esc(v) + '" aria-label="' + label + '" inputmode="decimal"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + ">";
+const rowLock = (id, on) => '<button type="button" class="lock" id="' + id + '" aria-pressed="' + (on ? "true" : "false") + '" aria-label="' + (on ? "Locked" : "Auto") + '" title="' + (on ? "Locked" : "Auto") + '">' + (on ? "&#x1F512;" : "&#x1F513;") + "</button>";
+const cell = (id, v, label, on) => '<span class="lk"><input id="' + id + '" type="text" value="' + esc(v) + '" aria-label="' + label + '" inputmode="decimal">' + rowLock(id + "L", on) + "</span>";
+const anchorCell = (id, v, on) => '<span class="lk">' + anchorSelect(id, v) + rowLock(id + "L", on) + "</span>";
 function drawLists() {
-  $("lines").innerHTML = LINES.map((l, i) => '<div class="lrow">' + cell("ln" + i + "a", l.angle, "Angle") + cell("ln" + i + "y", l.distance, "Distance", "auto") +
-    cell("ln" + i + "f", l.pull, "Pull", "auto") + cell("ln" + i + "v", l.speed, "Speed", "auto") + anchorSelect("ln" + i + "k", l.anchor) +
+  $("lines").innerHTML = LINES.map((l, i) => '<div class="lrow">' + cell("ln" + i + "a", l.angle, "Angle", l.locks.angle) + cell("ln" + i + "y", l.distance, "Distance", l.locks.distance) +
+    cell("ln" + i + "f", l.pull, "Pull", l.locks.pull) + cell("ln" + i + "v", l.speed, "Speed", l.locks.speed) + anchorCell("ln" + i + "k", l.anchor, l.locks.anchor) +
     '<button type="button" id="ln' + i + 'del" aria-label="Remove line ' + (i + 1) + '" title="Remove">&times;</button></div><div class="lout" id="ln' + i + 'out"></div>').join("");
-  $("ties").innerHTML = TIES.map((t, j) => '<div class="lrow tie">' + cell("ti" + j + "a", t.angle, "Angle") + anchorSelect("ti" + j + "k", t.anchor) + cell("ti" + j + "s", t.span, "Span", "auto") +
+  $("ties").innerHTML = TIES.map((t, j) => '<div class="lrow tie">' + cell("ti" + j + "a", t.angle, "Angle", t.locks.angle) + anchorCell("ti" + j + "k", t.anchor, t.locks.anchor) + cell("ti" + j + "s", t.span, "Span", t.locks.span) +
     '<button type="button" id="ti' + j + 'del" aria-label="Remove tie ' + (j + 1) + '" title="Remove">&times;</button></div><div class="lout" id="ti' + j + 'out"></div>').join("");
-  const wire = (id, set) => { const e = $(id); if (e) e.addEventListener("change", () => { set(e.value); refresh(); }); };
+  /* a value set locks its field; its lock toggles it (unlocked: back to auto or the row's default) */
+  const wire = (row, id, f) => {
+    const e = $(id), b = $(id + "L");
+    if (e) e.addEventListener("change", () => { row[f] = e.value; row.locks[f] = true; lockLook(b, true); refresh(); });
+    if (b) b.addEventListener("click", () => { row.locks[f] = !row.locks[f]; lockLook(b, row.locks[f]); if (!row.locks[f]) row[f] = f === "angle" ? row.angle0 : f === "anchor" ? "tie" : ""; drawLists(); refresh(); });
+  };
   LINES.forEach((l, i) => {
-    for (const [k, f] of [["a", "angle"], ["y", "distance"], ["f", "pull"], ["v", "speed"], ["k", "anchor"]]) wire("ln" + i + k, v => { l[f] = v; });
+    for (const [k, f] of [["a", "angle"], ["y", "distance"], ["f", "pull"], ["v", "speed"], ["k", "anchor"]]) wire(l, "ln" + i + k, f);
     $("ln" + i + "del").addEventListener("click", () => { LINES.splice(i, 1); drawLists(); refresh(); });
   });
   TIES.forEach((t, j) => {
-    for (const [k, f] of [["a", "angle"], ["k", "anchor"], ["s", "span"]]) wire("ti" + j + k, v => { t[f] = v; });
+    for (const [k, f] of [["a", "angle"], ["k", "anchor"], ["s", "span"]]) wire(t, "ti" + j + k, f);
     $("ti" + j + "del").addEventListener("click", () => { TIES.splice(j, 1); drawLists(); refresh(); });
   });
 }
@@ -115,12 +153,13 @@ function inputs() {
   if (capName !== "none" && !(capT > 0)) motion.push("Cap: over 0 mm thick.");
   const mu = val("mu");
   if (!(mu >= 0)) motion.push("Friction: 0 or more.");
-  const lineDia = LOCK.ld ? val("ld", true) : null, lineBreak = val("lb");
+  const lineDia = LOCK.ld ? val("ld", true) : null, lineBreak = LOCK.lb ? val("lb") : 0;
   if (LOCK.ld && !(lineDia > 0)) lnErr.push("Line: over 0 mm, or unlock it.");
   const lines = [];
   LINES.forEach((l, i) => {
-    const r = {row: i, anchor: l.anchor === "screw" ? "screw" : "tie"};
-    for (const f of ["angle", "distance", "pull", "speed"]) r[f] = parseText(l[f], COLS[f], "ln." + f);
+    const k = l.locks || {};
+    const r = {row: i, anchor: k.anchor && l.anchor === "screw" ? "screw" : "tie"};
+    for (const f of ["angle", "distance", "pull", "speed"]) r[f] = f === "angle" ? parseText(k.angle ? l.angle : l.angle0 || l.angle, COLS[f], "ln." + f) : k[f] ? parseText(l[f], COLS[f], "ln." + f) : undefined;
     if (r.distance === undefined) r.distance = 0;
     /* pull and speed left empty: auto */
     const autoF = {pull: r.pull === undefined, speed: r.speed === undefined};
@@ -147,20 +186,21 @@ function inputs() {
   if (!(twistMult >= 0)) loadErr.push("Twist x pull: 0 or more.");
   if (LOCK.tw && !(twist >= 0)) loadErr.push("Twist: 0 N m or more, or unlock it.");
   const hold = $("hold").value === "sleeve" ? "sleeve" : "cords";
-  const slt = LOCK.slt ? val("slt") : null, srl = val("srl"), sru = val("sru"), ssp = LOCK.ssp ? val("ssp") : 0, sst = LOCK.sst ? val("sst") : null;
+  const slt = LOCK.slt ? val("slt") : null, srl = LOCK.srl ? val("srl") : null, sru = LOCK.sru ? val("sru") : null, ssp = LOCK.ssp ? val("ssp") : 0, sst = LOCK.sst ? val("sst") : null;
   if (hold === "sleeve") {
     if (LOCK.slt && !(slt > 0)) tieErr.push("Sleeve: over 0 mm thick, or unlock it.");
-    if (!(srl >= 0) || !(sru >= 0)) tieErr.push("Sleeve radii: 0 mm or more.");
+    if ((LOCK.srl && !(srl >= 0)) || (LOCK.sru && !(sru >= 0))) tieErr.push("Sleeve radii: 0 mm or more, or unlock them.");
     if (LOCK.ssp && !(ssp > 0)) tieErr.push("Sleeve span: over 0 mm, or unlock it.");
     if (LOCK.sst && !(sst >= 0)) tieErr.push("Sleeve stretch: 0% or more, or unlock it.");
   }
   const ties = [];
   TIES.forEach((t, j) => {
-    const angle = parseText(t.angle, "angle", "ti.angle"), span = parseText(t.span, "length", "ti.span");
+    const k = t.locks || {};
+    const angle = parseText(k.angle ? t.angle : t.angle0 || t.angle, "angle", "ti.angle"), span = k.span ? parseText(t.span, "length", "ti.span") : undefined;
     const bad = !Number.isFinite(angle) || span === null || (span !== undefined && !(span > 0));
     for (const k of ["a", "s"]) { const e = $("ti" + j + k); if (e) e.classList.toggle("badin", bad); }
     if (bad) tieErr.push("Tie " + (j + 1) + ": angle a number, span over 0 mm or empty.");
-    else ties.push({row: j, angle, anchor: t.anchor === "screw" ? "screw" : "tie", span: span > 0 ? span : 0});
+    else ties.push({row: j, angle, anchor: k.anchor && t.anchor === "screw" ? "screw" : "tie", span: span > 0 ? span : 0});
   });
   if (!ties.length) tieErr.push("At least one tie holds the head in.");
   bar("shapeerr", shape); bar("motionerr", motion); bar("lnerr", lnErr); bar("tieerr", tieErr); bar("loaderr", loadErr);
@@ -193,9 +233,27 @@ function sizeDesign() {
   if (!LOCK.end && S.end) show("end", S.end.k * 100);
   if (!LOCK.bev && S.geo.bevelW > 0) show("bev", Math.max(0, S.geo.hs - S.geo.zEndBot, S.geo.zEndTop - S.geo.c));
   if (!LOCK.ld) show("ld", S.p.lineDia);
-  /* each auto line's pull, shown in its empty box */
-  if (S.linePull > 0) LINES.forEach((l, i) => { const e = $("ln" + i + "f"); if (e) e.placeholder = "auto " + UN.format(S.linePull, "force", "N", 4); });
-  for (const l of S.lines) if (l.speedAuto) { const e = $("ln" + l.i + "v"); if (e) e.placeholder = "auto " + UN.format(l.speed, "velocity", "mm/s", 3); }
+  /* each unlocked row field shows what the design used */
+  const fill = (id, text) => { const e = $(id); if (e) { e.value = text; e.classList.remove("badin"); } };
+  for (const l of S.lines) {
+    const row = LINES[l.row], k = (row && row.locks) || {};
+    if (!row) continue;
+    if (!k.angle) fill("ln" + l.row + "a", row.angle0 || row.angle);
+    if (!k.distance) fill("ln" + l.row + "y", UN.format(l.distance, "length", "mm", 3));
+    if (!k.pull) fill("ln" + l.row + "f", UN.format(l.pull, "force", "N", 4));
+    if (!k.speed) fill("ln" + l.row + "v", UN.format(l.speed, "velocity", "mm/s", 3));
+    if (!k.anchor) fill("ln" + l.row + "k", "tie");
+  }
+  for (const t of S.ties) {
+    const row = TIES[t.j], k = (row && row.locks) || {};
+    if (!row) continue;
+    if (!k.angle) fill("ti" + t.j + "a", row.angle0 || row.angle);
+    if (!k.anchor) fill("ti" + t.j + "k", "tie");
+    if (!k.span && !S.sleeve) fill("ti" + t.j + "s", UN.format(t.L0, "length", "mm", 3));
+  }
+  if (S.sleeve && !LOCK.srl) show("srl", S.sleeve.rLow);
+  if (S.sleeve && !LOCK.sru) show("sru", S.sleeve.rUp);
+  if (!LOCK.lb) $("lb").value = S.p.lineBreak > 0 ? UN.format(S.p.lineBreak, "force", "N", 4) : "";
   if (!LOCK.ltq) show("ltq", S.loads.torque);
   if (!LOCK.lpush) show("lpush", S.loads.push);
   if (!LOCK.lpull) show("lpull", S.loads.pull);
@@ -464,20 +522,41 @@ function exportStl() {
 }
 
 /* ---------- save, restore, refresh ---------- */
-const INPUTS = ["wd", "dp", "dm", "t", "rim", "gap", "mat", "make", "tool", "rf", "rs", "cap", "capt", "mu", "oil", "tsf", "ld", "lb", "tmat", "cd", "st", "tmod", "tbrk", "scr", "cover", "lpush", "lpull", "twm", "tw", "hold", "slt", "srl", "sru", "ssp", "sst", "end", "bev", "ltq", "spf", "sps"];
-function savedState() { const o = {}; for (const i of INPUTS) o[i] = $(i).type === "checkbox" ? $(i).checked : $(i).value; o.lines = LINES; o.ties = TIES; o.locks = LOCK; o.units = UNIT; return o; }
+/* only what's locked is kept; the rest comes back as auto or its default */
+const SAVE_VERSION = 2;
+function savedState() {
+  const o = {version: SAVE_VERSION, locks: Object.assign({}, LOCK), units: UNIT, lines: LINES, ties: TIES};
+  for (const i of INPUTS) if (LOCK[i]) o[i] = $(i).type === "checkbox" ? $(i).checked : $(i).value;
+  return o;
+}
 function save() { try { localStorage.setItem("joint", JSON.stringify(savedState())); } catch (e) { /* storage off */ } }
 function restore() {
   let o = null;
   try { o = JSON.parse(localStorage.getItem("joint") || "null"); } catch (e) { o = null; }
   if (!o) return;
-  for (const i of INPUTS) if (i in o) { if ($(i).type === "checkbox") $(i).checked = !!o[i]; else $(i).value = o[i]; }
-  if (Array.isArray(o.lines)) LINES = o.lines.map(l => Object.assign({}, DEFAULT_LINES()[0], l));
-  if (Array.isArray(o.ties)) TIES = o.ties.map(t => Object.assign({angle: "0 deg", anchor: "tie", span: ""}, t));
-  if (o.locks) for (const f in LOCK) if (f in o.locks) setLock(f, !!o.locks[f]);
+  const set = (i, v) => { if ($(i).type === "checkbox") $(i).checked = !!v; else $(i).value = v; };
+  if (o.version === SAVE_VERSION) {
+    for (const i of INPUTS) if (o.locks && o.locks[i] && i in o) { set(i, o[i]); setLock(i, true); }
+    if (Array.isArray(o.lines)) LINES = o.lines.map(l => withLocks(l, LINE_F, newLine));
+    if (Array.isArray(o.ties)) TIES = o.ties.map(t => withLocks(t, TIE_F, newTie));
+  } else {
+    /* a save from before every input had a lock: a value that differs from today's default
+     * was yours, so it's kept and locked; one that was locked stays so. Old rows' pull of
+     * 100 N and speed of 50 mm/s were the defaults then */
+    for (const i of INPUTS) {
+      if (!(i in o)) continue;
+      const wasLocked = o.locks && o.locks[i] === true, differs = String(o[i]) !== String(DEFAULT_VAL[i]);
+      if (wasLocked || (!(o.locks && i in o.locks) && differs && !AUTO.has(i))) { set(i, o[i]); setLock(i, true); }
+    }
+    const old = {pull: "100 N", speed: "50 mm/s"};
+    const strip = r => { const c = Object.assign({}, r); for (const f in old) if (String(c[f] || "").trim() === old[f]) c[f] = ""; return c; };
+    if (Array.isArray(o.lines)) LINES = o.lines.map(l => withLocks(strip(l), LINE_F, newLine));
+    if (Array.isArray(o.ties)) TIES = o.ties.map(t => withLocks(t, TIE_F, newTie));
+  }
   if (o.units) Object.assign(UNIT, o.units);
 }
 function refresh() {
+  applyDefaults();
   try { sizeDesign(); } catch (e) { S = null; showPageError(String(e.message || e)); }
   renderLists(); renderChecks(); renderStrength();
   build();
@@ -488,25 +567,28 @@ function refresh() {
 /* ---------- wiring ---------- */
 const THREE_OK = !!(window.THREE && THREE.BufferGeometry);
 const holdClass = () => { const f = $("holdset"); if (f && f.classList) f.classList.toggle("sleeve", $("hold").value === "sleeve"); };
-fillSelects(); restore(); drawLists(); showBoxes(); holdClass();
+fillSelects();
+for (const i of INPUTS) DEFAULT_VAL[i] = $(i).type === "checkbox" ? $(i).checked : $(i).value;
+restore(); drawLists(); showBoxes(); holdClass();
 for (const b of page.querySelectorAll ? Array.from(page.querySelectorAll("button.lock")) : []) b.addEventListener("click", () => { setLock(b.dataset.f, !LOCK[b.dataset.f]); refresh(); });
 for (const id of INPUTS) if ($(id)) $(id).addEventListener("change", () => {
-  if (id in LOCK && !LOCK[id]) setLock(id, true);
-  if (id === "oil" || id === "cap") $("mu").value = String(J.frictionOf($("cap").value, $("oil").checked));
+  if (!LOCK[id]) setLock(id, true);
   if (id === "tmat") { setLock("tmod", false); setLock("tbrk", false); }
   if (id === "twm") setLock("tw", false);
   if (id === "hold") {
     const other = $("hold").value === "sleeve" ? "cords" : "sleeve";
-    if ($("tmat").value === HOLD_MAT[other]) { $("tmat").value = HOLD_MAT[$("hold").value]; setLock("tmod", false); setLock("tbrk", false); }
+    /* a material kept from the other hold, its own default, follows the hold */
+    if ($("tmat").value === HOLD_MAT[other]) { setLock("tmat", false); setLock("tmod", false); setLock("tbrk", false); }
     holdClass();
   }
   refresh();
 });
 $("lnadd").addEventListener("click", () => {
   const base = LINES[LINES.length - 1] || DEFAULT_LINES()[0];
-  LINES.push(Object.assign({}, base, {angle: addAt(LINES) + " deg"})); drawLists(); refresh();
+  const a = addAt(LINES);
+  LINES.push(Object.assign(newLine(a), {distance: base.distance, pull: base.pull, speed: base.speed, anchor: base.anchor, locks: Object.assign({}, base.locks, {angle: false})})); drawLists(); refresh();
 });
-$("tieadd").addEventListener("click", () => { TIES.push({angle: addAt(TIES) + " deg", anchor: "tie", span: ""}); drawLists(); refresh(); });
+$("tieadd").addEventListener("click", () => { TIES.push(newTie(addAt(TIES))); drawLists(); refresh(); });
 $("play").addEventListener("click", () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; });
 $("reset").addEventListener("click", () => { playing = false; $("play").textContent = "Play"; $("vflex").value = "0"; $("vside").value = "0"; update(); });
 for (const id of ["vflex", "vside", "expl", "fade"]) $(id).addEventListener("input", update);
@@ -522,7 +604,7 @@ try {
 if (THREE_OK && !scene) initModel();
 refresh();
 const api = window.jointPage = {refresh, strength: () => S, built: () => built, stlParts, exportStl, designData, assemblyHtml, setLock,
-  lists: () => ({lines: LINES, ties: TIES}), setLists: (lines, ties) => { if (lines) LINES = lines; if (ties) TIES = ties; drawLists(); return refresh(); }};
+  lists: () => ({lines: LINES, ties: TIES}), setLists: (lines, ties) => { if (lines) LINES = lines.map(l => withLocks(l, LINE_F, newLine)); if (ties) TIES = ties.map(t => withLocks(t, TIE_F, newTie)); drawLists(); return refresh(); }};
 return api;
 }
 
