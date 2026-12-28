@@ -301,7 +301,7 @@ test("auto loads: a human wrist's push, pull and torque, scaled to the tube (are
 });
 
 test("a material too weak for the loads still sizes: the tube goes solid and shows its SF", () => {
-  const S = J.design(base(Object.assign({}, HUMANLIKE, {mat: "PETG (Ultimaker)"})));
+  const S = J.design(base(Object.assign({}, HUMANLIKE, SLEEVE, {mat: "PETG (Ultimaker)", sleeve: Object.assign({}, SLEEVE.sleeve, {t: null, stretch: null})})));
   assert.deepEqual(S.problems.shape, []);
   const tube = S.checks.find(c => /Tube/.test(c.name)).sf;
   assert.ok(tube < 1.5 && tube > 1, String(tube));
@@ -319,6 +319,36 @@ test("parts with a bigger or smaller end: each one closed solid, tapered to the 
       assert.ok(c.closed && c.shells === 1 && c.volume > 0, end + " " + k + ": " + JSON.stringify(c));
     }
     assert.equal(P.genus.head, 8); assert.equal(P.genus.socket, 4);
+  }
+});
+
+test("bevel: auto starts at the joint; a set one moves it; too near the cup is a problem; past a sleeve", async () => {
+  for (const end of [1.3, 0.85]) {
+    const S = J.design(base({end})), g = S.geo;
+    /* on the head at the dome's base (or as near as a wider tube clears the rim); on the socket at or near the rim */
+    assert.ok(g.bevelW > 0 && g.zEndTop >= g.c - 1e-9 && g.zEndTop < g.c + 3, end + " head: " + g.zEndTop + " vs " + g.c);
+    assert.ok(g.zEndBot <= g.hs + 1e-9 && g.zEndBot > g.hs - 6, end + " socket: " + g.zEndBot + " vs " + g.hs);
+    /* the anchors sit on the bevel or the tube past it, never above the bevel's start */
+    for (const tt of S.ties) assert.ok(tt.head.z0 >= g.zEndTop - 1e-9 - 4 && tt.base.z1 <= g.zEndBot + 4, end + " tie");
+  }
+  const g1 = J.design(base({end: 1.3, bevel: 8})).geo;
+  assert.ok(Math.abs(g1.zEndTop - g1.c - 8) < 1e-9 && Math.abs(g1.hs - g1.zEndBot - 8) < 1e-9);
+  const near = J.design(base({end: 0.85, bevel: 0}));
+  assert.ok(near.problems.shape.some(m => /^Bevel: 0 mm/.test(m)), JSON.stringify(near.problems));
+  /* no bevel when the end is the tube's size */
+  assert.equal(J.design(base({end: 1})).geo.bevelW, 0);
+  const sl = J.design(base(Object.assign({loads: LOADS, end: 1.3}, SLEEVE)));
+  assert.ok(sl.geo.zEndTop >= sl.sleeve.zHigh - 1e-9 && sl.geo.zEndBot <= sl.sleeve.zLow + 1e-9);
+});
+
+test("parts with a set bevel, a sleeve, or screws: each one closed solid", async () => {
+  const w = await kernel(), screws = [45, 135, 225, 315].map(a => ({angle: a, anchor: "screw", span: 0}));
+  for (const o of [{end: 1.3, bevel: 10}, {end: 0.85, bevel: 6}, {end: 0.85, ties: screws}, Object.assign({loads: LOADS, end: 1.3}, SLEEVE)]) {
+    const P = JS.build(w, J.design(base(o)));
+    for (const k of Object.keys(P).filter(k => P[k] && P[k].positions)) {
+      const c = ST.check(KN.cornersOf(P[k]));
+      assert.ok(c.closed && c.shells === 1 && c.volume > 0, JSON.stringify(o).slice(0, 30) + " " + k + ": " + JSON.stringify(c));
+    }
   }
 });
 

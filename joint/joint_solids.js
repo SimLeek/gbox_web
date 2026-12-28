@@ -45,15 +45,18 @@ function build(w, S) {
   };
   /* the tube's radius in the x profile (the end and the tube share their oval's shape, so one
    * profile revolved and squeezed by b / a makes both) */
-  const taX = g.ta !== undefined ? g.ta : g.a, tapered = Math.abs(taX - g.a) > 1e-9;
+  const taX = g.ta !== undefined ? g.ta : g.a, tapered = g.bevelW > 0;
+  /* the bevel's points (radius, along the limb) from the end to the tube, as the calc has them */
+  const bevelAt = (z0, dir) => (g.bevel || []).map(([r, w]) => V(r, z0 + dir * w));
+  const pushNew = (prof, q) => { const l = prof[prof.length - 1]; if (!l || Math.abs(l[0] - q[0]) > 1e-9 || Math.abs(l[1] - q[1]) > 1e-9) prof.push(q); };
   const revolveProfile = prof => k(k(Manifold.revolve(k(new CrossSection([prof])), FA.facetsFor(Math.max(g.a, taX)))).scale(V(1, g.b / g.a, 1)));
   /* the head's outer: a quarter ellipse up from the tip, the end's side past its anchors, a
    * taper to the tube, then the tube to zTop */
   const domedTube = () => {
     const n = Math.max(3, Math.ceil(halfProfile(g.a, g.c) / 2)), prof = [V(0, 0)];
     for (let i = 1; i <= n; i++) { const t = Math.PI / 2 * i / n; prof.push(V(g.a * Math.sin(t), g.c - g.c * Math.cos(t))); }
-    if (tapered) prof.push(V(g.a, g.zEndTop), V(taX, g.zEndTop + g.taper));
-    prof.push(V(taX, g.zTop), V(0, g.zTop));
+    if (tapered) { pushNew(prof, V(g.a, g.zEndTop)); for (const q of bevelAt(g.zEndTop, 1)) pushNew(prof, q); }
+    pushNew(prof, V(taX, g.zTop)); prof.push(V(0, g.zTop));
     return revolveProfile(prof);
   };
   /* a round hole of diameter d along z, u (outward from the axis) or v (across), in the
@@ -63,13 +66,13 @@ function build(w, S) {
     const r = h.d / 2, n = FA.facetsFor(r), R = FA.holeRadius(r);
     let m;
     /* a half-circle tunnel of radius h.R in the u-z plane, from the face at u in and back:
-     * a half ring turned into place (x -> along the limb, y -> inward), with a short
-     * straight stub out past the face at each end so the openings cut clean */
+     * a half ring turned into place (x -> along the limb, y -> inward), with a straight
+     * stub out past the side at each end (longer where a bevel widens it) so the openings cut clean */
     if (h.axis === "arc") {
       const ring = k(Manifold.revolve(k(k(CrossSection.circle(R, n)).translate(V(h.R, 0))), FA.facetsFor(h.R + R), 180));
       const place = V(0, 0, 1, 0, -1, 0, 0, 0, 0, -1, 0, 0, h.u, h.v, h.z, 1);
       m = k(ring.transform(place));
-      for (const dz of [-h.R, h.R]) m = k(Manifold.union([m, k(k(k(Manifold.cylinder(1.5, R, R, n)).rotate(V(0, 90, 0))).translate(V(h.u - 0.5, h.v, h.z + dz)))]));
+      [-h.R, h.R].forEach((dz, i) => { const L = h.stubs ? h.stubs[i] : 1.5; m = k(Manifold.union([m, k(k(k(Manifold.cylinder(L, R, R, n)).rotate(V(0, 90, 0))).translate(V(h.u - 0.5, h.v, h.z + dz)))])); });
       return k(m.rotate(V(0, 0, e.th * DEG)));
     }
     if (h.axis === "z") { const z0 = Math.min(h.z0, h.z1), z1 = Math.max(h.z0, h.z1); m = k(k(Manifold.cylinder(z1 - z0, R, R, n)).translate(V(h.u, h.v, z0))); }
@@ -102,11 +105,11 @@ function build(w, S) {
    * side up to the rim, its outer edge square or rounded */
   const socketOuter = rr => {
     const prof = [V(0, g.zBot), V(taX, g.zBot)];
-    if (tapered) prof.push(V(taX, g.zEndBot - g.taper), V(g.a, g.zEndBot));
+    if (tapered) { for (const q of bevelAt(g.zEndBot, -1).reverse()) pushNew(prof, q); }
     if (rr > 0) {
       const n = Math.max(4, Math.ceil(FA.facetsFor(rr) / 4));
-      for (let i = 0; i <= n; i++) { const t = Math.PI / 2 * i / n; prof.push(V(g.a - rr + rr * Math.cos(t), g.hs - rr + rr * Math.sin(t))); }
-    } else prof.push(V(g.a, g.hs));
+      for (let i = 0; i <= n; i++) { const t = Math.PI / 2 * i / n; pushNew(prof, V(g.a - rr + rr * Math.cos(t), g.hs - rr + rr * Math.sin(t))); }
+    } else pushNew(prof, V(g.a, g.hs));
     prof.push(V(0, g.hs));
     return revolveProfile(prof);
   };

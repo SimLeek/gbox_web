@@ -44,6 +44,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
         ${field("wd", "Width", "The limb's tube across its long axis (x). Flex turns about it", "36 mm")}
         ${field("dp", "Depth", "The tube across its short axis (y). Side turns about it", "26 mm")}
         ${field("end", "End", "The oval end (head and socket) over the tube. Auto: 100 %, or bigger where the push needs it, as bones bulge at their ends", "", false)}
+        ${field("bev", "Bevel", "Where the end starts to round over to the tube: this far from the dome's base on the head and from the rim on the socket. Auto: as near as the socket's cup wall allows (past the sleeve, with one)", "", false)}
       </div>
       <div class="row">
         ${field("dm", "Dome", "Height of the head's half oval. Auto: half the depth, so flex runs on a circle and side lifts the head to centre it", "", false)}

@@ -279,6 +279,27 @@ function design(p) {
   S.loads = Object.assign({}, S.loads || loads, {autoPush: auto.push, autoPull: auto.pull, autoTorque: auto.torque});
   return S;
 }
+/* the bevel from the oval end (radius r0 along the long axis) to the tube (r1), going away
+ * from the joint: a chamfer at about 27 deg off the limb (2 mm along per 1 mm across), its
+ * two edges rounded at twice the step, so the end and the tube flow into it. Points (r, w),
+ * w along the limb from where the end's side stops; W its length; d how far past its start
+ * the chamfer's sharp edge would be (a cord wraps there, clear of the rounding) */
+function bevelProfile(r0, r1) {
+  const D = Math.abs(r1 - r0), sg = Math.sign(r1 - r0);
+  if (!(D > 1e-9)) return {pts: [[r0, 0]], W: 0, d: 0};
+  const alpha = Math.atan(0.5), rf = 2 * D, W = 2 * rf * Math.sin(alpha) + (D - 2 * rf * (1 - Math.cos(alpha))) / Math.tan(alpha), pts = [], N = 8;
+  for (let i = 0; i <= N; i++) { const f = alpha * i / N; pts.push([r0 + sg * rf * (1 - Math.cos(f)), rf * Math.sin(f)]); }
+  for (let i = N; i >= 0; i--) { const f = alpha * i / N; pts.push([r1 - sg * rf * (1 - Math.cos(f)), W - rf * Math.sin(f)]); }
+  return {pts, W, d: rf * Math.tan(alpha / 2)};
+}
+/* its radius at w (as a fraction of r0, for any angle round the oval) */
+const bevelScaleAt = (bv, r0, w) => {
+  const P = bv.pts;
+  if (w <= 0) return 1;
+  if (w >= P[P.length - 1][1]) return P[P.length - 1][0] / r0;
+  for (let i = 1; i < P.length; i++) if (w <= P[i][1]) { const u = (w - P[i - 1][1]) / Math.max(1e-12, P[i][1] - P[i - 1][1]); return (P[i - 1][0] + u * (P[i][0] - P[i - 1][0])) / r0; }
+  return P[P.length - 1][0] / r0;
+};
 /* the cords' or sleeve's thickness, then the auto lines' pull, at one size: the inputs for
  * the whole design, without it (see finish) */
 function sizeParts(p, guessP) {
@@ -387,6 +408,11 @@ function designOne(p) {
   /* the limb's tube past the anchors, the end's oval scaled (it can be bigger or smaller) */
   const ta = p.tube ? p.tube.a : a, tb = p.tube ? p.tube.b : b;
   const g = {a, b, c, gc, tc, gap: gc + tc, ta, tb};
+  /* the bevel from end to tube, and where it starts: zTh on the head (up from there), zTs on
+   * the socket (down from there); the end's radius everywhere until they're set */
+  const bevel = bevelProfile(a, ta);
+  let zTh = Infinity, zTs = -Infinity;
+  const sideR = (part, th, z) => ovalRadius(a, b, th) * (part === "head" ? bevelScaleAt(bevel, a, z - zTh) : bevelScaleAt(bevel, a, zTs - z));
   if (!(c > 0) || !(a > 0) || !(b > 0)) { problems.shape.push("Width, depth and dome: over 0 mm."); return {problems, flags, ok: false}; }
   const dhL = p.lineDia + HOLE_EXTRA, dhF = cordDia + HOLE_EXTRA;
   const tieMat = SL.resolveSleeve(p.tieMat), E = p.tieE > 0 ? p.tieE : tieMat.E, uts = p.tieUts > 0 ? p.tieUts : tieMat.uts;
@@ -468,38 +494,46 @@ function designOne(p) {
    * the limb, joined by a tunnel along the limb inside the wall; a screw goes in square to
    * the side, its head in a counterbore */
   function sideAnchor(part, kind, th, zf, dh, cord, P) {
-    const dir = part === "head" ? 1 : -1, r = rHead(th), edge = edgeOf(dh), out = {part, kind, th, r, zf, dh, P, holes: []};
-    let zFar;
+    const dir = part === "head" ? 1 : -1, edge = edgeOf(dh), out = {part, kind, th, zf, dh, P, holes: []};
+    let zFar, r = sideR(part, th, zf);
     if (kind === "clamp") {
       /* a sleeve's clamp: a tapped hole square to the side, the screw through the sleeve */
       const sz = screw, cbd = cbDia(sz), zc0 = zf + dir * cbd / 2;
+      r = sideR(part, th, zc0);
       out.holes.push({axis: "u", u0: r - engageOf(sz) - 0.5, u1: r + 1, v: 0, z: zc0, d: sz.tap});
       zFar = zf + dir * cbd;
       Object.assign(out, {depth: engageOf(sz) + 0.5, half: cbd / 2 + edge, capacity: screwSf(sz, 1), screw: sz, zScrew: zc0});
     } else if (kind === "screw") {
       const sz = screw, cbd = cbDia(sz), cbz = cbDepth(sz, cord), zc0 = zf + dir * cbd / 2;
+      r = sideR(part, th, zc0);
       out.holes.push({axis: "u", u0: r - cbz, u1: r + 1, v: 0, z: zc0, d: cbd});
       out.holes.push({axis: "u", u0: r - cbz - engageOf(sz) - 0.5, u1: r - cbz + 0.01, v: 0, z: zc0, d: sz.tap});
       zFar = zf + dir * cbd;
       Object.assign(out, {depth: cbz + engageOf(sz) + 0.5, half: cbd / 2 + edge, capacity: screwSf(sz, 1), screw: sz});
     } else {
+      /* on a bevel the side changes along the U: it sits at the narrowest, and each leg runs
+       * straight out to the side where it opens */
       const U = uOf(dh, P), zm = zf + dir * (U.R + dh / 2);
-      out.holes.push({axis: "arc", u: r, v: 0, z: zm, R: U.R, d: dh});
+      for (let k = 0; k <= 8; k++) r = Math.min(r, sideR(part, th, zf + dir * 2 * (U.R + dh / 2) * k / 8));
+      const stub = z => Math.max(1.5, sideR(part, th, z) - r + 1.5);
+      out.holes.push({axis: "arc", u: r, v: 0, z: zm, R: U.R, d: dh, stubs: [stub(zm - U.R), stub(zm + U.R)]});
       zFar = zm + dir * (U.R + dh / 2);
       Object.assign(out, {depth: U.R + dh / 2, half: dh / 2 + edge, capacity: U.capacity, post: U.e, arcRadius: U.R, spacing: 2 * U.R});
     }
-    Object.assign(out, {z0: Math.min(zf, zFar), z1: Math.max(zf, zFar)});
+    Object.assign(out, {r, z0: Math.min(zf, zFar), z1: Math.max(zf, zFar)});
     out.holdSf = P > 0 ? out.capacity / P : Infinity;
     return out;
   }
 
   /* the turn speed you want each way: flex and side, an ellipse between (like the range) */
   const wantSpeed = m => 1 / Math.hypot(Math.cos(m) / loads.flexSpeed, Math.sin(m) / loads.sideSpeed);   /* rad/s */
-  for (const l of lines) {
-    l.offset = rHead(l.th);
+  for (const l of lines) { l.speedAuto = !(typeof l.speed === "number" && l.speed > 0); l.auto = !(l.distance > 0); }
+  /* each line's radius where it anchors (the end's until it's placed, then the head's side
+   * there, on the bevel or the tube), its torque and speed at centre */
+  const lineOffsets = rAt => { for (const l of lines) {
+    l.offset = rAt(l);
     /* a line left without a speed: fast enough for your turn speed every way it helps. At
      * rest it runs straight down the side, so its arm about the axis at m is r sin(m - th) */
-    l.speedAuto = !(typeof l.speed === "number" && l.speed > 0);
     if (l.speedAuto) {
       l.speed = 0;
       for (let i = 0; i < 4 * DIRS; i++) { const m = 2 * Math.PI * i / (4 * DIRS), arm = l.offset * Math.sin(m - l.th); if (arm > 0) l.speed = Math.max(l.speed, wantSpeed(m) * arm); }
@@ -507,17 +541,20 @@ function designOne(p) {
     }
     l.torque = l.pull * l.offset * mm;                         /* N m */
     l.rpm = l.speed / l.offset * 60 / (2 * Math.PI);
-    l.auto = !(l.distance > 0);
-  }
+  } };
+  /* (until they're placed: past a bevel, on the tube, where they nearly always end up; the
+   * wall is checked again once they are) */
+  lineOffsets(l => (bevel.W > 0 ? ovalRadius(ta, tb, l.th) : rHead(l.th)));
   /* an anchor holds its cord's break, so the cord fails first; a clamp its share of the sleeve's */
   const loadOf = tt => (sleeve ? holdBreak0 / clamps.length : tt.breakN) / target;
-  for (const tt of ties.concat(clamps)) tt.x = rHead(tt.th);
 
   /* walls: the thinnest from tmin that holds the tube each way the lines pull and keeps
    * the deepest anchor off the bore. Head and socket share the oval and the wall */
   const restSum = ties.reduce((s0, tt) => s0 + tt.rest, 0) + loads.push;
   const tubeLoads = [];
-  for (let i = 0; i < DIRS; i++) {
+  /* (the lines' radii are the end's until they're placed, so the wall is sized with the
+   * longest arms; the check at the end uses where they anchor) */
+  const buildTubeLoads = () => { tubeLoads.length = 0; for (let i = 0; i < DIRS; i++) {
     const m = axisOf(2 * Math.PI * i / DIRS);
     let N = restSum, Mx = 0, My = 0;
     for (const l of lines) {
@@ -527,7 +564,8 @@ function designOne(p) {
       N += l.pull; Mx += l.pull * P[1]; My += l.pull * P[0];
     }
     tubeLoads.push({N, Mx: Math.abs(Mx), My: Math.abs(My)});
-  }
+  } };
+  buildTubeLoads();
   const tubeSf = (A, B, t) => {
     const s = ovalRing(A, B, Math.min(t, Math.min(A, B)));
     let worst = 0;
@@ -536,7 +574,7 @@ function designOne(p) {
   };
   const wallSf = w => Math.min(tubeSf(a, b, w), tubeSf(ta, tb, w));
   let t = p.wall > 0 ? p.wall : smallest(w => wallSf(w) >= target, tmin, Math.min(a, b, ta, tb), 0.01);
-  if (t === null) { t = Math.min(a, b, ta, tb); flags.push("Tube: even solid it holds only " + fx(wallSf(t)) + "x your loads. A stronger material, or less push, pull or torque."); }
+  if (t === null) t = Math.min(a, b, ta, tb);
   const deepest = Math.max(0, ...lines.map(l => sideAnchor("head", l.anchor, l.th, 0, dhL, p.lineDia, l.pull).depth),
     ...anchored.map(tt => sideAnchor("head", tt.anchor, tt.th, 0, dhF, cordDia, loadOf(tt)).depth));
   const holesNeed = deepest > 0 ? deepest + floorMin : 0;
@@ -587,7 +625,7 @@ function designOne(p) {
    * the bore (taken from just under the hollow, a floor's worth to spare) */
   const insideAt = (z, th) => {
     if (z >= -g.gap) { const q = Math.sqrt(Math.max(0, 1 - ((z - c) / (c + g.gap)) ** 2)); return ovalRadius((a + g.gap) * q, (b + g.gap) * q, th); }
-    return ovalRadius(a - t, b - t, th);
+    return ovalRadius(g.boreA, g.boreB, th);
   };
   /* a socket anchor clears the inside by tmin all along its height */
   const sockFits = an => {
@@ -603,19 +641,69 @@ function designOne(p) {
    * notch at its own angle, so it can't slide round the edge and lose its arm */
   const toHead = (T, P) => { const d = sub(P, T.t); return [T.R[0][0] * d[0] + T.R[1][0] * d[1] + T.R[2][0] * d[2], T.R[0][1] * d[0] + T.R[1][1] * d[1] + T.R[2][1] * d[2], T.R[0][2] * d[0] + T.R[1][2] * d[1] + T.R[2][2] * d[2]]; };
   const insideOval = (x, y) => (x / a) ** 2 + (y / b) ** 2 < 1 - 1e-9;
-  const crossesIn = (P, Q, z) => {
-    if ((P[2] - z) * (Q[2] - z) >= 0) return false;
-    const s = (z - P[2]) / (Q[2] - P[2]);
-    return insideOval(P[0] + s * (Q[0] - P[0]), P[1] + s * (Q[1] - P[1]));
+  const rings = [];
+  const buildRings = () => {
+    rings.length = 0;
+    if (zTh < Infinity && bevel.W > 0) rings.push({head: true, z: zTh + bevel.d});
+    rings.push({head: true, z: c}, {head: false, z: hs});
+    if (zTs > -Infinity && bevel.W > 0) rings.push({head: false, z: zTs - bevel.d});
   };
+  buildRings();
+  /* where the bevels start. Socket, auto: as near the rim as its side stays tmin outside the
+   * cup (or the bore) all down the bevel. Head, auto: at the dome's base, or, where the tube
+   * is wider than the end, as near as the widening clears the rim over the range. A set
+   * bevel is that far from the dome's base and from the rim. With a sleeve, both past it */
+  const sockClear = z0 => {
+    for (let k = 0; k <= 24; k++) {
+      const w = (bevel.W + 1) * k / 24, z = z0 - w, sc = bevelScaleAt(bevel, a, w);
+      for (const th of [0, Math.PI / 2]) if (ovalRadius(a, b, th) * sc - insideAt(z, th) < tmin - 1e-9) return false;
+    }
+    return true;
+  };
+  const headClear = z0 => {
+    if (!(ta > a)) return true;
+    const neck = [], H = bevel.W + Math.max(a, b, c);
+    for (let k = 0; k <= 12; k++) for (let j = 0; j < 36; j++) {
+      const f = 2 * Math.PI * j / 36, z = c + H * k / 12, sc = bevelScaleAt(bevel, a, z - z0);
+      neck.push([a * sc * Math.cos(f), b * sc * Math.sin(f), z]);
+    }
+    return clears(g, poses, sk, liftsB, neck);
+  };
+  const setBevels = () => {
+    if (!(bevel.W > 0)) { zTh = Infinity; zTs = -Infinity; buildRings(); return; }
+    const lo = -g.gap - bevel.W - 1, far = c + 3 * Math.max(a, b, c);
+    const zsAuto = sockClear(hs) ? hs : largest(sockClear, lo, hs, 0.05);
+    const zhAuto = headClear(c) ? c : smallest(headClear, c, far, 0.05);
+    if (typeof p.bevel === "number" && p.bevel >= 0) {
+      zTh = c + p.bevel; zTs = hs - p.bevel;
+      if (!sockClear(zTs)) problems.shape.push("Bevel: " + fx(p.bevel) + " mm brings the socket's side too near its cup: at least " + fx(Math.ceil((hs - zsAuto) * 10) / 10) + " mm, or unlock it.");
+      if (!headClear(zTh)) problems.shape.push("Bevel: " + fx(p.bevel) + " mm lets the head's wider tube hit the rim: at least " + fx(zhAuto === null ? 0 : Math.ceil((zhAuto - c) * 10) / 10) + " mm, or unlock it.");
+    } else {
+      zTs = zsAuto === null ? lo : Math.floor(zsAuto * 10 + 1e-9) / 10;
+      zTh = zhAuto === null ? far : Math.ceil(zhAuto * 10 - 1e-9) / 10;
+      if (zhAuto === null) problems.shape.push("The head's wider tube hits the rim at any bevel: a smaller tube or less range.");
+    }
+    if (sleeve && sleeve.zHigh !== undefined) {
+      if (typeof p.bevel === "number" && p.bevel >= 0 && (zTh < sleeve.zHigh - 1e-9 || zTs > sleeve.zLow + 1e-9)) problems.ties.push("Bevel: the sleeve runs " + fx(Math.max(sleeve.zHigh - c, hs - sleeve.zLow)) + " mm from the joint; the bevel starts past it. Clear it for auto.");
+      zTh = Math.max(zTh, sleeve.zHigh); zTs = Math.min(zTs, sleeve.zLow);
+    }
+    buildRings();
+  };
+  if (!sleeve) setBevels();
   function route(T, th, Hloc, S, guided) {
-    /* the edges as rings: the head's where its side meets the dome (turning with it), the
-     * rim's outer edge. A taut cord crosses each where its path is shortest, found round
-     * the ring near its own angle; so its length runs on smoothly as a wrap starts */
-    const ringHead = f => apply(T, [a * Math.cos(f), b * Math.sin(f), c]);
-    const ringRim = f => [a * Math.cos(f), b * Math.sin(f), hs];
+    /* the edges as rings, from the head down: the bevel's edge on the head (where its
+     * chamfer would meet the end's side), the head's edge (where its side meets the dome),
+     * the rim's outer edge and the bevel's edge on the socket; the head's turn with it. A
+     * path that would cross a ring's plane inside the oval goes over that ring instead, the
+     * first one along it first, at the angle where it is shortest (a line: its own angle) */
     const H = apply(T, Hloc);
-    const cutsHead = (P, Q) => crossesIn(toHead(T, P), toHead(T, Q), c), cutsRim = (P, Q) => crossesIn(P, Q, hs);
+    const ringPt = (r, f) => { const q = [a * Math.cos(f), b * Math.sin(f), r.z]; return r.head ? apply(T, q) : q; };
+    const crossAt = (r, P, Q) => {
+      const P1 = r.head ? toHead(T, P) : P, Q1 = r.head ? toHead(T, Q) : Q;
+      if ((P1[2] - r.z) * (Q1[2] - r.z) >= 0) return Infinity;
+      const u = (r.z - P1[2]) / (Q1[2] - P1[2]);
+      return insideOval(P1[0] + u * (Q1[0] - P1[0]), P1[1] + u * (Q1[1] - P1[1])) ? u : Infinity;
+    };
     const dist = (P, Q) => len(sub(P, Q));
     /* shortest over a ring's angle f (parametric: a cos f, b sin f) near th: a scan, then a golden search between the best's neighbours */
     const fOwn = Math.atan2(a * Math.sin(th), b * Math.cos(th));
@@ -629,29 +717,33 @@ function designOne(p) {
       for (let n = 0; n < 10; n++) { const m1 = hi - gr * (hi - lo), m2 = lo + gr * (hi - lo); if (cost(m1) < cost(m2)) hi = m2; else lo = m1; }
       return (lo + hi) / 2;
     };
-    let path;
-    const viaHead = cutsHead(H, S);
-    if (!viaHead && !cutsRim(H, S)) path = [H, S];
-    else {
-      let fE = th, fC = th, useC = false, useE = viaHead;
-      if (useE) { fE = best(f => dist(H, ringHead(f)) + dist(ringHead(f), S)); useC = cutsRim(ringHead(fE), S); }
-      else { fC = best(f => dist(H, ringRim(f)) + dist(ringRim(f), S)); useC = true; useE = cutsHead(H, ringRim(fC)); }
-      if (useE && useC) for (let pass = 0; pass < 2; pass++) {
-        const C0 = ringRim(fC);
-        fE = best(f => dist(H, ringHead(f)) + dist(ringHead(f), C0));
-        const E0 = ringHead(fE);
-        fC = best(f => dist(E0, ringRim(f)) + dist(ringRim(f), S));
+    const path = [H, S], on = [null, null], fs = [0, 0];
+    for (let n = 0; n < rings.length; n++) {
+      let pick = null;
+      for (let k = 0; k + 1 < path.length && !pick; k++) {
+        let uMin = Infinity, rMin = null;
+        for (const r of rings) { if (on.includes(r)) continue; const u = crossAt(r, path[k], path[k + 1]); if (u < uMin) { uMin = u; rMin = r; } }
+        if (rMin) pick = {k, r: rMin};
       }
-      path = [H].concat(useE ? [ringHead(fE)] : [], useC ? [ringRim(fC)] : [], [S]);
-      path.viaHead = useE;
+      if (!pick) break;
+      const P0 = path[pick.k], P1 = path[pick.k + 1], f = best(f0 => dist(P0, ringPt(pick.r, f0)) + dist(ringPt(pick.r, f0), P1));
+      path.splice(pick.k + 1, 0, ringPt(pick.r, f)); on.splice(pick.k + 1, 0, pick.r); fs.splice(pick.k + 1, 0, f);
     }
+    /* with more than one wrap, each is moved to the shortest between its neighbours, twice */
+    if (!guided && path.length > 3) for (let pass = 0; pass < 2; pass++) for (let i = 1; i + 1 < path.length; i++) {
+      const r = on[i], P0 = path[i - 1], P1 = path[i + 1];
+      fs[i] = best(f0 => dist(P0, ringPt(r, f0)) + dist(ringPt(r, f0), P1)); path[i] = ringPt(r, fs[i]);
+    }
+    let last = 0;
+    for (let i = 1; i + 1 < path.length; i++) if (on[i].head) last = i;
+    path.viaHead = last > 0;
     let L = 0;
     for (let i = 1; i < path.length; i++) L += len(sub(path[i], path[i - 1]));
-    const k = path.viaHead ? 1 : 0, A = path[k], w = sub(path[k + 1], A), wl = len(w);
+    const A = path[last], w = sub(path[last + 1], A), wl = len(w);
     return {path, L, A, u: [w[0] / wl, w[1] / wl, w[2] / wl]};
   }
-  const tieHead = (tt, e) => [tt.x * Math.cos(tt.th), tt.x * Math.sin(tt.th), c + e];
-  const tieSock = (tt, e) => [tt.x * Math.cos(tt.th), tt.x * Math.sin(tt.th), hs - e];
+  const tieHead = (tt, e) => { const r = sideR("head", tt.th, c + e); return [r * Math.cos(tt.th), r * Math.sin(tt.th), c + e]; };
+  const tieSock = (tt, e) => { const r = sideR("socket", tt.th, hs - e); return [r * Math.cos(tt.th), r * Math.sin(tt.th), hs - e]; };
   const cordLength = (T, tt, e) => route(T, tt.th, tieHead(tt, e), tieSock(tt, e)).L;
   const posed = poses.map((q, i) => { const P = poseOf(g, q.al, q.phi); return {R: P.R, t: add(P.t, [0, 0, liftsB[i]])}; });
   /* ties: the shortest reach e (each end from the joint) that keeps the cord under its
@@ -708,6 +800,7 @@ function designOne(p) {
     const e = reachOf(ties, clamps, sleeve.span, "Sleeve", "sleeve", p.reachHint ? p.reachHint[0] : 0);
     for (const tt of ties) setTie(tt, e);
     placeClamps(e);
+    setBevels();
     /* the stretch it needs: the taut length of each side at the range's edge against its rest
      * length; less than that and a side goes slack and folds out */
     let shortest = Infinity;
@@ -733,6 +826,7 @@ function designOne(p) {
       l.zA = zf; l.distance = zf - c;
       l.ear = sideAnchor("head", l.anchor, l.th, zf, dhL, p.lineDia, l.pull);
     }
+    lineOffsets(l => sideR("head", l.th, l.zA));
     return tieTop;
   };
   placeLines();
@@ -774,13 +868,9 @@ function designOne(p) {
   const tieTorque = (T0, al) => (energy(turned(T0, al, H)).U - energy(turned(T0, al, -H)).U) / (2 * H) * mm;   /* N m, + resists a turn in +al */
   /* a line leaves the head toward its motor, far down beside the socket */
   const farDown = hs - 10 * Math.max(a, b, c);
-  /* where the tube is wider than the end (a neck), a line leaves the socket over the
-   * shoulder where the taper meets the tube, at the tube's radius */
-  const taperLen = 2 * Math.max(Math.abs(a - ta), Math.abs(b - tb)), edgeAll = Math.max(edgeOf(dhL), edgeOf(dhF));
-  const neckAt = th => ovalRadius(ta, tb, th) > ovalRadius(a, b, th) + 1e-9;
-  const endBottom = fl => Math.min(-g.gap - fl - 2 * t, ...anchored.map(tt => tt.base.z0 - edgeAll), sleeve ? sleeve.zLow - edgeAll : Infinity);
-  const shoulderOf = (l, fl) => { const r = ovalRadius(ta, tb, l.th); return [r * Math.cos(l.th), r * Math.sin(l.th), endBottom(fl) - taperLen]; };
-  const lineEnd = l => (neckAt(l.th) ? shoulderOf(l, t) : [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), farDown]);
+  /* it hangs straight down outside the socket: past the end's side, or the tube's if wider */
+  const footR = th => Math.max(ovalRadius(a, b, th), ovalRadius(ta, tb, th));
+  const lineEnd = l => [footR(l.th) * Math.cos(l.th), footR(l.th) * Math.sin(l.th), farDown];
   const lineArms = T => lines.map(l => route(T, l.th, [l.offset * Math.cos(l.th), l.offset * Math.sin(l.th), l.zA], lineEnd(l), true));
   const armAbout = (la, al, lift) => dot(cross(sub(la.A, [0, 0, pivotRadius(g, al) + lift]), la.u), axisOf(al));   /* mm per N */
   const mu = p.mu;
@@ -856,7 +946,7 @@ function designOne(p) {
     const base = ties.map(tt => tt.L0);
     const setScale = f => {
       ties.forEach((tt, j) => { if (!(tt.span > 0)) setTie(tt, Math.ceil((base[j] * f - (c - hs)) / 2 * 10 - 1e-9) / 10); });
-      if (sleeve) placeClamps(ties[0].e);
+      if (sleeve) { placeClamps(ties[0].e); setBevels(); }
       placeLines();
     };
     /* not monotone: longer ties push auto lines further up the head, where a steep turn
@@ -868,6 +958,15 @@ function designOne(p) {
     if (f === null) flags.push("Longer ties alone can't let the lines turn it: more pull, or a wider oval for longer arms.");
   }
   const tieTop = placeLines();
+  /* the wall again, with the lines where they anchor: thicker if their arms came out longer */
+  buildTubeLoads();
+  if (!(p.wall > 0) && wallSf(t) < target - 1e-9) {
+    const t2 = smallest(w => wallSf(w) >= target, t, Math.min(a, b, ta, tb), 0.01);
+    t = t2 === null ? Math.min(a, b, ta, tb) : Math.ceil(t2 * 100 - 1e-9) / 100;
+    g.t = t; g.headSolid = t >= Math.min(a, b, ta, tb) - floorMin;
+    g.boreA = Math.min(a, ta) - t; g.boreB = Math.min(b, tb) - t;
+  }
+  if (wallSf(t) < target - 1e-9) flags.push("Tube: " + (t >= Math.min(a, b, ta, tb) - 1e-9 ? "even solid it" : "its " + fx(t) + " mm wall") + " holds only " + fx(wallSf(t)) + "x your loads. A stronger material, or less push, pull or torque.");
 
   /* lines past the ties: a line anchored among them would cross a full cover over them */
   const covered = !!(p.cover || sleeve);
@@ -922,7 +1021,7 @@ function designOne(p) {
   }
   for (const [al, s] of sticks) { deadband = Math.max(deadband, s.from); if (s.edgeFails) noReturn.push(al); }
   if (noReturn.length) problems.ties.push("Ties don't pull it back from the edge " + dirName(noReturn[0]) + ": more stretch, a stiffer cord, or less friction.");
-  if (!(worstDrive >= 1)) problems.lines.push("Lines can't turn it " + (worstAt ? dirName(worstAt.m) + " at " + fx(worstAt.phi / DEG) + " deg " + dirName(worstAt.al) : "") + ": " + fx(worstAt ? worstAt.avail : 0) + " of " + fx(worstAt ? worstAt.need : 0) + " N m. More pull, another line, or a wider oval for longer arms.");
+  if (!(worstDrive >= 1)) problems.lines.push("Lines can't turn it " + (worstAt ? dirName(worstAt.m) + " at " + fx(worstAt.phi / DEG) + " deg " + dirName(worstAt.al) : "") + ": " + fx(worstAt ? worstAt.avail : 0) + " of " + fx(worstAt ? worstAt.need : 0) + " N m. More pull, another line, " + (bevel.W > 0 && ta < a ? "a longer bevel, " : "") + "or a wider oval for longer arms.");
 
   /* at centre: flex and side torque each way, and speed */
   const centre = lineArms(IDENTITY);
@@ -999,6 +1098,7 @@ function designOne(p) {
   const worst = (list, f) => list.reduce((w, o) => (!w || f(o) < f(w) ? o : w), null);
   checks.push({name: "Head on socket: pitting", sf: mat.contactAllow / press, kind: "contact"});
   if (cap) checks.push({name: "Cap: pitting", sf: cap.allow / press, kind: "contact"});
+  buildTubeLoads();
   checks.push({name: "Tube: squeeze and bend", sf: wallSf(t), kind: "tube"});
   if (lines.length) {
     const wa = worst(lines, l => l.ear.holdSf);
@@ -1030,23 +1130,22 @@ function designOne(p) {
   checks.push({name: "Socket floor bends", sf: mat.bendAllow * 1e-6 * floor * floor / (6 * Mfloor), kind: "tube"});
   const edgeMax = Math.max(edgeOf(dhL), edgeOf(dhF));
   const zTop = Math.max(c + 2 * t, ...lines.map(l => l.ear.z1), ...anchored.map(tt => tt.head.z1), sleeve ? sleeve.zHigh : -Infinity) + edgeMax;
-  const zBot = endBottom(floor);
-  /* past the anchors the end tapers to the tube (about 27 deg off the limb), then a stub of tube */
-  const taper = taperLen, stub = taper > 0 ? Math.max(5, 2 * t) : 0;
-  Object.assign(g, {zEndTop: zTop, zEndBot: zBot, taper, zTop: zTop + taper + stub, zBot: zBot - taper - stub, floor, rimA, rimB, rimDepth: hs, cover: hs / c});
+  /* the bevels and a stub of tube past them */
+  const stub = bevel.W > 0 ? Math.max(5, 2 * t) : 0;
+  const zBot = Math.min(-g.gap - floor - 2 * t, ...anchored.map(tt => tt.base.z0 - edgeMax), sleeve ? sleeve.zLow - edgeMax : Infinity, bevel.W > 0 ? zTs - bevel.W - stub : Infinity);
+  Object.assign(g, {zEndTop: zTh, zEndBot: zTs, bevel: bevel.pts, bevelW: bevel.W, zTop: Math.max(zTop, bevel.W > 0 ? zTh + bevel.W + stub : -Infinity), zBot, floor, rimA, rimB, rimDepth: hs, cover: hs / c});
   /* with a sleeve, a line rides over it: down the head's side to the sleeve's top, along the
    * sleeve's outside at its angle, then down the socket's side (for the view; its arm grows
    * by the sleeve's thickness there, left out) */
   const lineRouteOf = (T, l) => {
     const cs = Math.cos(l.th), sn = Math.sin(l.th), H = [l.offset * cs, l.offset * sn, l.zA];
-    const neck = neckAt(l.th), rf = neck ? ovalRadius(ta, tb, l.th) : l.offset, foot = [rf * cs, rf * sn, g.zBot];
-    const shoulder = neck ? [shoulderOf(l, floor)] : [];
-    if (!sleeve) return neck ? route(T, l.th, H, shoulder[0], true).path.concat([foot]) : route(T, l.th, H, foot, true).path;
+    const foot = [footR(l.th) * cs, footR(l.th) * sn, g.zBot];
+    if (!sleeve) return route(T, l.th, H, foot, true).path;
     const sc0 = sleeveColumn({geo: g, sleeve}, T, l.th, 24), col = sc0.outer, rows = col.length;
     const up = k => add(col[k], scaled(unit(sub(col[k], sc0.inner[k])), p.lineDia / 2));
     const over = [];
     for (let k = rows - 1; k >= 0; k--) over.push(up(k));
-    return [apply(T, H)].concat(over, shoulder, [foot]);
+    return [apply(T, H)].concat(over, [foot]);
   };
   const ok = !problems.shape.length && !problems.lines.length && !problems.ties.length;
   return {p, geo: g, mat, cap, lines, ties: anchored, fibers: sleeve ? ties : [], sleeve, screw, poses, lifts: liftsB, socket: sk, checks, problems, flags, ok, motion, edgeTension: edgeT,

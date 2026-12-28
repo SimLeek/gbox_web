@@ -18,10 +18,10 @@ const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(
 /* ---------- fields: units, locks ---------- */
 const KIND = {wd: "length", dp: "length", dm: "length", t: "length", rim: "length", gap: "length", tool: "length", rf: "angle", rs: "angle", capt: "length", mu: "plain", tsf: "plain",
               ld: "length", lb: "force", cd: "length", st: "percent", tmod: "pressure", tbrk: "pressure",
-              lpush: "force", lpull: "force", end: "percent", ltq: "torque", spf: "speed", sps: "speed", twm: "plain", tw: "torque", slt: "length", srl: "length", sru: "length", ssp: "length", sst: "percent"};
+              lpush: "force", lpull: "force", end: "percent", bev: "length", ltq: "torque", spf: "speed", sps: "speed", twm: "plain", tw: "torque", slt: "length", srl: "length", sru: "length", ssp: "length", sst: "percent"};
 const COLS = {angle: "angle", distance: "length", pull: "force", speed: "velocity", span: "length"};
 const UNIT = {};
-const LOCK = {dm: false, t: false, rim: false, tmod: false, tbrk: false, tw: false, ssp: false, sst: false, cd: false, slt: false, ld: false, end: false, lpush: false, lpull: false, ltq: false};
+const LOCK = {dm: false, t: false, rim: false, tmod: false, tbrk: false, tw: false, ssp: false, sst: false, cd: false, slt: false, ld: false, end: false, bev: false, lpush: false, lpull: false, ltq: false};
 /* each hold's own default material: Pebax cord, or the softest silicone for a sleeve */
 const HOLD_MAT = {cords: "Pebax 2533 (77A)", sleeve: "Silicone 30A (cast, Elastosil LR 3003/30)"};
 function setLock(f, on) {
@@ -136,7 +136,8 @@ function inputs() {
   if (!(stretch >= 0)) tieErr.push("Stretch: 0% or more.");
   const tieE = LOCK.tmod ? val("tmod") : 0, tieUts = LOCK.tbrk ? val("tbrk") : 0;
   const push = LOCK.lpush ? val("lpush") : null, pull = LOCK.lpull ? val("lpull") : null, twistMult = val("twm"), twist = LOCK.tw ? val("tw") : 0;
-  const end = LOCK.end ? val("end") : null;
+  const end = LOCK.end ? val("end") : null, bev = LOCK.bev ? val("bev") : null;
+  if (LOCK.bev && !(bev >= 0)) shape.push("Bevel: 0 mm or more, or unlock it.");
   const torque = LOCK.ltq ? val("ltq") : null, flexSpeed = val("spf"), sideSpeed = val("sps");
   if (LOCK.ltq && !(torque >= 0)) loadErr.push("Torque: 0 N m or more, or unlock it.");
   if (!(flexSpeed > 0) || !(sideSpeed > 0)) loadErr.push("Speeds: over 0.");
@@ -169,7 +170,7 @@ function inputs() {
              lines, lineDia, lineBreak: lineBreak > 0 ? lineBreak : 0, ties, tieMat: $("tmat").value, tieE: tieE > 0 ? tieE : 0, tieUts: tieUts > 0 ? tieUts : 0,
              cordDia, stretch: (stretch >= 0 ? stretch : 10) / 100, screw: $("scr").value || null, cover: !!$("cover").checked,
              hold, sleeve: hold === "sleeve" ? {t: slt, rLow: srl, rUp: sru, span: ssp > 0 ? ssp : 0, stretch: LOCK.sst && sst >= 0 ? sst / 100 : null} : null,
-             end: end > 0 ? end / 100 : null, loads: {push: push >= 0 ? push : null, pull: pull >= 0 ? pull : null, twist: twist > 0 ? twist : 0, twistMult: twistMult >= 0 ? twistMult : 1,
+             end: end > 0 ? end / 100 : null, bevel: bev >= 0 ? bev : null, loads: {push: push >= 0 ? push : null, pull: pull >= 0 ? pull : null, twist: twist > 0 ? twist : 0, twistMult: twistMult >= 0 ? twistMult : 1,
                torque: torque >= 0 ? torque : null, flexSpeed: flexSpeed > 0 ? flexSpeed * 2 * Math.PI / 60 : 0, sideSpeed: sideSpeed > 0 ? sideSpeed * 2 * Math.PI / 60 : 0}};
   return {p, ok: !shape.length && !motion.length && !lnErr.length && !tieErr.length && !loadErr.length};
 }
@@ -190,6 +191,7 @@ function sizeDesign() {
   if (S.sleeve && !LOCK.ssp) show("ssp", S.ties.length ? S.ties[0].L0 : 0);
   if (S.sleeve && !LOCK.sst) show("sst", S.sleeve.stretch * 100);
   if (!LOCK.end && S.end) show("end", S.end.k * 100);
+  if (!LOCK.bev && S.geo.bevelW > 0) show("bev", Math.max(0, S.geo.hs - S.geo.zEndBot, S.geo.zEndTop - S.geo.c));
   if (!LOCK.ld) show("ld", S.p.lineDia);
   /* each auto line's pull, shown in its empty box */
   if (S.linePull > 0) LINES.forEach((l, i) => { const e = $("ln" + i + "f"); if (e) e.placeholder = "auto " + UN.format(S.linePull, "force", "N", 4); });
@@ -462,7 +464,7 @@ function exportStl() {
 }
 
 /* ---------- save, restore, refresh ---------- */
-const INPUTS = ["wd", "dp", "dm", "t", "rim", "gap", "mat", "make", "tool", "rf", "rs", "cap", "capt", "mu", "oil", "tsf", "ld", "lb", "tmat", "cd", "st", "tmod", "tbrk", "scr", "cover", "lpush", "lpull", "twm", "tw", "hold", "slt", "srl", "sru", "ssp", "sst", "end", "ltq", "spf", "sps"];
+const INPUTS = ["wd", "dp", "dm", "t", "rim", "gap", "mat", "make", "tool", "rf", "rs", "cap", "capt", "mu", "oil", "tsf", "ld", "lb", "tmat", "cd", "st", "tmod", "tbrk", "scr", "cover", "lpush", "lpull", "twm", "tw", "hold", "slt", "srl", "sru", "ssp", "sst", "end", "bev", "ltq", "spf", "sps"];
 function savedState() { const o = {}; for (const i of INPUTS) o[i] = $(i).type === "checkbox" ? $(i).checked : $(i).value; o.lines = LINES; o.ties = TIES; o.locks = LOCK; o.units = UNIT; return o; }
 function save() { try { localStorage.setItem("joint", JSON.stringify(savedState())); } catch (e) { /* storage off */ } }
 function restore() {

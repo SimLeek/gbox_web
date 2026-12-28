@@ -26,8 +26,12 @@
   low) is drawn as a bow, not solved. Friction where a line rides over the sleeve is left out.
 - **Joint neck:** a waist on the head's tube would let the socket cover more of the dome
   at the same range (today the rim stops where the tube would rest on it). The end can now
-  be smaller than the tube, with a taper past the anchors, but the rim still stops at the
-  end's own side.
+  be smaller than the tube, rounding over to it right past the joint, but the rim still
+  stops at the end's own side.
+- **Joint bevel:** its shape is a chamfer at about 27 deg with both edges rounded, not
+  solved for stress. Where the end is wider than the tube, lines on the tube ride over the
+  bevel's edge near the pivot, so they need more pull than lines on the end; the drive
+  check counts this, but auto doesn't move the bevel to trade it against the end's size.
 
 - **Solids in a CAD kernel, before STEP export:** the parts are built with three.js, a
   general 3D library, as touching closed meshes (a round hole is flats, a cut shaft is
