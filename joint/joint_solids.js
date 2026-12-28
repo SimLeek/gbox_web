@@ -130,7 +130,7 @@ function build(w, S) {
     /* a screw's clear hole through the sleeve at each clamp, square to the side */
     const clear = S.screw.d + 0.3, rr = FA.holeRadius(clear / 2), n = FA.facetsFor(clear / 2), holes = [];
     for (const cl of S.ties) for (const an of [cl.head, cl.base]) {
-      holes.push(k(k(k(k(Manifold.cylinder(S.sleeve.t + 3, rr, rr, n)).rotate(V(0, 90, 0))).translate(V(an.r - 1, 0, an.zScrew))).rotate(V(0, 0, an.th * DEG))));
+      holes.push(k(k(k(k(Manifold.cylinder(S.sleeve.t + 3 + Math.max(0, (an.rTop || an.r) - an.r), rr, rr, n)).rotate(V(0, 90, 0))).translate(V(an.r - 1, 0, an.zScrew))).rotate(V(0, 0, an.th * DEG))));
     }
     sleeve = k(Manifold.difference([sleeve].concat(holes)));
   }

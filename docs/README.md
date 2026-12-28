@@ -18,7 +18,7 @@
 - **Joint auto line diameter:** braided UHMWPE at about 1000 MPa on its nominal diameter, an
   estimate; a line's own rated break, typed in, overrides it.
 - **Joint solve time:** with everything auto it runs the design a few times over (end, cords,
-  lines); about 2 s with cords and 5 s with a sleeve. A worker thread would keep the page
+  lines, the head's bevel); about 4 s with cords and 11 s with a sleeve (PETG's sleeve, 25 s). A worker thread would keep the page
   responsive meanwhile.
 - **Joint sleeve:** its pull is taken as strips and its twist as a thin tube (Bredt), both
   linear, though its auto stretch runs past 100% where silicone isn't. The strips run the
@@ -31,7 +31,10 @@
 - **Joint bevel:** its shape is a chamfer at about 27 deg with both edges rounded, not
   solved for stress. Where the end is wider than the tube, lines on the tube ride over the
   bevel's edge near the pivot, so they need more pull than lines on the end; the drive
-  check counts this, but auto doesn't move the bevel to trade it against the end's size.
+  check counts this; auto moves the head's bevel up until the lines need at most 10 % more
+  pull than on a full-width head, but doesn't trade it against the end's size. A sleeve over
+  the bevels is modelled as a taut band from clamp to clamp; its stretch round the bulge
+  (hoop) is left out, and auto stretch can run to 150 % with PETG.
 
 - **Solids in a CAD kernel, before STEP export:** the parts are built with three.js, a
   general 3D library, as touching closed meshes (a round hole is flats, a cut shaft is

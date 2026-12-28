@@ -322,14 +322,20 @@ test("parts with a bigger or smaller end: each one closed solid, tapered to the 
   }
 });
 
-test("bevel: auto starts at the joint; a set one moves it; too near the cup is a problem; past a sleeve", async () => {
+test("bevel: auto starts at the joint; a set one moves it; too near the cup is a problem; the sleeve clamps on it", async () => {
+  /* at human loads (your torque sets the lines' pull) the head's starts at the dome's base */
+  const H = J.design(base(Object.assign({}, HUMANLIKE, {end: 1.3})));
+  assert.ok(H.geo.zEndTop < H.geo.c + 0.5, "human: " + H.geo.zEndTop + " vs " + H.geo.c);
+  /* with a set pull and no torque, it moves up only as far as keeps the lines within 10 % of the pull they'd need on the full width */
+  const L = J.design(base({end: 1.3}));
+  assert.ok(L.geo.zEndTop > L.geo.c && L.geo.zEndTop < L.lines[0].zA, "set pull: " + L.geo.zEndTop);
   for (const end of [1.3, 0.85]) {
     const S = J.design(base({end})), g = S.geo;
-    /* on the head at the dome's base (or as near as a wider tube clears the rim); on the socket at or near the rim */
-    assert.ok(g.bevelW > 0 && g.zEndTop >= g.c - 1e-9 && g.zEndTop < g.c + 3, end + " head: " + g.zEndTop + " vs " + g.c);
+    /* on the head at or past the dome's base (as near as a wider tube clears the rim); on the socket at or near the rim */
+    assert.ok(g.bevelW > 0 && g.zEndTop >= g.c - 1e-9 && g.zEndTop < g.c + 12, end + " head: " + g.zEndTop + " vs " + g.c);
     assert.ok(g.zEndBot <= g.hs + 1e-9 && g.zEndBot > g.hs - 6, end + " socket: " + g.zEndBot + " vs " + g.hs);
-    /* the anchors sit on the bevel or the tube past it, never above the bevel's start */
-    for (const tt of S.ties) assert.ok(tt.head.z0 >= g.zEndTop - 1e-9 - 4 && tt.base.z1 <= g.zEndBot + 4, end + " tie");
+    /* the ties anchor past the dome and the rim, the lines past the ties */
+    for (const tt of S.ties) assert.ok(tt.head.z0 >= g.c - 1e-9 && tt.base.z1 <= g.hs + 1e-9 && S.lines.every(l => l.ear.z0 > tt.head.z1), end + " tie");
   }
   const g1 = J.design(base({end: 1.3, bevel: 8})).geo;
   assert.ok(Math.abs(g1.zEndTop - g1.c - 8) < 1e-9 && Math.abs(g1.hs - g1.zEndBot - 8) < 1e-9);
@@ -337,8 +343,10 @@ test("bevel: auto starts at the joint; a set one moves it; too near the cup is a
   assert.ok(near.problems.shape.some(m => /^Bevel: 0 mm/.test(m)), JSON.stringify(near.problems));
   /* no bevel when the end is the tube's size */
   assert.equal(J.design(base({end: 1})).geo.bevelW, 0);
+  /* with a sleeve: below the rim's rounded edge on the socket; its clamps on the bevels, on flat seats */
   const sl = J.design(base(Object.assign({loads: LOADS, end: 1.3}, SLEEVE)));
-  assert.ok(sl.geo.zEndTop >= sl.sleeve.zHigh - 1e-9 && sl.geo.zEndBot <= sl.sleeve.zLow + 1e-9);
+  assert.ok(sl.geo.zEndBot <= sl.geo.hs - J.rimRound(sl.sleeve) + 1e-9 && sl.sleeve.zLow < sl.geo.zEndBot);
+  for (const tt of sl.ties) assert.ok(tt.base.holes.length === 2 && tt.base.rTop > tt.base.r, "seat: " + JSON.stringify(tt.base.holes.map(h => h.d)));
 });
 
 test("parts with a set bevel, a sleeve, or screws: each one closed solid", async () => {
