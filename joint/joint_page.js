@@ -18,16 +18,20 @@ const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(
 /* ---------- fields: units, locks ---------- */
 const KIND = {wd: "length", dp: "length", dm: "length", t: "length", rim: "length", gap: "length", tool: "length", rf: "angle", rs: "angle", capt: "length", mu: "plain", tsf: "plain",
               ld: "length", lb: "force", cd: "length", st: "percent", tmod: "pressure", tbrk: "pressure",
-              lpush: "force", lpull: "force", end: "percent", bev: "length", ltq: "torque", spf: "speed", sps: "speed", twm: "plain", tw: "torque", slt: "length", srl: "length", sru: "length", ssp: "length", sst: "percent"};
+              lpush: "force", lpull: "force", end: "percent", bev: "length", tfu: "torque", tfd: "torque", tsu: "torque", tsd: "torque", vfu: "speed", vfd: "speed", vsu: "speed", vsd: "speed", twm: "plain", tw: "torque", slt: "length", srl: "length", sru: "length", ssp: "length", sst: "percent"};
 const COLS = {angle: "angle", distance: "length", pull: "force", speed: "velocity", span: "length"};
 const UNIT = {};
-const INPUTS = ["wd", "dp", "dm", "t", "rim", "gap", "mat", "make", "tool", "rf", "rs", "cap", "capt", "mu", "oil", "tsf", "ld", "lb", "tmat", "cd", "st", "tmod", "tbrk", "scr", "cover", "lpush", "lpull", "twm", "tw", "hold", "slt", "srl", "sru", "ssp", "sst", "end", "bev", "ltq", "spf", "sps"];
+const INPUTS = ["wd", "dp", "dm", "t", "rim", "gap", "mat", "make", "tool", "rf", "rs", "cap", "capt", "mu", "oil", "tsf", "ld", "lb", "tmat", "cd", "st", "tmod", "tbrk", "scr", "cover", "lpush", "lpull", "twm", "tw", "hold", "slt", "srl", "sru", "ssp", "sst", "end", "bev", "tfu", "tfd", "tsu", "tsd", "vfu", "vfd", "vsu", "vsd"];
+/* the four ways at centre: each its torque and speed box */
+const WAY_IDS = {flexUp: ["tfu", "vfu"], flexDown: ["tfd", "vfd"], sideUp: ["tsu", "vsu"], sideDown: ["tsd", "vsd"]};
+/* boxes from before, now one per way */
+const RENAMED = {ltq: ["tfu", "tfd", "tsu", "tsd"], spf: ["vfu", "vfd"], sps: ["vsu", "vsd"]};
 /* every input has a lock. Locked: your value, kept. Unlocked: auto (the design's, shown in its
  * box) or its default, and not kept. Setting a value locks it */
 const LOCK = {};
 for (const i of INPUTS) LOCK[i] = false;
 /* the ones the design fills in when unlocked; the rest go back to their default */
-const AUTO = new Set(["dm", "t", "rim", "tmod", "tbrk", "tw", "ssp", "sst", "cd", "slt", "ld", "end", "bev", "lpush", "lpull", "ltq", "srl", "sru", "lb", "mu", "tmat", "scr"]);
+const AUTO = new Set(["dm", "t", "rim", "tmod", "tbrk", "tw", "ssp", "sst", "cd", "slt", "ld", "end", "bev", "lpush", "lpull", "tfu", "tfd", "tsu", "tsd", "srl", "sru", "lb", "mu", "tmat", "scr"]);
 const DEFAULT_VAL = {};
 /* each hold's own default material: Pebax cord, or the softest silicone for a sleeve */
 const HOLD_MAT = {cords: "Pebax 2533 (77A)", sleeve: "Silicone 30A (cast, Elastosil LR 3003/30)"};
@@ -42,12 +46,14 @@ function applyDefaults() {
     if (LOCK[i] || !(i in DEFAULT_VAL)) continue;
     if (i === "mu") $("mu").value = String(J.frictionOf($("cap").value, $("oil").checked));
     else if (i === "tmat") $("tmat").value = HOLD_MAT[$("hold").value === "sleeve" ? "sleeve" : "cords"];
-    else if (i === "scr") $("scr").value = "";
+    else if (i === "scr") continue;
     else if (AUTO.has(i)) continue;
     else if ($(i).type === "checkbox") $(i).checked = DEFAULT_VAL[i];
     else $(i).value = DEFAULT_VAL[i];
   }
 }
+/* (a number at least 0: null, from a box that doesn't read, is not) */
+const ge0 = v => typeof v === "number" && v >= 0;
 /* a text's value in base units; undefined if empty, null if it does not read */
 function parseText(txt, kind, unitKey) {
   txt = String(txt || "").trim();
@@ -131,7 +137,8 @@ function fillSelects() {
   $("cap").value = "none";
   $("tmat").innerHTML = Object.keys(SL.SLEEVE_MATERIALS).map(n => opt(n, n + (SL.SLEEVE_MATERIALS[n].est.length ? " (est.)" : ""))).join("");
   $("tmat").value = SL.DEFAULT_SLEEVE;
-  $("scr").innerHTML = '<option value="">auto</option>' + SC.SCREWS.map(s => opt(s.name, s.name)).join("");
+  /* (blank: no screw anchors) */
+  $("scr").innerHTML = '<option value=""></option>' + SC.SCREWS.map(s => opt(s.name, s.name)).join("");
   if (!$("make").value) $("make").value = "print";
 }
 
@@ -142,7 +149,7 @@ function inputs() {
   const width = val("wd", true), depth = val("dp", true), gap = val("gap");
   if (!(width > 0) || !(depth > 0)) shape.push("Width and depth: over 0 mm.");
   else if (depth > width) shape.push("Depth is the short axis: no more than the width.");
-  if (!(gap >= 0)) shape.push("Gap: 0 mm or more.");
+  if (!(ge0(gap))) shape.push("Gap: 0 mm or more.");
   const dome = LOCK.dm ? val("dm") : 0, wall = LOCK.t ? val("t") : 0, rim = LOCK.rim ? val("rim") : 0;
   if (LOCK.dm && !(dome > 0)) shape.push("Dome: over 0 mm, or unlock it.");
   if (LOCK.t && !(wall > 0)) shape.push("Wall: over 0 mm, or unlock it.");
@@ -152,7 +159,7 @@ function inputs() {
   const capName = $("cap").value, capT = val("capt");
   if (capName !== "none" && !(capT > 0)) motion.push("Cap: over 0 mm thick.");
   const mu = val("mu");
-  if (!(mu >= 0)) motion.push("Friction: 0 or more.");
+  if (!(ge0(mu))) motion.push("Friction: 0 or more.");
   const lineDia = LOCK.ld ? val("ld", true) : null, lineBreak = LOCK.lb ? val("lb") : 0;
   if (LOCK.ld && !(lineDia > 0)) lnErr.push("Line: over 0 mm, or unlock it.");
   const lines = [];
@@ -172,26 +179,29 @@ function inputs() {
   });
   const cordDia = LOCK.cd ? val("cd", true) : null, stretch = val("st");
   if (LOCK.cd && !(cordDia > 0)) tieErr.push("Cord: over 0 mm, or unlock it.");
-  if (!(stretch >= 0)) tieErr.push("Stretch: 0% or more.");
+  if (!(ge0(stretch))) tieErr.push("Stretch: 0% or more.");
   const tieE = LOCK.tmod ? val("tmod") : 0, tieUts = LOCK.tbrk ? val("tbrk") : 0;
   const push = LOCK.lpush ? val("lpush") : null, pull = LOCK.lpull ? val("lpull") : null, twistMult = val("twm"), twist = LOCK.tw ? val("tw") : 0;
   const end = LOCK.end ? val("end") : null, bev = LOCK.bev ? val("bev") : null;
-  if (LOCK.bev && !(bev >= 0)) shape.push("Bevel: 0 mm or more, or unlock it.");
-  const torque = LOCK.ltq ? val("ltq") : null, flexSpeed = val("spf"), sideSpeed = val("sps");
-  if (LOCK.ltq && !(torque >= 0)) loadErr.push("Torque: 0 N m or more, or unlock it.");
-  if (!(flexSpeed > 0) || !(sideSpeed > 0)) loadErr.push("Speeds: over 0.");
-  const loadErr = [];
-  if ((LOCK.lpush && !(push >= 0)) || (LOCK.lpull && !(pull >= 0))) loadErr.push("Push and pull: 0 N or more, or unlock them.");
+  if (LOCK.bev && !(ge0(bev))) shape.push("Bevel: 0 mm or more, or unlock it.");
+  const loadErr = [], torques = {}, speeds = {};
+  for (const w in WAY_IDS) {
+    const [ti, vi] = WAY_IDS[w];
+    torques[w] = LOCK[ti] ? val(ti) : null; speeds[w] = val(vi);
+    if (LOCK[ti] && !(ge0(torques[w]))) loadErr.push("Torques: 0 N m or more, or unlock them.");
+    if (!(speeds[w] > 0)) loadErr.push("Speeds: over 0.");
+  }
+  if ((LOCK.lpush && !(ge0(push))) || (LOCK.lpull && !(ge0(pull)))) loadErr.push("Push and pull: 0 N or more, or unlock them.");
   if (LOCK.end && !(end > 0)) shape.push("End: over 0 %, or unlock it.");
-  if (!(twistMult >= 0)) loadErr.push("Twist x pull: 0 or more.");
-  if (LOCK.tw && !(twist >= 0)) loadErr.push("Twist: 0 N m or more, or unlock it.");
+  if (!(ge0(twistMult))) loadErr.push("Twist x pull: 0 or more.");
+  if (LOCK.tw && !(ge0(twist))) loadErr.push("Twist: 0 N m or more, or unlock it.");
   const hold = $("hold").value === "sleeve" ? "sleeve" : "cords";
   const slt = LOCK.slt ? val("slt") : null, srl = LOCK.srl ? val("srl") : null, sru = LOCK.sru ? val("sru") : null, ssp = LOCK.ssp ? val("ssp") : 0, sst = LOCK.sst ? val("sst") : null;
   if (hold === "sleeve") {
     if (LOCK.slt && !(slt > 0)) tieErr.push("Sleeve: over 0 mm thick, or unlock it.");
-    if ((LOCK.srl && !(srl >= 0)) || (LOCK.sru && !(sru >= 0))) tieErr.push("Sleeve radii: 0 mm or more, or unlock them.");
+    if ((LOCK.srl && !(ge0(srl))) || (LOCK.sru && !(ge0(sru)))) tieErr.push("Sleeve radii: 0 mm or more, or unlock them.");
     if (LOCK.ssp && !(ssp > 0)) tieErr.push("Sleeve span: over 0 mm, or unlock it.");
-    if (LOCK.sst && !(sst >= 0)) tieErr.push("Sleeve stretch: 0% or more, or unlock it.");
+    if (LOCK.sst && !(ge0(sst))) tieErr.push("Sleeve stretch: 0% or more, or unlock it.");
   }
   const ties = [];
   TIES.forEach((t, j) => {
@@ -205,19 +215,22 @@ function inputs() {
   if (!ties.length) tieErr.push("At least one tie holds the head in.");
   bar("shapeerr", shape); bar("motionerr", motion); bar("lnerr", lnErr); bar("tieerr", tieErr); bar("loaderr", loadErr);
   const tool = val("tool");
-  const p = {width, depth, dome: dome > 0 ? dome : 0, wall: wall > 0 ? wall : 0, rim: rim > 0 ? rim : 0, gap: gap >= 0 ? gap : 0.2, cap: capName !== "none" ? {name: capName, t: capT} : null,
-             mat: $("mat").value, make: {method: $("make").value, tool: tool > 0 ? tool : 0.4}, target, flexRange, sideRange, mu: mu >= 0 ? mu : 0.04,
+  const p = {width, depth, dome: dome > 0 ? dome : 0, wall: wall > 0 ? wall : 0, rim: rim > 0 ? rim : 0, gap: ge0(gap) ? gap : 0.2, cap: capName !== "none" ? {name: capName, t: capT} : null,
+             mat: $("mat").value, make: {method: $("make").value, tool: tool > 0 ? tool : 0.4}, target, flexRange, sideRange, mu: ge0(mu) ? mu : 0.04,
              lines, lineDia, lineBreak: lineBreak > 0 ? lineBreak : 0, ties, tieMat: $("tmat").value, tieE: tieE > 0 ? tieE : 0, tieUts: tieUts > 0 ? tieUts : 0,
-             cordDia, stretch: (stretch >= 0 ? stretch : 10) / 100, screw: $("scr").value || null, cover: !!$("cover").checked,
-             hold, sleeve: hold === "sleeve" ? {t: slt, rLow: srl, rUp: sru, span: ssp > 0 ? ssp : 0, stretch: LOCK.sst && sst >= 0 ? sst / 100 : null} : null,
-             end: end > 0 ? end / 100 : null, bevel: bev >= 0 ? bev : null, loads: {push: push >= 0 ? push : null, pull: pull >= 0 ? pull : null, twist: twist > 0 ? twist : 0, twistMult: twistMult >= 0 ? twistMult : 1,
-               torque: torque >= 0 ? torque : null, flexSpeed: flexSpeed > 0 ? flexSpeed * 2 * Math.PI / 60 : 0, sideSpeed: sideSpeed > 0 ? sideSpeed * 2 * Math.PI / 60 : 0}};
+             cordDia, stretch: (ge0(stretch) ? stretch : 10) / 100, screw: LOCK.scr ? $("scr").value || null : null, cover: !!$("cover").checked,
+             hold, sleeve: hold === "sleeve" ? {t: slt, rLow: srl, rUp: sru, span: ssp > 0 ? ssp : 0, stretch: LOCK.sst && ge0(sst) ? sst / 100 : null} : null,
+             end: end > 0 ? end / 100 : null, bevel: ge0(bev) ? bev : null, loads: {push: ge0(push) ? push : null, pull: ge0(pull) ? pull : null, twist: twist > 0 ? twist : 0, twistMult: ge0(twistMult) ? twistMult : 1,
+               torques: Object.fromEntries(Object.keys(torques).map(w => [w, ge0(torques[w]) ? torques[w] : null])),
+               speeds: Object.fromEntries(Object.keys(speeds).map(w => [w, speeds[w] > 0 ? speeds[w] * 2 * Math.PI / 60 : 0]))}};
   return {p, ok: !shape.length && !motion.length && !lnErr.length && !tieErr.length && !loadErr.length};
 }
 
 /* ---------- design ---------- */
 function sizeDesign() {
   const {p, ok} = inputs();
+  /* (with no lines or no ties, Fix adds them) */
+  $("lnfix").hidden = LINES.length > 0; $("tiefix").hidden = TIES.length > 0;
   if (!ok) { S = null; return; }
   S = J.design(p);
   if (!S.geo || !S.geo.t) { bar("shapeerr", S.problems.shape); S = null; return; }
@@ -254,7 +267,11 @@ function sizeDesign() {
   if (S.sleeve && !LOCK.srl) show("srl", S.sleeve.rLow);
   if (S.sleeve && !LOCK.sru) show("sru", S.sleeve.rUp);
   if (!LOCK.lb) $("lb").value = S.p.lineBreak > 0 ? UN.format(S.p.lineBreak, "force", "N", 4) : "";
-  if (!LOCK.ltq) show("ltq", S.loads.torque);
+  for (const w in WAY_IDS) if (!LOCK[WAY_IDS[w][0]]) show(WAY_IDS[w][0], S.loads.torques[w]);
+  if (!LOCK.scr) $("scr").value = S.screw ? S.screw.name : "";
+  /* the Fix buttons: shown where the lines can't turn it or the ties don't bring it back */
+  $("lnfix").hidden = S.lines.length > 0 && !S.problems.lines.some(t => /can't turn it/.test(t));
+  $("tiefix").hidden = !S.problems.ties.some(t => /pull it back/.test(t));
   if (!LOCK.lpush) show("lpush", S.loads.push);
   if (!LOCK.lpull) show("lpull", S.loads.pull);
   if (S.sleeve && !LOCK.slt) show("slt", S.sleeve.t);
@@ -277,7 +294,7 @@ function renderLists() {
   for (const t of S.ties) {
     const o = $("ti" + t.j + "out");
     if (!o) continue;
-    if (S.sleeve) o.textContent = "clamp " + fx(t.e) + " mm past the rim and the dome, " + S.screw.name;
+    if (S.sleeve) o.textContent = "clamp " + fx(t.e) + " mm past the rim and the dome, " + t.head.screw.name + (t.base.screw !== t.head.screw ? " / " + t.base.screw.name : "");
     else o.textContent = "span " + fx(t.L0) + " mm" + (t.span > 0 ? "" : " (auto)") + ", cut " + fx(t.Lf) + " mm free; " + N(t.k * (t.L0 - t.Lf)) + " at rest";
   }
 }
@@ -302,7 +319,7 @@ function renderChecks() {
     ["Holes: line, cord", mm(S.holes.line) + ", " + mm(S.holes.cord)]
   ];
   if (S.sleeve) rows.push(['<span class="tip" title="Free side of the sleeve at the range\'s edge, against a smooth curve between its clamps: a slack side folds out">Most bulge</span>', ok(S.sleeve.bulge.mm < 2, mm(S.sleeve.bulge.mm))]);
-  if (S.screw) rows.push(["Screws", S.screw.name + ", tapped " + fx(S.screw.tap) + " mm"]);
+  if (S.screw) rows.push(["Screws", S.screws.map(nm => { const sz = SC.screwNamed(nm); return nm + ", tapped " + fx(sz.tap) + " mm"; }).join("; ")]);
   if (S.cap) rows.push(["Cap", esc(S.cap.name) + ", " + S.cap.made + (S.cap.est.length ? ' <span class="mid">est.: ' + S.cap.est.join(", ") + "</span>" : "")]);
   if (S.tie.est.length) rows.push(["Cord estimates", '<span class="mid">' + S.tie.est.join(", ") + "</span>"]);
   ul.innerHTML = rows.map(([l, v]) => "<li><span>" + l + "</span><span>" + v + "</span></li>").join("") +
@@ -484,17 +501,20 @@ function designData() {
 function assemblyHtml() {
   const steps = [];
   const tieKinds = new Set(S.ties.map(t => t.anchor)), lineKinds = new Set(S.lines.map(l => l.anchor));
+  /* each anchor has its own screw: the sizes a group uses, "M2" or "M2 or M3" */
+  const sizes = ans => [...new Set(ans.filter(an => an && an.screw).map(an => an.screw.name))].join(" or ");
+  const tieScrews = sizes(S.ties.flatMap(t => [t.head, t.base])), lineScrews = sizes(S.lines.map(l => l.ear));
   if (S.cap) steps.push("Press the cap into the socket, its rim level with the socket's rim.");
   steps.push("Oil the socket" + (S.cap ? " (the cap's inside)" : "") + " and set the head in it, dome down.");
   if (S.sleeve) {
-    steps.push("Slide the sleeve over the socket, its lower holes on the socket's tapped holes, and screw each down with a " + S.screw.name + " screw and a washer.");
+    steps.push("Slide the sleeve over the socket, its lower holes on the socket's tapped holes, and screw each down with a " + tieScrews + " screw and a washer.");
     steps.push("Stretch the sleeve up over the head, its upper holes on the head's tapped holes, and screw each down the same way. Its free span, clamp to clamp, is " + fx(S.ties.length ? S.ties[0].L0 : 0) + " mm with the head seated.");
   }
   if (!S.sleeve && tieKinds.has("tie")) steps.push("Tie-in ties: push each cord in one end of the U in the socket's side, just below the rim, out the other, and tie it off.");
-  if (!S.sleeve && tieKinds.has("screw")) steps.push("Screw ties: lay each cord's end in the counterbore in the socket's side, just below the rim, and clamp it under a " + S.screw.name + " screw.");
+  if (!S.sleeve && tieKinds.has("screw")) steps.push("Screw ties: lay each cord's end in the counterbore in the socket's side, just below the rim, and clamp it under a " + tieScrews + " screw.");
   if (!S.sleeve) steps.push("Run each cord straight up to its anchor in the head's side at the same angle and fix it there the same way. Its free span, socket anchor to head anchor, is cut " + S.ties.map(t => fx(t.Lf)).join(", ") + " mm (ties 1 on), so it stretches to " + S.ties.map(t => fx(t.L0)).join(", ") + " mm with the head seated.");
   if (S.p.cover) steps.push("Fit the cover over the ties.");
-  steps.push("Fix each line in its anchor in the head's side, above the ties" + (lineKinds.has("tie") ? ": tie-in, in one end of the U and out the other, then tied" : "") + (lineKinds.has("screw") ? (lineKinds.has("tie") ? "; screw, wrapped under a " : ": wrapped under a ") + S.screw.name + " screw head" : "") + ".");
+  steps.push("Fix each line in its anchor in the head's side, above the ties" + (lineKinds.has("tie") ? ": tie-in, in one end of the U and out the other, then tied" : "") + (lineKinds.has("screw") ? (lineKinds.has("tie") ? "; screw, wrapped under a " : ": wrapped under a ") + lineScrews + " screw head" : "") + ".");
   steps.push("Lead the lines straight down the socket's side to their motors (mount: later)" + (S.sleeve ? "." : ", each through its notches in the head's edge and the rim's edge."));
   steps.push("Turn the head by hand through its range: it should run smoothly and come back toward centre.");
   return "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Joint assembly</title></head><body><h1>Oval wrist joint assembly</h1><ol>" +
@@ -535,6 +555,11 @@ function restore() {
   try { o = JSON.parse(localStorage.getItem("joint") || "null"); } catch (e) { o = null; }
   if (!o) return;
   const set = (i, v) => { if ($(i).type === "checkbox") $(i).checked = !!v; else $(i).value = v; };
+  for (const old in RENAMED) {
+    if (!(old in o)) continue;
+    for (const i of RENAMED[old]) { o[i] = o[old]; if (o.locks && old in o.locks) o.locks[i] = o.locks[old]; }
+    delete o[old];
+  }
   if (o.version === SAVE_VERSION) {
     for (const i of INPUTS) if (o.locks && o.locks[i] && i in o) { set(i, o[i]); setLock(i, true); }
     if (Array.isArray(o.lines)) LINES = o.lines.map(l => withLocks(l, LINE_F, newLine));
@@ -589,6 +614,28 @@ $("lnadd").addEventListener("click", () => {
   LINES.push(Object.assign(newLine(a), {distance: base.distance, pull: base.pull, speed: base.speed, anchor: base.anchor, locks: Object.assign({}, base.locks, {angle: false})})); drawLists(); refresh();
 });
 $("tieadd").addEventListener("click", () => { TIES.push(newTie(addAt(TIES))); drawLists(); refresh(); });
+/* Fix: add lines (or ties) where a way has none; with none missing, unlock what sizes them */
+const angleOf = r => parseText(r.locks && r.locks.angle ? r.angle : r.angle0 || r.angle, "angle", "fix");
+function fixLines() {
+  const add = J.missingAngles("line", LINES.map(angleOf).filter(Number.isFinite));
+  if (add.length) for (const a of add) LINES.push(newLine(a));
+  else {
+    for (const l of LINES) { l.locks = Object.assign({}, l.locks, {pull: false, speed: false}); l.pull = ""; l.speed = ""; }
+    for (const f of ["ld", "lb", "tfu", "tfd", "tsu", "tsd"]) setLock(f, false);
+  }
+  drawLists(); return refresh();
+}
+function fixTies() {
+  const add = J.missingAngles("tie", TIES.map(angleOf).filter(Number.isFinite));
+  if (add.length) for (const a of add) TIES.push(newTie(a));
+  else {
+    for (const t of TIES) { t.locks = Object.assign({}, t.locks, {span: false}); t.span = ""; }
+    for (const f of ["cd", "slt", "ssp", "sst", "tmod", "tbrk"]) setLock(f, false);
+  }
+  drawLists(); return refresh();
+}
+$("lnfix").addEventListener("click", fixLines);
+$("tiefix").addEventListener("click", fixTies);
 $("play").addEventListener("click", () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; });
 $("reset").addEventListener("click", () => { playing = false; $("play").textContent = "Play"; $("vflex").value = "0"; $("vside").value = "0"; update(); });
 for (const id of ["vflex", "vside", "expl", "fade"]) $(id).addEventListener("input", update);
@@ -603,7 +650,7 @@ try {
 }
 if (THREE_OK && !scene) initModel();
 refresh();
-const api = window.jointPage = {refresh, strength: () => S, built: () => built, stlParts, exportStl, designData, assemblyHtml, setLock,
+const api = window.jointPage = {refresh, fixLines, fixTies, strength: () => S, built: () => built, stlParts, exportStl, designData, assemblyHtml, setLock,
   lists: () => ({lines: LINES, ties: TIES}), setLists: (lines, ties) => { if (lines) LINES = lines.map(l => withLocks(l, LINE_F, newLine)); if (ties) TIES = ties.map(t => withLocks(t, TIE_F, newTie)); drawLists(); return refresh(); }};
 return api;
 }

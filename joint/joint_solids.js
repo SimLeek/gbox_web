@@ -128,8 +128,9 @@ function build(w, S) {
     const sm = JC.sleeveMesh(S, {R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0]});
     sleeve = k(new Manifold(new w.Mesh({numProp: 3, vertProperties: Float32Array.from(sm.positions), triVerts: Uint32Array.from(sm.triangles)})));
     /* a screw's clear hole through the sleeve at each clamp, square to the side */
-    const clear = S.screw.d + 0.3, rr = FA.holeRadius(clear / 2), n = FA.facetsFor(clear / 2), holes = [];
+    const holes = [];
     for (const cl of S.ties) for (const an of [cl.head, cl.base]) {
+      const clear = an.screw.d + 0.3, rr = FA.holeRadius(clear / 2), n = FA.facetsFor(clear / 2);
       holes.push(k(k(k(k(Manifold.cylinder(S.sleeve.t + 3 + Math.max(0, (an.rTop || an.r) - an.r), rr, rr, n)).rotate(V(0, 90, 0))).translate(V(an.r - 1, 0, an.zScrew))).rotate(V(0, 0, an.th * DEG))));
     }
     sleeve = k(Manifold.difference([sleeve].concat(holes)));

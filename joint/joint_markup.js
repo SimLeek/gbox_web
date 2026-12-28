@@ -35,7 +35,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
       <div class="hrow"><button id="stl" type="button" class="go" title="One STL file per part, as made, assembled at centre, in mm. Lines, cords and screws left out">&#x2B07; Download STL</button><span id="stlmsg" class="note"></span></div>
       <div id="stlerr" class="err" hidden></div>
       <div class="row">
-        ${pick("scr", "Screws", "Screw anchors: one size for all, tapped, head flush in a counterbore. Auto: M2 and up, the smallest that holds at the target SF")}
+        ${pick("scr", "Screws", "Screw anchors: tapped, head flush in a counterbore. Unlocked: each its own, M2 and up, the smallest that holds its load at your SF (the biggest shows here). Locked: this size for all")}
       </div>
       <p class="note">TODO: the motor and its pulley, screwed to the socket's tube, set each line's pull and speed.</p>
     </fieldset>
@@ -86,9 +86,16 @@ const html = `<div id="pageerr" class="err" hidden></div>
         ${field("lpull", "Pull", "Out of the socket along the limb. Auto: a one-arm dead hang, 785 N at 37 x 28 mm, scaled by the tube's area", "")}
       </div>
       <div class="row">
-        ${field("ltq", "Torque", "The lines give this at centre, each way, on top of the ties and friction. Auto: a wrist's flexion, 12 N m at 37 x 28 mm, scaled by size cubed", "")}
-        ${field("spf", "Flex speed", "Your turn speed in flex: auto line speeds meet it. 300 deg/s: a wrist in daily tasks", "300 deg/s")}
-        ${field("sps", "Side speed", "Your turn speed to the side. 102 deg/s: a wrist in daily tasks", "102 deg/s")}
+        ${field("tfu", "Torque: flex up", "The lines give this at centre turning flex up, on top of the ties and friction. Auto: a wrist's flexion, 12.2 N m at 37 x 28 mm (Delp 1996), scaled by size cubed", "")}
+        ${field("tfd", "Flex down", "Turning flex down. Auto: a wrist's extension, 7.1 N m at 37 x 28 mm, scaled by size cubed", "")}
+        ${field("tsu", "Side +", "Turning to the side (+). Auto: a wrist's radial pull, 11 N m at 37 x 28 mm, scaled by size cubed", "")}
+        ${field("tsd", "Side -", "Turning to the side (-). Auto: a wrist's ulnar pull, 9.5 N m at 37 x 28 mm, scaled by size cubed", "")}
+      </div>
+      <div class="row">
+        ${field("vfu", "Speed: flex up", "Your turn speed flexing up: auto line speeds meet it. 300 deg/s: a wrist in daily tasks", "300 deg/s")}
+        ${field("vfd", "Flex down", "Flexing down. 300 deg/s: a wrist in daily tasks", "300 deg/s")}
+        ${field("vsu", "Side +", "To the side (+). 102 deg/s: a wrist in daily tasks", "102 deg/s")}
+        ${field("vsd", "Side -", "To the side (-). 102 deg/s: a wrist in daily tasks", "102 deg/s")}
       </div>
       <details><summary>Twist</summary>
         <div class="row">
@@ -105,7 +112,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
       </div>
       <div class="lhead"><span title="Round the limb from the long axis. The line runs on the head's side there, so the oval's radius is its arm">Angle</span><span title="Up the head from the dome's base to the anchor. Empty: auto, just past the ties">Dist</span><span>Pull</span><span>Speed</span><span title="Cut into the head. Tie-in: a U the line goes through and is tied. Screw: wrapped under a flush screw head">Anchor</span><span></span></div>
       <div id="lines" class="list"></div>
-      <button id="lnadd" type="button">+ Line</button>
+      <button id="lnadd" type="button">+ Line</button> <button id="lnfix" type="button" title="Add lines where a way has none; with none missing, unlock the lines' pull and diameter so they size themselves" hidden>Fix</button>
     </fieldset>
     <fieldset id="holdset"><legend>Flex ties</legend>
       <div id="tieerr" class="err" hidden></div>
@@ -131,7 +138,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
       </div>
       <div class="lhead tie"><span title="Cords: each tie's angle. Sleeve: each clamp screw's angle">Angle</span><span class="cordcol" title="Cut into the socket's side and the head's side. Tie-in: a U, tied or printed in place. Screw: clamped under a flush screw head">Anchor</span><span class="cordcol" title="Free cord, socket anchor to head anchor, at rest. Empty: auto, the shortest that stays under its limit, clears the hollow and lets the lines win">Span</span><span></span></div>
       <div id="ties" class="list"></div>
-      <button id="tieadd" type="button">+ Tie</button>
+      <button id="tieadd" type="button">+ Tie</button> <button id="tiefix" type="button" title="Add ties where a side has none; with none missing, unlock the spans and the cord or sleeve sizes so they size themselves" hidden>Fix</button>
     </fieldset>
   </aside>
 </main>

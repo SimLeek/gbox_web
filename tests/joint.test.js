@@ -288,7 +288,8 @@ test("auto loads: a human wrist's push, pull and torque, scaled to the tube (are
   const S = J.design(base(HUMANLIKE)), sc = 36 * 26 / (37 * 28);
   assert.equal(S.loads.push, Math.round(1400 * sc));
   assert.equal(S.loads.pull, Math.round(785 * sc));
-  assert.ok(Math.abs(S.loads.torque - 12 * sc ** 1.5) < 0.06, String(S.loads.torque));
+  /* each way its own: a wrist's flexion, extension, radial and ulnar (Delp 1996) */
+  for (const [w, v] of Object.entries({flexUp: 12.2, flexDown: 7.1, sideUp: 11, sideDown: 9.5})) assert.ok(Math.abs(S.loads.torques[w] - v * sc ** 1.5) < 0.06, w + " " + S.loads.torques[w]);
   assert.deepEqual(S.problems, {shape: [], lines: [], ties: []});
   const sf = re => S.checks.find(c => re.test(c.name)).sf;
   /* each auto size lands on the target, not far past it */
@@ -499,6 +500,58 @@ test("a line too thick for the tube: said, and the parts stay their size", () =>
   assert.ok(S.geo.t <= Math.min(S.geo.a, S.geo.b) + 1e-9 && S.geo.zTop - S.geo.zBot < 300, "wall " + S.geo.t + ", length " + (S.geo.zTop - S.geo.zBot));
   /* auto radii: the lower one fits the rim's edge */
   assert.ok(S.sleeve.rLowAuto && S.sleeve.rLow <= 3);
+});
+
+test("Fix: missing lines and ties are the ones that serve the ways left over", () => {
+  assert.deepEqual(J.missingAngles("line", [0, 90, 180]), [270]);
+  assert.deepEqual(J.missingAngles("line", []).sort((x, y) => x - y), [0, 90, 180, 270], "none: the default");
+  assert.deepEqual(J.missingAngles("line", [0, 90, 180, 270]), []);
+  /* bunched on one side: the other three sides */
+  assert.deepEqual(J.missingAngles("line", [10, 20, 30]).sort((x, y) => x - y), [90, 180, 270]);
+  assert.deepEqual(J.missingAngles("tie", [45, 135, 225]), [315]);
+  assert.deepEqual(J.missingAngles("tie", []).sort((x, y) => x - y), [45, 135, 225, 315]);
+  assert.deepEqual(J.missingAngles("tie", [45, 135, 225, 315]), []);
+});
+
+test("screws: each anchor its own, the smallest that holds its load; one size when you set it", () => {
+  const lines = [0, 90, 180, 270].map(a => ({angle: a, distance: 0, pull: a ? 30 : 400, speed: 50, anchor: "screw"}));
+  const S = J.design(base({lines, ties: [45, 135, 225, 315].map(a => ({angle: a, anchor: "screw", span: 0}))}));
+  const big = S.lines[0].ear.screw, small = S.lines[1].ear.screw;
+  assert.ok(big.d > small.d, big.name + " for 400 N, " + small.name + " for 30 N");
+  assert.equal(S.screw.name, S.screws.map(n => n).sort((x, y) => parseFloat(y.slice(1)) - parseFloat(x.slice(1)))[0]);
+  const T = J.design(base({lines, screw: small.name}));
+  assert.ok(T.lines.every(l => l.ear.screw.name === small.name));
+});
+
+test("page: a saved torque and speeds carry to each way; unlocked screws show the size used", async () => {
+  const saved = {version: 2, locks: {ltq: true, sps: true}, ltq: "5 Nm", sps: "90 deg/s",
+    lines: [0, 90, 180, 270].map(a => ({angle: a + " deg", distance: "", pull: "", speed: "", anchor: "screw", locks: {anchor: true}}))};
+  const {ctx, els} = await page(JSON.stringify(saved));
+  const S = ctx.jointPage.strength();
+  assert.deepEqual(Object.values(S.p.loads.torques), [5, 5, 5, 5]);
+  assert.equal(els.vsu.value, "90 deg/s"); assert.equal(els.vsd.value, "90 deg/s"); assert.equal(els.vfu.value, "300 deg/s");
+  assert.ok(S.screw && els.scr.value === S.screw.name, "screws: " + els.scr.value);
+  assert.ok(!/auto/.test(els.scr.innerHTML));
+});
+
+test("page: Fix adds the missing line, or the default four with none, and the missing tie", async () => {
+  const {ctx, els} = await page();
+  const P = ctx.jointPage, L = () => P.lists().lines.map(l => parseFloat(l.angle0 || l.angle)).sort((x, y) => x - y);
+  P.setLists(P.lists().lines.slice(0, 3), P.lists().ties.slice(0, 3));
+  assert.ok(P.strength().problems.lines.some(t => /can't turn it/.test(t)), JSON.stringify(P.strength().problems));
+  assert.equal(els.lnfix.hidden, false);
+  P.fixLines();
+  assert.deepEqual(L(), [0, 90, 180, 270]);
+  assert.ok(!P.strength().problems.lines.some(t => /can't turn it/.test(t)), JSON.stringify(P.strength().problems.lines));
+  const back = () => P.strength().problems.ties.some(t => /pull it back/.test(t));
+  assert.ok(back() && !els.tiefix.hidden, "three ties: not back from the open side");
+  P.fixTies();
+  assert.ok(!back(), JSON.stringify(P.strength().problems.ties));
+  assert.deepEqual(P.lists().ties.map(t => parseFloat(t.angle0 || t.angle)).sort((x, y) => x - y), [45, 135, 225, 315]);
+  P.setLists([], null);
+  assert.equal(els.lnfix.hidden, false, "no lines: Fix shows");
+  P.fixLines();
+  assert.deepEqual(L(), [0, 90, 180, 270]);
 });
 
 test("page: a cap sets dry PTFE's friction, oiled 0.04, and adds a cap STL", async () => {
