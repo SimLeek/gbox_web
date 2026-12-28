@@ -12,7 +12,7 @@ files for every part. Three gearbox types and a first joint so far:
   cancels the side loads. A screwed box housing, shaft in, shaft out, or a pulley: the
   wire wraps the output shaft in a walled room and leaves by the top, bottom or front.
   An elastomer sleeve on the output gear's teeth, with a lip over its back face.
-- Oval wrist joint: an oval head on a tube end in an oval socket, two ways to turn (flex
+- Oval joint: an oval head on a tube end in an oval socket, two ways to turn (flex
   and side), held in by flex ties and turned by pull lines, each with screw or tie-in
   anchors cut into each part's side, or a screwed-on elastomer sleeve. Checks the lines' torque and speed at every angle, the ties' pull back to centre,
   hold, twist and pitting under your push, pull, twist and torque (by default a human wrist's,

@@ -1,4 +1,4 @@
-/* Joint only: the oval wrist joint's parts as exact solids (lib/kernel.js, manifold-3d),
+/* Joint only: the oval joint's parts as exact solids (lib/kernel.js, manifold-3d),
  * from what joint_calc.js design() returns. Each part is built from primitives joined and
  * cut (CSG), ready to move to OpenCascade later:
  *   head:   the oval tube with its half-ellipsoid dome (one profile turned round z, then

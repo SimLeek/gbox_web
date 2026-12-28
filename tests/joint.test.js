@@ -1,4 +1,4 @@
-/* node --test tests/ : the oval wrist joint (joint/): pivots and lift, the rim and the
+/* node --test tests/ : the oval joint (joint/): pivots and lift, the rim and the
  * spans the auto sizing picks, the lines' torque and speed, Hertz at the socket, the tie-in's
  * hold, the parts as closed solids (manifold-3d, the same version the page loads), and the
  * page mounted from the landing page without a browser. */
@@ -496,7 +496,7 @@ test("page: an old save keeps only what you changed; unlocked boxes and row fiel
 
 test("a line too thick for the tube: said, and the parts stay their size", () => {
   const S = J.design(base({lineDia: 10, hold: "sleeve", tieMat: "Silicone 30A (cast, Elastosil LR 3003/30)", sleeve: {t: 1.5, rLow: null, rUp: null, span: 0}}));
-  assert.ok(S.problems.shape.some(m => /^Anchors need .* mm of wall/.test(m)), JSON.stringify(S.problems.shape));
+  assert.ok(S.problems.shape.some(m => /^Line \d's tie-in needs .* mm of wall/.test(m)), JSON.stringify(S.problems.shape));
   assert.ok(S.geo.t <= Math.min(S.geo.a, S.geo.b) + 1e-9 && S.geo.zTop - S.geo.zBot < 300, "wall " + S.geo.t + ", length " + (S.geo.zTop - S.geo.zBot));
   /* auto radii: the lower one fits the rim's edge */
   assert.ok(S.sleeve.rLowAuto && S.sleeve.rLow <= 3);
@@ -521,17 +521,39 @@ test("screws: each anchor its own, the smallest that holds its load; one size wh
   assert.equal(S.screw.name, S.screws.map(n => n).sort((x, y) => parseFloat(y.slice(1)) - parseFloat(x.slice(1)))[0]);
   const T = J.design(base({lines, screw: small.name}));
   assert.ok(T.lines.every(l => l.ear.screw.name === small.name));
+  /* a row's own size wins, for its anchor only */
+  const own = lines.map((l, i) => (i === 2 ? Object.assign({}, l, {screw: "M6"}) : l));
+  const U = J.design(base({lines: own}));
+  assert.deepEqual(U.lines.map(l => l.ear.screw.name), [big.name, small.name, "M6", small.name]);
 });
 
 test("page: a saved torque and speeds carry to each way; unlocked screws show the size used", async () => {
   const saved = {version: 2, locks: {ltq: true, sps: true}, ltq: "5 Nm", sps: "90 deg/s",
-    lines: [0, 90, 180, 270].map(a => ({angle: a + " deg", distance: "", pull: "", speed: "", anchor: "screw", locks: {anchor: true}}))};
+    lines: [0, 90, 180, 270].map(a => ({angle: a + " deg", distance: "", pull: "", speed: "", anchor: "screw", locks: {anchor: a === 0}}))};
   const {ctx, els} = await page(JSON.stringify(saved));
   const S = ctx.jointPage.strength();
   assert.deepEqual(Object.values(S.p.loads.torques), [5, 5, 5, 5]);
   assert.equal(els.vsu.value, "90 deg/s"); assert.equal(els.vsd.value, "90 deg/s"); assert.equal(els.vfu.value, "300 deg/s");
-  assert.ok(S.screw && els.scr.value === S.screw.name, "screws: " + els.scr.value);
-  assert.ok(!/auto/.test(els.scr.innerHTML));
+  /* a screw from before, with no size, gets the size the design picked, in its own row only */
+  assert.equal(els.ln0k.value, S.lines[0].ear.screw.name);
+  assert.equal(ctx.jointPage.lists().lines[0].anchor, S.lines[0].ear.screw.name);
+  assert.ok(S.lines.slice(1).every(l => l.anchor === "tie" && !l.ear.screw), JSON.stringify(S.lines.map(l => [l.anchor, l.ear.screw && l.ear.screw.name])));
+  const options = (ul, id) => (new RegExp('id="' + id + '"[^>]*>(.*?)</select>').exec(ul.innerHTML) || [])[1] || "";
+  assert.ok(!/auto/.test(options(els.lines, "ln0k")) && /Tie-in/.test(options(els.lines, "ln0k")) && /M3/.test(options(els.lines, "ln0k")));
+});
+
+test("page: a sleeve's clamp rows show their screw and no anchor or span boxes; the old Screws box goes to its rows", async () => {
+  const saved = {version: 2, locks: {hold: true, scr: true}, hold: "sleeve", scr: "M3",
+    ties: [45, 135, 225, 315].map(a => ({angle: a + " deg", anchor: a === 45 ? "screw" : "tie", span: "", locks: {anchor: a === 45}}))};
+  const {ctx, els} = await page(JSON.stringify(saved));
+  const S = ctx.jointPage.strength();
+  assert.ok(S.sleeve);
+  assert.equal(S.ties[0].head.screw.name, "M3", "the old Screws box's size, on the row that had a screw");
+  const options = (ul, id) => (new RegExp('id="' + id + '"[^>]*>(.*?)</select>').exec(ul.innerHTML) || [])[1] || "";
+  assert.ok(!/Tie-in/.test(options(els.ties, "ti1k")) && /M3/.test(options(els.ties, "ti1k")), "clamps: screws only");
+  assert.equal(els.ti1k.value, S.ties[1].head.screw.name);
+  assert.ok(!els.scr, "no Screws box");
+  assert.match(els.ti1out.textContent, /M[0-9.]+$/);
 });
 
 test("page: Fix adds the missing line, or the default four with none, and the missing tie", async () => {

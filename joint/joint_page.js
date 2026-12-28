@@ -1,4 +1,4 @@
-/* Joint only: the oval wrist joint designer's page logic, wired to its own fields
+/* Joint only: the oval joint designer's page logic, wired to its own fields
  * (joint_markup.js). The math is joint_calc.js; the parts are joint_solids.js, built with
  * lib/kernel.js (manifold-3d, loaded on first use). Shared: lib/units.js, materials.js,
  * sleeve.js, screws.js, designer_kit.js, report.js, stl.js.
@@ -21,7 +21,7 @@ const KIND = {wd: "length", dp: "length", dm: "length", t: "length", rim: "lengt
               lpush: "force", lpull: "force", end: "percent", bev: "length", tfu: "torque", tfd: "torque", tsu: "torque", tsd: "torque", vfu: "speed", vfd: "speed", vsu: "speed", vsd: "speed", twm: "plain", tw: "torque", slt: "length", srl: "length", sru: "length", ssp: "length", sst: "percent"};
 const COLS = {angle: "angle", distance: "length", pull: "force", speed: "velocity", span: "length"};
 const UNIT = {};
-const INPUTS = ["wd", "dp", "dm", "t", "rim", "gap", "mat", "make", "tool", "rf", "rs", "cap", "capt", "mu", "oil", "tsf", "ld", "lb", "tmat", "cd", "st", "tmod", "tbrk", "scr", "cover", "lpush", "lpull", "twm", "tw", "hold", "slt", "srl", "sru", "ssp", "sst", "end", "bev", "tfu", "tfd", "tsu", "tsd", "vfu", "vfd", "vsu", "vsd"];
+const INPUTS = ["wd", "dp", "dm", "t", "rim", "gap", "mat", "make", "tool", "rf", "rs", "cap", "capt", "mu", "oil", "tsf", "ld", "lb", "tmat", "cd", "st", "tmod", "tbrk", "cover", "lpush", "lpull", "twm", "tw", "hold", "slt", "srl", "sru", "ssp", "sst", "end", "bev", "tfu", "tfd", "tsu", "tsd", "vfu", "vfd", "vsu", "vsd"];
 /* the four ways at centre: each its torque and speed box */
 const WAY_IDS = {flexUp: ["tfu", "vfu"], flexDown: ["tfd", "vfd"], sideUp: ["tsu", "vsu"], sideDown: ["tsd", "vsd"]};
 /* boxes from before, now one per way */
@@ -31,7 +31,7 @@ const RENAMED = {ltq: ["tfu", "tfd", "tsu", "tsd"], spf: ["vfu", "vfd"], sps: ["
 const LOCK = {};
 for (const i of INPUTS) LOCK[i] = false;
 /* the ones the design fills in when unlocked; the rest go back to their default */
-const AUTO = new Set(["dm", "t", "rim", "tmod", "tbrk", "tw", "ssp", "sst", "cd", "slt", "ld", "end", "bev", "lpush", "lpull", "tfu", "tfd", "tsu", "tsd", "srl", "sru", "lb", "mu", "tmat", "scr"]);
+const AUTO = new Set(["dm", "t", "rim", "tmod", "tbrk", "tw", "ssp", "sst", "cd", "slt", "ld", "end", "bev", "lpush", "lpull", "tfu", "tfd", "tsu", "tsd", "srl", "sru", "lb", "mu", "tmat"]);
 const DEFAULT_VAL = {};
 /* each hold's own default material: Pebax cord, or the softest silicone for a sleeve */
 const HOLD_MAT = {cords: "Pebax 2533 (77A)", sleeve: "Silicone 30A (cast, Elastosil LR 3003/30)"};
@@ -46,7 +46,6 @@ function applyDefaults() {
     if (LOCK[i] || !(i in DEFAULT_VAL)) continue;
     if (i === "mu") $("mu").value = String(J.frictionOf($("cap").value, $("oil").checked));
     else if (i === "tmat") $("tmat").value = HOLD_MAT[$("hold").value === "sleeve" ? "sleeve" : "cords"];
-    else if (i === "scr") continue;
     else if (AUTO.has(i)) continue;
     else if ($(i).type === "checkbox") $(i).checked = DEFAULT_VAL[i];
     else $(i).value = DEFAULT_VAL[i];
@@ -92,15 +91,25 @@ const withLocks = (r, fields, make) => {
 };
 let LINES = DEFAULT_LINES(), TIES = DEFAULT_TIES();
 const opt = (v, t, sel) => '<option value="' + esc(v) + '"' + (sel ? " selected" : "") + ">" + esc(t) + "</option>";
-const anchorSelect = (id, v) => '<select id="' + id + '" aria-label="Anchor">' + opt("tie", "Tie-in", v === "tie") + opt("screw", "Screw", v === "screw") + "</select>";
+/* an anchor: a tie-in, or a screw of a size (a sleeve's clamps: screws only). From before, "screw"
+ * with no size: the design's size fills it in */
+const anchorSelect = (id, v, screwsOnly) => '<select id="' + id + '" aria-label="Anchor">' + (screwsOnly ? "" : opt("tie", "Tie-in", v === "tie")) +
+  SC.SCREWS.map(sz => opt(sz.name, sz.name, v === sz.name)).join("") + "</select>";
+/* a row's anchor for the design: unlocked, a tie-in (a clamp: the smallest screw that holds) */
+const anchorOf = row => {
+  const k = row.locks || {};
+  if (!k.anchor || row.anchor === "tie") return {anchor: "tie"};
+  return SC.screwNamed(row.anchor) ? {anchor: "screw", screw: row.anchor} : {anchor: "screw"};
+};
 const rowLock = (id, on) => '<button type="button" class="lock" id="' + id + '" aria-pressed="' + (on ? "true" : "false") + '" aria-label="' + (on ? "Locked" : "Auto") + '" title="' + (on ? "Locked" : "Auto") + '">' + (on ? "&#x1F512;" : "&#x1F513;") + "</button>";
-const cell = (id, v, label, on) => '<span class="lk"><input id="' + id + '" type="text" value="' + esc(v) + '" aria-label="' + label + '" inputmode="decimal">' + rowLock(id + "L", on) + "</span>";
-const anchorCell = (id, v, on) => '<span class="lk">' + anchorSelect(id, v) + rowLock(id + "L", on) + "</span>";
+const cell = (id, v, label, on, cls) => '<span class="lk' + (cls ? " " + cls : "") + '"><input id="' + id + '" type="text" value="' + esc(v) + '" aria-label="' + label + '" inputmode="decimal">' + rowLock(id + "L", on) + "</span>";
+const anchorCell = (id, v, on, screwsOnly) => '<span class="lk">' + anchorSelect(id, v, screwsOnly) + rowLock(id + "L", on) + "</span>";
 function drawLists() {
+  const sleeveMode = $("hold").value === "sleeve";
   $("lines").innerHTML = LINES.map((l, i) => '<div class="lrow">' + cell("ln" + i + "a", l.angle, "Angle", l.locks.angle) + cell("ln" + i + "y", l.distance, "Distance", l.locks.distance) +
     cell("ln" + i + "f", l.pull, "Pull", l.locks.pull) + cell("ln" + i + "v", l.speed, "Speed", l.locks.speed) + anchorCell("ln" + i + "k", l.anchor, l.locks.anchor) +
     '<button type="button" id="ln' + i + 'del" aria-label="Remove line ' + (i + 1) + '" title="Remove">&times;</button></div><div class="lout" id="ln' + i + 'out"></div>').join("");
-  $("ties").innerHTML = TIES.map((t, j) => '<div class="lrow tie">' + cell("ti" + j + "a", t.angle, "Angle", t.locks.angle) + anchorCell("ti" + j + "k", t.anchor, t.locks.anchor) + cell("ti" + j + "s", t.span, "Span", t.locks.span) +
+  $("ties").innerHTML = TIES.map((t, j) => '<div class="lrow tie">' + cell("ti" + j + "a", t.angle, "Angle", t.locks.angle) + anchorCell("ti" + j + "k", t.anchor, t.locks.anchor, sleeveMode) + cell("ti" + j + "s", t.span, "Span", t.locks.span, "spancell") +
     '<button type="button" id="ti' + j + 'del" aria-label="Remove tie ' + (j + 1) + '" title="Remove">&times;</button></div><div class="lout" id="ti' + j + 'out"></div>').join("");
   /* a value set locks its field; its lock toggles it (unlocked: back to auto or the row's default) */
   const wire = (row, id, f) => {
@@ -137,8 +146,6 @@ function fillSelects() {
   $("cap").value = "none";
   $("tmat").innerHTML = Object.keys(SL.SLEEVE_MATERIALS).map(n => opt(n, n + (SL.SLEEVE_MATERIALS[n].est.length ? " (est.)" : ""))).join("");
   $("tmat").value = SL.DEFAULT_SLEEVE;
-  /* (blank: no screw anchors) */
-  $("scr").innerHTML = '<option value=""></option>' + SC.SCREWS.map(s => opt(s.name, s.name)).join("");
   if (!$("make").value) $("make").value = "print";
 }
 
@@ -165,7 +172,7 @@ function inputs() {
   const lines = [];
   LINES.forEach((l, i) => {
     const k = l.locks || {};
-    const r = {row: i, anchor: k.anchor && l.anchor === "screw" ? "screw" : "tie"};
+    const r = Object.assign({row: i}, anchorOf(l));
     for (const f of ["angle", "distance", "pull", "speed"]) r[f] = f === "angle" ? parseText(k.angle ? l.angle : l.angle0 || l.angle, COLS[f], "ln." + f) : k[f] ? parseText(l[f], COLS[f], "ln." + f) : undefined;
     if (r.distance === undefined) r.distance = 0;
     /* pull and speed left empty: auto */
@@ -210,7 +217,7 @@ function inputs() {
     const bad = !Number.isFinite(angle) || span === null || (span !== undefined && !(span > 0));
     for (const k of ["a", "s"]) { const e = $("ti" + j + k); if (e) e.classList.toggle("badin", bad); }
     if (bad) tieErr.push("Tie " + (j + 1) + ": angle a number, span over 0 mm or empty.");
-    else ties.push({row: j, angle, anchor: k.anchor && t.anchor === "screw" ? "screw" : "tie", span: span > 0 ? span : 0});
+    else ties.push(Object.assign({row: j, angle, span: span > 0 ? span : 0}, anchorOf(t)));
   });
   if (!ties.length) tieErr.push("At least one tie holds the head in.");
   bar("shapeerr", shape); bar("motionerr", motion); bar("lnerr", lnErr); bar("tieerr", tieErr); bar("loaderr", loadErr);
@@ -218,7 +225,7 @@ function inputs() {
   const p = {width, depth, dome: dome > 0 ? dome : 0, wall: wall > 0 ? wall : 0, rim: rim > 0 ? rim : 0, gap: ge0(gap) ? gap : 0.2, cap: capName !== "none" ? {name: capName, t: capT} : null,
              mat: $("mat").value, make: {method: $("make").value, tool: tool > 0 ? tool : 0.4}, target, flexRange, sideRange, mu: ge0(mu) ? mu : 0.04,
              lines, lineDia, lineBreak: lineBreak > 0 ? lineBreak : 0, ties, tieMat: $("tmat").value, tieE: tieE > 0 ? tieE : 0, tieUts: tieUts > 0 ? tieUts : 0,
-             cordDia, stretch: (ge0(stretch) ? stretch : 10) / 100, screw: LOCK.scr ? $("scr").value || null : null, cover: !!$("cover").checked,
+             cordDia, stretch: (ge0(stretch) ? stretch : 10) / 100, cover: !!$("cover").checked,
              hold, sleeve: hold === "sleeve" ? {t: slt, rLow: srl, rUp: sru, span: ssp > 0 ? ssp : 0, stretch: LOCK.sst && ge0(sst) ? sst / 100 : null} : null,
              end: end > 0 ? end / 100 : null, bevel: ge0(bev) ? bev : null, loads: {push: ge0(push) ? push : null, pull: ge0(pull) ? pull : null, twist: twist > 0 ? twist : 0, twistMult: ge0(twistMult) ? twistMult : 1,
                torques: Object.fromEntries(Object.keys(torques).map(w => [w, ge0(torques[w]) ? torques[w] : null])),
@@ -256,19 +263,22 @@ function sizeDesign() {
     if (!k.pull) fill("ln" + l.row + "f", UN.format(l.pull, "force", "N", 4));
     if (!k.speed) fill("ln" + l.row + "v", UN.format(l.speed, "velocity", "mm/s", 3));
     if (!k.anchor) fill("ln" + l.row + "k", "tie");
+    else if (row.anchor === "screw" && l.ear.screw) fill("ln" + l.row + "k", row.anchor = l.ear.screw.name);
   }
   for (const t of S.ties) {
     const row = TIES[t.j], k = (row && row.locks) || {};
     if (!row) continue;
     if (!k.angle) fill("ti" + t.j + "a", row.angle0 || row.angle);
-    if (!k.anchor) fill("ti" + t.j + "k", "tie");
+    /* (a clamp shows its screw; a cord's anchor from before, "screw", gets its size) */
+    const own = t.head && t.head.screw ? t.head.screw.name : "tie";
+    if (!k.anchor || S.sleeve) fill("ti" + t.j + "k", S.sleeve ? own : "tie");
+    else if (row.anchor === "screw") fill("ti" + t.j + "k", row.anchor = own);
     if (!k.span && !S.sleeve) fill("ti" + t.j + "s", UN.format(t.L0, "length", "mm", 3));
   }
   if (S.sleeve && !LOCK.srl) show("srl", S.sleeve.rLow);
   if (S.sleeve && !LOCK.sru) show("sru", S.sleeve.rUp);
   if (!LOCK.lb) $("lb").value = S.p.lineBreak > 0 ? UN.format(S.p.lineBreak, "force", "N", 4) : "";
   for (const w in WAY_IDS) if (!LOCK[WAY_IDS[w][0]]) show(WAY_IDS[w][0], S.loads.torques[w]);
-  if (!LOCK.scr) $("scr").value = S.screw ? S.screw.name : "";
   /* the Fix buttons: shown where the lines can't turn it or the ties don't bring it back */
   $("lnfix").hidden = S.lines.length > 0 && !S.problems.lines.some(t => /can't turn it/.test(t));
   $("tiefix").hidden = !S.problems.ties.some(t => /pull it back/.test(t));
@@ -289,7 +299,7 @@ function renderLists() {
   if (!S) return;
   for (const r of S.lines) {
     const o = $("ln" + r.row + "out");
-    if (o) o.textContent = "at " + fx(r.distance) + " mm" + (r.auto ? " (auto)" : "") + ", arm " + fx(r.offset) + " mm: " + Nm(r.torque) + ", " + UN.fmt(r.rpm, 3) + " rpm at centre";
+    if (o) o.textContent = "at " + fx(r.distance) + " mm" + (r.auto ? " (auto)" : "") + ", arm " + fx(r.offset) + " mm: " + Nm(r.torque) + ", " + UN.fmt(r.rpm, 3) + " rpm at centre" + (r.ear && r.ear.screw ? ", " + r.ear.screw.name + " screw" : "");
   }
   for (const t of S.ties) {
     const o = $("ti" + t.j + "out");
@@ -517,7 +527,7 @@ function assemblyHtml() {
   steps.push("Fix each line in its anchor in the head's side, above the ties" + (lineKinds.has("tie") ? ": tie-in, in one end of the U and out the other, then tied" : "") + (lineKinds.has("screw") ? (lineKinds.has("tie") ? "; screw, wrapped under a " : ": wrapped under a ") + lineScrews + " screw head" : "") + ".");
   steps.push("Lead the lines straight down the socket's side to their motors (mount: later)" + (S.sleeve ? "." : ", each through its notches in the head's edge and the rim's edge."));
   steps.push("Turn the head by hand through its range: it should run smoothly and come back toward centre.");
-  return "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Joint assembly</title></head><body><h1>Oval wrist joint assembly</h1><ol>" +
+  return "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Joint assembly</title></head><body><h1>Oval joint assembly</h1><ol>" +
     steps.map(s => "<li>" + s + "</li>").join("") + "</ol></body></html>\n";
 }
 function exportStl() {
@@ -578,6 +588,9 @@ function restore() {
     if (Array.isArray(o.lines)) LINES = o.lines.map(l => withLocks(strip(l), LINE_F, newLine));
     if (Array.isArray(o.ties)) TIES = o.ties.map(t => withLocks(t, TIE_F, newTie));
   }
+  /* the one Screws box from before: its size goes to each row anchored by a screw */
+  const oldScr = typeof o.scr === "string" && SC.screwNamed(o.scr) && !(o.locks && o.locks.scr === false) ? o.scr : null;
+  if (oldScr) for (const r of LINES.concat(TIES)) if (r.locks && r.locks.anchor && r.anchor === "screw") r.anchor = oldScr;
   if (o.units) Object.assign(UNIT, o.units);
 }
 function refresh() {
@@ -604,7 +617,7 @@ for (const id of INPUTS) if ($(id)) $(id).addEventListener("change", () => {
     const other = $("hold").value === "sleeve" ? "cords" : "sleeve";
     /* a material kept from the other hold, its own default, follows the hold */
     if ($("tmat").value === HOLD_MAT[other]) { setLock("tmat", false); setLock("tmod", false); setLock("tbrk", false); }
-    holdClass();
+    holdClass(); drawLists();
   }
   refresh();
 });

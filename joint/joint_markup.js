@@ -1,4 +1,4 @@
-/* Joint only: the oval wrist joint designer's markup (the oval, its motion, the pull lines
+/* Joint only: the oval joint designer's markup (the oval, its motion, the pull lines
  * and flex ties). Its style is lib/designer_style.js, as the gearbox designers', plus the
  * two lists' rows. joint_page.js puts both in a shadow root and draws the list rows. */
 "use strict";
@@ -12,7 +12,7 @@ const check = (id, label, tip, on) => '<label class="chk' + (tip ? ' tip" title=
 const html = `<div id="pageerr" class="err" hidden></div>
 <header class="band"><div class="wrap">
   <div>
-    <h1>Oval wrist joint</h1>
+    <h1>Oval joint</h1>
     <p class="sub">Drag to orbit, scroll to zoom.</p>
   </div>
   <div class="slab" title="Most torque the lines give at centre, flex"><b id="bigt">-</b><span>flex torque</span></div>
@@ -34,9 +34,6 @@ const html = `<div id="pageerr" class="err" hidden></div>
     <fieldset style="margin-top:12px"><legend>STL</legend>
       <div class="hrow"><button id="stl" type="button" class="go" title="One STL file per part, as made, assembled at centre, in mm. Lines, cords and screws left out">&#x2B07; Download STL</button><span id="stlmsg" class="note"></span></div>
       <div id="stlerr" class="err" hidden></div>
-      <div class="row">
-        ${pick("scr", "Screws", "Screw anchors: tapped, head flush in a counterbore. Unlocked: each its own, M2 and up, the smallest that holds its load at your SF (the biggest shows here). Locked: this size for all")}
-      </div>
       <p class="note">TODO: the motor and its pulley, screwed to the socket's tube, set each line's pull and speed.</p>
     </fieldset>
   </div>
@@ -104,13 +101,17 @@ const html = `<div id="pageerr" class="err" hidden></div>
         </div>
       </details>
     </fieldset>
+  </aside>
+</main>
+<!-- the lists: the whole page wide, for their many boxes -->
+<section class="band lists">
     <fieldset><legend>Pull lines</legend>
       <div id="lnerr" class="err" hidden></div>
       <div class="row">
         ${field("ld", "Line &#x2300;", "Line diameter; holes are 0.4 mm over. Auto: braided UHMWPE for the strongest line's pull at your SF, about 1000 MPa on its nominal size (an estimate)", "")}
         ${field("lb", "Line break", "Your line's rated break, for its SF (15 kg braid ~ 147 N). Auto: estimated for an auto line, else not checked", "")}
       </div>
-      <div class="lhead"><span title="Round the limb from the long axis. The line runs on the head's side there, so the oval's radius is its arm">Angle</span><span title="Up the head from the dome's base to the anchor. Empty: auto, just past the ties">Dist</span><span>Pull</span><span>Speed</span><span title="Cut into the head. Tie-in: a U the line goes through and is tied. Screw: wrapped under a flush screw head">Anchor</span><span></span></div>
+      <div class="lhead"><span title="Round the limb from the long axis. The line runs on the head's side there, so the oval's radius is its arm">Angle</span><span title="Up the head from the dome's base to the anchor. Empty: auto, just past the ties">Dist</span><span>Pull</span><span>Speed</span><span title="Cut into the head. Tie-in: a U the line goes through and is tied. Or a screw of that size, tapped, the line wrapped under its head, flush in a counterbore. Unlocked: tie-in">Anchor</span><span></span></div>
       <div id="lines" class="list"></div>
       <button id="lnadd" type="button">+ Line</button> <button id="lnfix" type="button" title="Add lines where a way has none; with none missing, unlock the lines' pull and diameter so they size themselves" hidden>Fix</button>
     </fieldset>
@@ -136,12 +137,11 @@ const html = `<div id="pageerr" class="err" hidden></div>
         ${field("tmod", "Modulus", "Auto: the material's", "")}
         ${field("tbrk", "Break", "Break stress. Auto: the material's", "")}
       </div>
-      <div class="lhead tie"><span title="Cords: each tie's angle. Sleeve: each clamp screw's angle">Angle</span><span class="cordcol" title="Cut into the socket's side and the head's side. Tie-in: a U, tied or printed in place. Screw: clamped under a flush screw head">Anchor</span><span class="cordcol" title="Free cord, socket anchor to head anchor, at rest. Empty: auto, the shortest that stays under its limit, clears the hollow and lets the lines win">Span</span><span></span></div>
+      <div class="lhead tie"><span title="Cords: each tie's angle. Sleeve: each clamp screw's angle">Angle</span><span title="Cut into the socket's side and the head's side. Tie-in: a U, tied or printed in place. Or a screw of that size, the cord clamped under its flush head. Sleeve: each clamp's screw. Unlocked: tie-in, or for a clamp the smallest screw that holds its share at your SF">Anchor</span><span class="cordcol" title="Free cord, socket anchor to head anchor, at rest. Empty: auto, the shortest that stays under its limit, clears the hollow and lets the lines win">Span</span><span></span></div>
       <div id="ties" class="list"></div>
       <button id="tieadd" type="button">+ Tie</button> <button id="tiefix" type="button" title="Add ties where a side has none; with none missing, unlock the spans and the cord or sleeve sizes so they size themselves" hidden>Fix</button>
     </fieldset>
-  </aside>
-</main>
+</section>
 <section class="band"><div class="lower">
   <div>
     <h2>Motion</h2>
@@ -159,13 +159,15 @@ const LIST_CSS = `
 .lhead{font-size:13px;color:var(--soft)}.lhead span{text-decoration:underline dotted;text-underline-offset:3px}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px}
 #holdset.sleeve .cordonly,#holdset:not(.sleeve) .sleeveonly{display:none}
-#holdset.sleeve .lrow.tie select,#holdset.sleeve .lrow.tie input[id$="s"],#holdset.sleeve .cordcol{visibility:hidden}
+#holdset.sleeve .lrow.tie .spancell,#holdset.sleeve .cordcol{visibility:hidden}
 .lhead.tie,.lrow.tie{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr) 44px}
 .lrow input,.lrow select{padding:6px 4px;font-size:14px}
 .lrow button{padding:0;font-size:20px;line-height:1}
 .lrow .lk{grid-template-columns:minmax(0,1fr) auto;gap:1px}.lrow button.lock{min-width:24px;font-size:12px;padding:2px}
 .lout{font-size:13px;color:var(--soft);margin:-2px 0 6px}
-.list{display:grid;gap:2px}`;
+.list{display:grid;gap:2px}
+.band.lists{display:grid;gap:12px;padding-block:12px 0}
+.band.lists fieldset{margin:0}`;
 const style = root.gbox && root.gbox.designerStyle ? root.gbox.designerStyle : require("../lib/designer_style.js");
 const api = {css: style.css + LIST_CSS, html};
 root.gbox = root.gbox || {};

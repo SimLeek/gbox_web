@@ -1,4 +1,4 @@
-/* Joint only: the oval wrist joint's math. An oval head (half an ellipsoid on the end of
+/* Joint only: the oval joint's math. An oval head (half an ellipsoid on the end of
  * an oval tube, the hand side) turns in an oval socket (the forearm side), held in by flex
  * ties (elastomer cords) and turned by pull lines from a motor's pulley. No DOM, no three.js,
  * so node tests can load it; joint_solids.js builds the parts from what design() returns.
@@ -467,7 +467,7 @@ function designOne(p) {
   const rowOf = (t, j) => (t.row !== undefined ? t.row : j);
   let ties, clamps = [];
   if (sleeve) {
-    clamps = p.ties.map((t, j) => ({j: rowOf(t, j), th: t.angle * DEG, anchor: "clamp", span: sleeve.span}));
+    clamps = p.ties.map((t, j) => ({j: rowOf(t, j), th: t.angle * DEG, anchor: "clamp", span: sleeve.span, screw: t.screw || null}));
     ties = [];
     for (let k = 0; k < FIBERS; k++) {
       const th = 2 * Math.PI * k / FIBERS;
@@ -505,7 +505,7 @@ function designOne(p) {
   const engageOf = s => 2 * s.d;
   const screwSf = (s, P) => Math.min(SC.SHEAR_OF_YIELD * SC.STEEL_YIELD * s.As * 1e-6 / P, yieldPa * s.d * engageOf(s) * 1e-6 / P);
   const named = p.screw ? SC.screwNamed(p.screw) : null;
-  const screwFor = P => named || SC.SCREWS.find(sz => sz.d >= 2 && screwSf(sz, P * target) >= 1) || SC.SCREWS[SC.SCREWS.length - 1];
+  const screwFor = (P, own) => (own && SC.screwNamed(own)) || named || SC.SCREWS.find(sz => sz.d >= 2 && screwSf(sz, P * target) >= 1) || SC.SCREWS[SC.SCREWS.length - 1];
   /* the screw's head and the line or cord under it sit flush, in a counterbore */
   const cbDia = sz => SC.counterboreDiameter(sz), cbDepth = (sz, cord) => SC.counterboreDepth(sz) + cord;
   /* a tie-in U: one round arc, a half circle of radius R (to the hole's centre) from the
@@ -527,7 +527,7 @@ function designOne(p) {
    * from above, going down. A U's legs go in square to the side, one past the other along
    * the limb, joined by a tunnel along the limb inside the wall; a screw goes in square to
    * the side, its head in a counterbore */
-  function sideAnchor(part, kind, th, zf, dh, cord, P) {
+  function sideAnchor(part, kind, th, zf, dh, cord, P, own) {
     /* on a bevel a screw's head sits on a flat seat cut square to it, as deep as the side's
      * lowest under the head (top: its highest) */
     const seatOf = (z, d) => { let lo = Infinity, hi = 0; for (let k = 0; k <= 8; k++) { const v = sideR(part, th, z - d / 2 + d * k / 8); lo = Math.min(lo, v); hi = Math.max(hi, v); } return {r: lo, top: hi}; };
@@ -535,7 +535,7 @@ function designOne(p) {
     let zFar, r = sideR(part, th, zf);
     if (kind === "clamp") {
       /* a sleeve's clamp: a tapped hole square to the side, the screw through the sleeve */
-      const sz = screwFor(P), cbd = cbDia(sz), zc0 = zf + dir * cbd / 2, st = seatOf(zc0, cbd);
+      const sz = screwFor(P, own), cbd = cbDia(sz), zc0 = zf + dir * cbd / 2, st = seatOf(zc0, cbd);
       r = st.r;
       if (st.top > r + 0.05) out.holes.push({axis: "u", u0: r, u1: st.top + 1, v: 0, z: zc0, d: cbd});
       out.rTop = st.top;
@@ -543,7 +543,7 @@ function designOne(p) {
       zFar = zf + dir * cbd;
       Object.assign(out, {depth: engageOf(sz) + 0.5, half: cbd / 2 + edge, capacity: screwSf(sz, 1), screw: sz, zScrew: zc0});
     } else if (kind === "screw") {
-      const sz = screwFor(P), cbd = cbDia(sz), cbz = cbDepth(sz, cord), zc0 = zf + dir * cbd / 2, st = seatOf(zc0, cbd);
+      const sz = screwFor(P, own), cbd = cbDia(sz), cbz = cbDepth(sz, cord), zc0 = zf + dir * cbd / 2, st = seatOf(zc0, cbd);
       r = st.r;
       out.holes.push({axis: "u", u0: r - cbz, u1: st.top + 1, v: 0, z: zc0, d: cbd});
       out.holes.push({axis: "u", u0: r - cbz - engageOf(sz) - 0.5, u1: r - cbz + 0.01, v: 0, z: zc0, d: sz.tap});
@@ -614,14 +614,19 @@ function designOne(p) {
   const wallSf = w => Math.min(tubeSf(a, b, w), tubeSf(ta, tb, w));
   let t = p.wall > 0 ? p.wall : smallest(w => wallSf(w) >= target, tmin, Math.min(a, b, ta, tb), 0.01);
   if (t === null) t = Math.min(a, b, ta, tb);
-  const deepest = Math.max(0, ...lines.map(l => sideAnchor("head", l.anchor, l.th, 0, dhL, p.lineDia, l.pull).depth),
-    ...anchored.map(tt => sideAnchor("head", tt.anchor, tt.th, 0, dhF, cordDia, loadOf(tt)).depth));
+  /* the deepest anchor, and whose it is (named if it can't fit) */
+  const depths = lines.map(l => ({an: sideAnchor("head", l.anchor, l.th, 0, dhL, p.lineDia, l.pull, l.screw), name: "Line " + (l.i + 1)}))
+    .concat(anchored.map(tt => ({an: sideAnchor("head", tt.anchor, tt.th, 0, dhF, cordDia, loadOf(tt), tt.screw), name: (sleeve ? "Clamp " : "Tie ") + (tt.j + 1)})));
+  const deepAt = depths.reduce((w, d) => (!w || d.an.depth > w.an.depth ? d : w), null), deepest = deepAt ? Math.max(0, deepAt.an.depth) : 0;
   const holesNeed = deepest > 0 ? deepest + floorMin : 0;
   /* (no more than solid: past that the anchors don't fit, and that's said) */
   const solidT = Math.min(a, b, ta, tb);
   if (!(p.wall > 0)) t = Math.min(solidT, Math.ceil(Math.max(t, holesNeed) * 100 - 1e-9) / 100);
   else if (p.wall < holesNeed - 1e-9) problems.shape.push("Wall " + fx(p.wall) + " mm is too thin for the anchors: at least " + fx(Math.ceil(holesNeed * 100) / 100) + " mm, or unlock it.");
-  if (holesNeed > solidT + 1e-9) problems.shape.push("Anchors need " + fx(Math.ceil(holesNeed * 100) / 100) + " mm of wall, more than the " + fx(solidT) + " mm tube holds solid: a thinner line or cord, screw anchors, or a bigger oval.");
+  if (holesNeed > solidT + 1e-9) {
+    const an = deepAt.an, what = an.screw ? "'s " + an.screw.name + " screw" : "'s tie-in";
+    problems.shape.push(deepAt.name + what + " needs " + fx(Math.ceil(holesNeed * 100) / 100) + " mm of wall, more than the " + fx(solidT) + " mm tube holds solid: " + (an.screw ? "a smaller screw or a tie-in" : "a thinner line or cord, or a screw") + ", less pull, or a bigger oval.");
+  }
   g.t = t; g.Ao = a; g.Bo = b;
   /* a wall that leaves under a floor's worth of bore makes the head solid */
   g.headSolid = t >= Math.min(a, b, ta, tb) - floorMin;
@@ -817,8 +822,8 @@ function designOne(p) {
   const setTie = (tt, e) => {
     tt.e = e; tt.L0 = cordLength(IDENTITY, tt, e); tt.Lf = tt.L0 / (1 + pre); tt.k = E * tt.area * 1e-6 / tt.Lf;
     if (tt.fiber) return;
-    tt.head = sideAnchor("head", tt.anchor, tt.th, c + e, dhF, cordDia, loadOf(tt));
-    tt.base = sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, cordDia, loadOf(tt));
+    tt.head = sideAnchor("head", tt.anchor, tt.th, c + e, dhF, cordDia, loadOf(tt), tt.screw);
+    tt.base = sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, cordDia, loadOf(tt), tt.screw);
   };
   const placeClamps = e => {
     for (const cl of clamps) { setTie(cl, e); cl.k = 0; }
@@ -833,7 +838,7 @@ function designOne(p) {
     for (const T of posed) if (k * (cordLength(T, tt, e) - Lf) > tt.allow) return false;
     return true;
   };
-  const fits = (tt, e) => sockFits(sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, cordDia, loadOf(tt)));
+  const fits = (tt, e) => sockFits(sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, cordDia, loadOf(tt), tt.screw));
   const e0 = Math.max(edgeOf(dhF), cordDia, sleeve ? Math.max(rimRound(sleeve), sleeve.rUp) : 0), eMax = 20 * Math.max(a, b, c) + 100;
   /* one reach for a group (a cord alone, or the sleeve's strips with its clamps) */
   /* a sleeve's head end, at reach x, has to stay out of the socket's mouth at every pose,
@@ -966,7 +971,7 @@ function designOne(p) {
     for (const l of lines) {
       const zf = l.auto ? Math.ceil((tieTop + edgeOf(dhL)) * 10 - 1e-9) / 10 : c + l.distance;
       l.zA = zf; l.distance = zf - c;
-      l.ear = sideAnchor("head", l.anchor, l.th, zf, dhL, p.lineDia, l.pull);
+      l.ear = sideAnchor("head", l.anchor, l.th, zf, dhL, p.lineDia, l.pull, l.screw);
     }
     lineOffsets(l => sideR("head", l.th, l.zA));
     return tieTop;
