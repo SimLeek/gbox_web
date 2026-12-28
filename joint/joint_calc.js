@@ -37,6 +37,8 @@
  * Sleeve (instead of cords): one elastomer tube over the joint, screwed to each part's side
  * at the list's angles. Taken as FIBERS strips round the oval for pull, plus Bredt shear for
  * twist. The rim's outer edge is rounded so it wraps it. Its shape: see sleeveSurface.
+ * Stretched at rest enough that no side goes slack at the range's edge (auto), so it never
+ * folds out; sleeveBulge measures any fold left.
  *
  * Paths: a line or cord runs straight, or, where straight would cut through a part as the
  * joint turns, wraps over the head's edge (where its side meets the dome) or the rim's outer
@@ -210,7 +212,21 @@ function ovalRing(A, B, t) {
 }
 
 /* ---------- design ---------- */
+/* a sleeve's stretch, unless you set it: the least that keeps every side of it taut at the
+ * range's edge, so it never goes slack and folds. Found at the reach it gets with none, then
+ * set (more stretch only lengthens the reach, which needs less) */
 function design(p) {
+  const set = (p.sleeve || {}).stretch;
+  if (p.hold === "sleeve" && !(typeof set === "number" && set >= 0)) {
+    const S0 = designOne(Object.assign({}, p, {sleeve: Object.assign({}, p.sleeve, {stretch: 0}), needOnly: true}));
+    if (!S0.sleeve) return S0;
+    const S = designOne(Object.assign({}, p, {sleeve: Object.assign({}, p.sleeve, {stretch: S0.sleeve.need})}));
+    if (S.sleeve) S.sleeve.auto = true;
+    return S;
+  }
+  return designOne(p);
+}
+function designOne(p) {
   const problems = {shape: [], lines: [], ties: []}, flags = [];
   const mat = MA.resolve(p.mat), yieldPa = mat.bendAllow / MA.BEND_OF_YIELD, tauPa = SC.SHEAR_OF_YIELD * yieldPa, target = p.target;
   const tmin = Math.max(MT.smallestWallOf({make: p.make}), 1);
@@ -221,13 +237,14 @@ function design(p) {
   if (!(c > 0) || !(a > 0) || !(b > 0)) { problems.shape.push("Width, depth and dome: over 0 mm."); return {problems, flags, ok: false}; }
   const dhL = p.lineDia + HOLE_EXTRA, dhF = p.cordDia + HOLE_EXTRA;
   const tieMat = SL.resolveSleeve(p.tieMat), E = p.tieE > 0 ? p.tieE : tieMat.E, uts = p.tieUts > 0 ? p.tieUts : tieMat.uts;
-  const pre = p.stretch;
+  const sleeveIn = p.hold === "sleeve" ? Object.assign({t: 1.5, rLow: 3, rUp: 3, span: 0, stretch: 0}, p.sleeve || {}) : null;
+  const pre = sleeveIn ? sleeveIn.stretch : p.stretch;
   const lines = p.lines.map((l, i) => Object.assign({}, l, {i: l.row !== undefined ? l.row : i, th: l.angle * DEG}));
   const loads = Object.assign({push: 0, pull: 0, twist: 0, twistMult: 1}, p.loads || {});
   /* holding: cords, each a tie of its own; or a sleeve (an elastomer tube over the joint),
    * taken as FIBERS strips round the oval, each its share of the sleeve's section, all with
    * one reach, clamped to each part by a screw at each of the list's angles */
-  const sleeve = p.hold === "sleeve" ? Object.assign({t: 1.5, rLow: 3, rUp: 3, span: 0}, p.sleeve || {}) : null;
+  const sleeve = sleeveIn;
   const rowOf = (t, j) => (t.row !== undefined ? t.row : j);
   let ties, clamps = [];
   if (sleeve) {
@@ -494,9 +511,20 @@ function design(p) {
     return e;
   };
   if (sleeve) {
+    sleeve.span0 = c - hs;
     const e = reachOf(ties, clamps, sleeve.span, "Sleeve", "sleeve");
     for (const tt of ties) setTie(tt, e);
     placeClamps(e);
+    /* the stretch it needs: the taut length of each side at the range's edge against its rest
+     * length; less than that and a side goes slack and folds out */
+    let shortest = Infinity;
+    posed.forEach((T, i) => { if (poses[i].edge) for (let j = 0; j < SLACK_COLS; j++) shortest = Math.min(shortest, sleeveTaut({geo: g, sleeve}, T, 2 * Math.PI * j / SLACK_COLS, 24).L); });
+    sleeve.need = Math.ceil(Math.max(0, (2 * e + sleeve.span0) / shortest - 1) * 100 - 1e-9) / 100;
+    if (p.needOnly) return {sleeve, problems, flags, ok: false};
+    /* how far it bulges at the range's edge (see sleeveBulge) */
+    sleeve.bulge = {mm: 0, al: 0, phi: 0};
+    posed.forEach((T, i) => { if (!poses[i].edge) return; const v = sleeveBulge({geo: g, sleeve}, T, 12); if (v > sleeve.bulge.mm) sleeve.bulge = {mm: v, al: poses[i].al, phi: poses[i].phi}; });
+    if (pre < sleeve.need - 1e-9) flags.push("Sleeve: at " + fx(pre * 100) + " % stretch a side goes slack at the range's edge and folds out. " + fx(sleeve.need * 100) + " % keeps it taut; clear it for auto.");
     /* at the range's edge the sleeve must not lie on both parts at once: it would be pinched
      * in the crack between the head and the socket */
     const pinched = posed.some((T, i) => poses[i].edge && sleeveSurface({geo: g, sleeve}, T, 24).inner.some(col => col.some(q => { const k = contacts(g, T, q, rimRound(sleeve)); return k.socket && k.head; })));
@@ -828,6 +856,7 @@ function resample(pts, n) {
 }
 /* the sleeve's inside sits this far off the parts (mm): more than its facets' sag between
  * rows (sleeveRows sets their spacing from it), so the mesh never cuts into a part */
+const SLACK_COLS = 24;
 const SLEEVE_GAP = 0.1;
 /* the rim's outer edge is rounded by the lower radius, and by 1 mm at least, so the sleeve
  * never wraps a sharp edge (rows would have to be packed too close to stay off it) */
@@ -902,48 +931,99 @@ function sleeveSurface(S, T, cols, free) {
   for (let j = 0; j < cols; j++) { const col = sleeveColumn(S, T, 2 * Math.PI * j / cols, free); inner.push(col.inner); outer.push(col.outer); }
   return {inner, outer};
 }
-/* one column of it, at angle th round the limb */
-function sleeveColumn(S, T, th, free) {
-  const g = S.geo, sv = S.sleeve, zs = g.hs - sv.e, zh = g.c + sv.e, Lrest = zh - zs;
+/* the taut line of one column at angle th round the limb: tangent ends with the set radii
+ * (a cubic with the same end tangents where they don't fit), pulled out of the parts and
+ * evened out so it spans the valley between the rim and the head rather than following it
+ * in. n points; returns them and their length */
+function sleeveTaut(S, T, th, n) {
+  const g = S.geo, sv = S.sleeve, zs = g.hs - sv.e, zh = g.c + sv.e, rr = rimRound(sv);
   const uHead = mul(T.R, [0, 0, 1]);
-  {
-    /* the column's base point: on the oval, the gap off it (in the oval's own scale) */
-    const r = ovalRadius(g.a, g.b, th) * (g.a + SLEEVE_GAP) / g.a, cs = Math.cos(th), sn = Math.sin(th);
-    const outS = [cs, sn, 0], outH = mul(T.R, outS), dirAt = w => unit(add(scaled(outS, 1 - w), scaled(outH, w)));
-    const f = filletPath([r * cs, r * sn, zs], [0, 0, 1], apply(T, [r * cs, r * sn, zh]), uHead, sv.rLow, sv.rUp);
-    /* where the radii don't fit (the fold's inside), a cubic with the same end tangents */
-    let mid = resample(f.scale < 1 ? hermite(f.pts[0], [0, 0, 1], f.pts[f.pts.length - 1], uHead, 2 * free) : f.pts, 2 * free);
-    let Lp = 0;
-    for (let i = 1; i < mid.length; i++) Lp += len(sub(mid[i], mid[i - 1]));
-    if (Lp < Lrest) {
-      /* a sin^2 bow keeps the ends tangent; its added length is about (pi h)^2 / (4 L). It
-       * bows square to the chord, at most half the chord high, so it never loops back on
-       * itself (past that the sleeve is taken to squash along its length) */
-      const chord = unit(sub(mid[mid.length - 1], mid[0])), Lc = len(sub(mid[mid.length - 1], mid[0]));
-      const hb = Math.min(Lc / 2, 2 / Math.PI * Math.sqrt(Lp * (Lrest - Lp)));
-      mid = mid.map((q, i) => {
-        const w = i / (mid.length - 1), d = dirAt(w), across = unit(sub(d, scaled(chord, dot(d, chord))));
-        return add(q, scaled(across, hb * Math.sin(Math.PI * w) ** 2));
-      });
-    }
-    /* out of the parts, then a few rounds of evening out and out again, so no stretch of it
-     * folds back where neighbours were pushed out different ways */
-    const rr = rimRound(sv), relax = (pts, n) => {
-      for (let it = 0; it < n; it++) pts = pts.map((q, i) => (i === 0 || i === pts.length - 1 ? q : keepOut(g, T, add(scaled(q, 0.5), scaled(add(pts[i - 1], pts[i + 1]), 0.25)), rr)));
-      return pts;
-    };
-    /* a stretched side pulls taut: it spans the valley between the rim and the head rather
-     * than following it in (evened out coarse first, then fine). A bowed side stays bowed */
-    const bowed = Lp < Lrest;
-    if (!bowed) mid = resample(relax(resample(mid, 24).map(q => keepOut(g, T, q, rr)), 40), 2 * free);
-    mid = resample(relax(mid.map(q => keepOut(g, T, q, rr)), 4), free);
-    const rows = [keepOut(g, T, [r * cs, r * sn, sv.zLow], rimRound(sv))].concat(mid, [keepOut(g, T, apply(T, [r * cs, r * sn, sv.zHigh]), rimRound(sv))]);
-    const ws = rows.map((q, k) => (k === 0 ? 0 : k === rows.length - 1 ? 1 : (k - 1) / (free - 1)));
-    /* out radially, or square off the part where the sleeve lies on one */
-    return {inner: rows, outer: rows.map((q, k) => add(q, scaled(contactNormal(g, T, q, rr) || dirAt(ws[k]), sv.t)))};
-  }
+  /* the column's base point: on the oval, the gap off it (in the oval's own scale) */
+  const r = ovalRadius(g.a, g.b, th) * (g.a + SLEEVE_GAP) / g.a, cs = Math.cos(th), sn = Math.sin(th);
+  const f = filletPath([r * cs, r * sn, zs], [0, 0, 1], apply(T, [r * cs, r * sn, zh]), uHead, sv.rLow, sv.rUp);
+  let pts = resample(f.scale < 1 ? hermite(f.pts[0], [0, 0, 1], f.pts[f.pts.length - 1], uHead, 24) : f.pts, 24).map(q => keepOut(g, T, q, rr));
+  pts = relaxOut(g, T, rr, resample(pts, 24), 40);
+  /* pulling taut straightens the set radii away, so round each end's corner again: tangent
+   * to the part's side, radius as set, the arc's far end on the taut line */
+  pts = roundEnd(pts, [0, 0, 1], sv.rLow, zs - sv.zLow);
+  pts = roundEnd(pts.slice().reverse(), scaled(uHead, -1), sv.rUp, sv.zHigh - zh).reverse();
+  pts = resample(pts.map(q => keepOut(g, T, q, rr)), n);
+  let L = 0;
+  for (let i = 1; i < pts.length; i++) L += len(sub(pts[i], pts[i - 1]));
+  return {pts, L, r, cs, sn};
 }
-/* the sleeve as one closed mesh (outward faces): flat positions and triangle indices */
+/* the corner where a line comes along u to its first point and leaves along the rest:
+ * rounded at radius R, the arc starting back along u (at most room back), ending on the line */
+function roundEnd(pts, u, R, room) {
+  if (!(R > 0) || pts.length < 3) return pts;
+  const P = pts[0];
+  /* the line's way out: the chord to a point about 2R along it */
+  let k = 1, acc = 0;
+  while (k < pts.length - 1 && acc + len(sub(pts[k], pts[k - 1])) < 2 * R) { acc += len(sub(pts[k], pts[k - 1])); k++; }
+  const d = unit(sub(pts[k], P)), ang = Math.acos(Math.max(-1, Math.min(1, dot(u, d))));
+  if (ang < 1e-3) return pts;
+  const tl = Math.min(R * Math.tan(ang / 2), Math.max(0, room), 0.9 * len(sub(pts[pts.length - 1], P)));
+  const Rk = tl / Math.tan(ang / 2), A = sub(P, scaled(u, tl)), arc = [];
+  for (let i = 0; i <= 8; i++) arc.push(add(A, arcAt(u, d, Rk, ang * i / 8)));
+  /* keep the line past the arc's end */
+  let cum = 0, j = 1;
+  while (j < pts.length && cum + len(sub(pts[j], pts[j - 1])) <= tl) { cum += len(sub(pts[j], pts[j - 1])); j++; }
+  return arc.concat(pts.slice(j));
+}
+/* rounds of evening out and out of the parts again, so no stretch of it folds back where
+ * neighbours were pushed out different ways */
+function relaxOut(g, T, rr, pts, n) {
+  for (let it = 0; it < n; it++) pts = pts.map((q, i) => (i === 0 || i === pts.length - 1 ? q : keepOut(g, T, add(scaled(q, 0.5), scaled(add(pts[i - 1], pts[i + 1]), 0.25)), rr)));
+  return pts;
+}
+/* the sleeve's free length: its rest length less its stretch */
+const sleeveFree = sv => (2 * sv.e + sv.span0) / (1 + sv.stretch);
+/* one column of the sleeve at angle th: taut where the joint keeps it as long as its free
+ * length, else it bows out by the rest */
+function sleeveColumn(S, T, th, free) {
+  const g = S.geo, sv = S.sleeve, rr = rimRound(sv), Lf = sleeveFree(sv);
+  const tt = sleeveTaut(S, T, th, 2 * free), r = tt.r, cs = tt.cs, sn = tt.sn;
+  const outS = [cs, sn, 0], outH = mul(T.R, outS), dirAt = w => unit(add(scaled(outS, 1 - w), scaled(outH, w)));
+  let mid = tt.pts;
+  if (tt.L < Lf) {
+    /* a sin^2 bow keeps the ends tangent; its added length is about (pi h)^2 / (4 L). It
+     * bows square to the chord, at most half the chord high, so it never loops back on
+     * itself (past that the sleeve is taken to squash along its length) */
+    const chord = unit(sub(mid[mid.length - 1], mid[0])), Lc = len(sub(mid[mid.length - 1], mid[0]));
+    const hb = Math.min(Lc / 2, 2 / Math.PI * Math.sqrt(tt.L * (Lf - tt.L)));
+    mid = mid.map((q, i) => {
+      const w = i / (mid.length - 1), d = dirAt(w), across = unit(sub(d, scaled(chord, dot(d, chord))));
+      return add(q, scaled(across, hb * Math.sin(Math.PI * w) ** 2));
+    });
+  }
+  mid = resample(relaxOut(g, T, rr, mid.map(q => keepOut(g, T, q, rr)), 4), free);
+  const rows = [keepOut(g, T, [r * cs, r * sn, sv.zLow], rr)].concat(mid, [keepOut(g, T, apply(T, [r * cs, r * sn, sv.zHigh]), rr)]);
+  const ws = rows.map((q, k) => (k === 0 ? 0 : k === rows.length - 1 ? 1 : (k - 1) / (free - 1)));
+  /* out radially, or square off the part where the sleeve lies on one */
+  return {inner: rows, outer: rows.map((q, k) => add(q, scaled(contactNormal(g, T, q, rr) || dirAt(ws[k]), sv.t)))};
+}
+/* how far the sleeve bulges at pose T: along each column, its inner line against a cubic
+ * between its clamp ends with their tangents (up the socket, up the head), the mean offset
+ * taken out; the largest left, mm. A taut sleeve hugs the cubic, a fold kicks away from it */
+function sleeveBulge(S, T, cols, free, th0) {
+  const uHead = mul(T.R, [0, 0, 1]);
+  free = free || 12;
+  let worst = 0;
+  for (let j = 0; j < cols; j++) {
+    const th = (th0 || 0) + 2 * Math.PI * j / cols, rows = sleeveColumn(S, T, th, free).inner;
+    const ref = hermite(rows[0], [0, 0, 1], rows[rows.length - 1], uHead, 64), out = mul(T.R, [Math.cos(th), Math.sin(th), 0]);
+    const offs = rows.map(q => {
+      let best = Infinity, k0 = 0;
+      for (let k = 0; k < ref.length; k++) { const d = len(sub(q, ref[k])); if (d < best) { best = d; k0 = k; } }
+      const w = k0 / (ref.length - 1), dir = unit(add(scaled([Math.cos(th), Math.sin(th), 0], 1 - w), scaled(out, w)));
+      return Math.sign(dot(sub(q, ref[k0]), dir)) * best;
+    });
+    const mean = offs.reduce((s0, v) => s0 + v, 0) / offs.length;
+    /* where it lies on a part, the part sets its shape: only the free sleeve can fold out */
+    offs.forEach((v, k) => { if (!contactNormal(S.geo, T, rows[k], rimRound(S.sleeve))) worst = Math.max(worst, v - mean); });
+  }
+  return worst;
+}
 function sleeveMesh(S, T, cols, free) {
   const sf = sleeveSurface(S, T, Math.max(SLEEVE_COLS_MIN, cols || 96), free), C = sf.inner.length, R = sf.inner[0].length, pos = [];
   const I = (j, k) => (j % C) * R + k, O = (j, k) => C * R + (j % C) * R + k, tri = [];
@@ -982,7 +1062,7 @@ function viewPose(S, flexDeg, sideDeg) {
   const al = Math.atan2(sd, fl), P = poseOf(S.geo, al, phi), lift = liftOf(P, headPoints(S.geo).dome, S.socket);
   return {R: P.R, t: add(P.t, [0, 0, lift]), lift};
 }
-const api = {sleeveSurface, sleeveMesh, sleeveRows, filletPath, SLEEVE_GAP, rimRound, largest, smallest, MAX_STEPS,
+const api = {sleeveSurface, sleeveMesh, sleeveBulge, sleeveTaut, sleeveRows, filletPath, SLEEVE_GAP, rimRound, largest, smallest, MAX_STEPS,
   design, capMaterial, CAP_NAMES, PTFE, frictionOf, hertz, ovalRadius, pivotRadius, poseOf, posesOf, rangeAt, liftOf, riseOf, headPoints, socketOf, viewPose, apply, rot, inFoot, corners, ovalRing, DEG, HOLE_EXTRA};
 root.gbox = root.gbox || {};
 root.gbox.joint = api;

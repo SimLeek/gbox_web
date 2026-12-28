@@ -105,6 +105,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
       </div>
       <div class="row cordonly">
         ${field("cd", "Cord &#x2300;", "Round cord, or a strip of the same area", "2 mm")}
+        ${field("st", "Stretch", "At rest, over its free length", "10 %")}
         <label class="chk tip" title="A printed or cast cover over the ties all round. Lines must anchor past it, or they cross it"><input id="cover" type="checkbox"> Full cover</label>
       </div>
       <div class="row sleeveonly">
@@ -112,9 +113,9 @@ const html = `<div id="pageerr" class="err" hidden></div>
         ${field("srl", "Lower r", "Where the sleeve leaves the socket's side as the joint turns: its bend radius", "3 mm")}
         ${field("sru", "Upper r", "Where it meets the head's side: its bend radius", "3 mm")}
         ${field("ssp", "Span", "Free sleeve, clamp to clamp, at rest. Auto: the shortest that stays under its limit, clears the hollow and lets the lines win", "", false)}
+        ${field("sst", "Stretch", "At rest, over its free length. Auto: the least that keeps every side taut at the range\'s edge, so none folds out", "", false)}
       </div>
       <div class="row">
-        ${field("st", "Stretch", "At rest, over its free length", "10 %")}
         ${field("tmod", "Modulus", "Auto: the material's", "", false)}
         ${field("tbrk", "Break", "Break stress. Auto: the material's", "", false)}
       </div>

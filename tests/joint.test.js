@@ -244,6 +244,22 @@ test("sleeve shape: straight at rest, tangent to each part at its ends as the jo
   }
 });
 
+test("sleeve stretch: auto keeps every side taut so none folds out; slack folds and warns", () => {
+  const S = J.design(base(Object.assign({loads: LOADS}, SLEEVE, {sleeve: Object.assign({}, SLEEVE.sleeve, {stretch: null})})));
+  assert.ok(S.sleeve.auto && S.sleeve.stretch > 0 && S.sleeve.stretch >= S.sleeve.need - 1e-9, JSON.stringify([S.sleeve.stretch, S.sleeve.need]));
+  assert.ok(!S.flags.some(f => /slack/.test(f)), S.flags.join(" | "));
+  assert.ok(S.sleeve.bulge.mm < 1.5, "taut: bulge " + S.sleeve.bulge.mm);
+  const Z = J.design(base(Object.assign({loads: LOADS}, SLEEVE, {sleeve: Object.assign({}, SLEEVE.sleeve, {stretch: 0})})));
+  assert.ok(Z.flags.some(f => /slack/.test(f)), Z.flags.join(" | "));
+  assert.ok(Z.sleeve.bulge.mm > 2.5 && Z.sleeve.bulge.mm > 2 * S.sleeve.bulge.mm, "slack: bulge " + Z.sleeve.bulge.mm);
+  /* every side at least its free length at the range's edge: it never has to bow */
+  const free = (2 * S.sleeve.e + S.sleeve.span0) / (1 + S.sleeve.stretch);
+  for (const [f, sd] of [[60, 0], [-60, 0], [0, 25], [0, -25]]) {
+    const T = J.viewPose(S, f, sd);
+    for (let j = 0; j < 24; j++) assert.ok(J.sleeveTaut(S, T, 2 * Math.PI * j / 24, 24).L >= free - 1e-6, f + " " + sd + " column " + j);
+  }
+});
+
 test("parts with a sleeve: head, socket and sleeve closed; the sleeve has a hole per clamp screw", async () => {
   const w = await kernel(), S = J.design(base(Object.assign({loads: LOADS}, SLEEVE))), P = JS.build(w, S);
   for (const k of ["head", "socket", "sleeve"]) {
@@ -301,6 +317,10 @@ test("page: a sleeve swaps in silicone, sizes, and adds a sleeve STL", async () 
   const S = ctx.jointPage.strength();
   assert.ok(S && S.ok && S.sleeve, els.tieerr.textContent + els.lnerr.textContent);
   assert.match(els.checks.innerHTML, /Twist out of socket/);
+  /* stretch unlocked: auto, the least that keeps it taut, shown in its box */
+  assert.ok(S.sleeve.auto && S.sleeve.stretch > 0.5, String(S.sleeve.stretch));
+  assert.match(els.sst.value, /%/);
+  assert.match(els.checks.innerHTML, /Most bulge/);
   await ctx.jointPage.built();
   const r = ctx.jointPage.exportStl();
   assert.ok(r, els.stlerr.textContent);
