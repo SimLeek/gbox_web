@@ -17,6 +17,13 @@ function npmFile(url) {
   if (have !== m[2]) throw new Error(m[1] + " " + m[2] + " on the page, " + have + " in node_modules");
   return path.join(dir, m[3]);
 }
+/* every global lookup in a vm context goes through node's interceptor on the context's
+ * object, which made the calc about 8 times slower here than in node or a browser (the joint
+ * tests took minutes). Each of our scripts runs in a function that takes the builtins it uses
+ * most as its own names, read once from the context; nothing else changes (the scripts keep
+ * their own "use strict", now the wrapper's first line) */
+const BUILTINS = "Math, Infinity, NaN, Object, Array, Number, String, Boolean, isFinite, isNaN, Set, Map, WeakMap, Float64Array, Float32Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, JSON, Error, TypeError, RangeError, Symbol, BigInt, Promise, parseFloat, parseInt";
+const local = code => "(function (" + BUILTINS + ") {" + code + "\n}).call(this, " + BUILTINS + ");";
 function load(file, saved, beforeMain, options) {
 const libraries = options && options.libraries;
 const html = fs.readFileSync(file, "utf8"), dir = path.dirname(file);
@@ -38,7 +45,7 @@ const ctx = {console, Math, Number, String, Object, Array, JSON, BigInt, isFinit
 ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
 for (const m of html.matchAll(/<script src="([^"?]+)(?:\?v=[0-9a-f]*)?"><\/script>/g)) {
-  if (/^(lib|split_ring|planetary|bevel|joint)\//.test(m[1])) vm.runInContext(fs.readFileSync(path.join(dir, m[1]), "utf8"), ctx, {filename: m[1]});
+  if (/^(lib|split_ring|planetary|bevel|joint)\//.test(m[1])) vm.runInContext(local(fs.readFileSync(path.join(dir, m[1]), "utf8")), ctx, {filename: m[1]});
   else if (libraries) vm.runInContext(fs.readFileSync(npmFile(m[1]), "utf8"), ctx, {filename: m[1]});
 }
 const markup = ctx.gbox[(options && options.markup) || "splitRingMarkup"].html;
