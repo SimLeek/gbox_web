@@ -298,6 +298,10 @@ test("page: pulley on: guard walls and windows in the halves, a longer output sh
   assert.ok(S.result.pulley && S.result.pulley.wire.F > 0);
   assert.equal(els.holeerr.textContent, "");
   assert.match(els.strength.innerHTML, /Wire pull/);
+  /* wire speed: output turns x 2 pi x the wire's radius (1000 rpm in, 16-32 pair: 500 rpm out) */
+  const speed = /Wire speed<\/span><\/span><span>([0-9.]+) mm\/s/.exec(els.strength.innerHTML);
+  assert.ok(speed, "wire speed row");
+  assert.ok(Math.abs(+speed[1] / (500 / 60 * 2 * Math.PI * S.result.pulley.wire.r) - 1) < 1e-3, speed[1]);
   const out = ctx.bevelPage.exportStl(), before = plain.ctx.bevelPage.exportStl();
   assert.ok(out.list.every(p => p.check.closed && p.check.volume > 0), out.list.filter(p => !p.check.closed).map(p => p.file).join());
   const vol = (o, f) => o.list.find(p => p.file === f).check.volume;

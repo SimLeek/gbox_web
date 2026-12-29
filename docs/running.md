@@ -8,7 +8,8 @@ Site: open `index.html` in a browser and press Open designer; the designer opens
 pop up over the page. `index.html#split-ring` opens with it up. `split_ring_viewer.html`
 is the same designer alone on its own page. Both load three.js, fflate for the STL zip
 and clipper-lib for the shaft hole offset from cdn.jsdelivr.net. The pop up loads them
-on first open.
+on first open. The joint designer also imports manifold-3d (WASM) from there on first
+use; the tests run the same version from node_modules.
 
 Model script (needs numpy; matplotlib only for `--png`):
 

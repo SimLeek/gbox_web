@@ -199,17 +199,10 @@ function prismY(pts, y0, y1, mat, holes) {
   g.translate(0, 0, -y1); g.rotateX(Math.PI / 2);   /* (x, z, -y): shape x, z; depth to y0..y1 */
   return new THREE.Mesh(g, mat);
 }
-/* Round holes as flat facets: as many round a full circle as keep each flat within
- * FACET_TOL mm of the true circle (sagitta r (1 - cos(pi / n))), n = pi / acos(1 - tol / r),
- * even, 12 at least; a hole's corners sit at r / cos(pi / n), so its flats touch the true
- * radius and it is never undersize. A fixed tolerance, not the tool's width: printers and
- * mills place a point far finer than their nozzle or bit is wide. */
-const FACET_TOL = 0.01, FACETS_MIN = 12, FACETS_MAX = 2000;
-function facetsFor(r) {
-  if (!(r > FACET_TOL)) return FACETS_MIN;
-  const n = Math.ceil(Math.PI / Math.acos(1 - FACET_TOL / r));
-  return Math.min(FACETS_MAX, Math.max(FACETS_MIN, n + (n % 2)));
-}
+/* Round holes as flat facets (lib/facets.js): within FACET_TOL mm of the true circle,
+ * corners at r / cos(pi / n), so a hole is never undersize. */
+const FA = typeof module !== "undefined" ? require("../lib/facets.js") : root.gbox.facets;
+const {FACET_TOL, FACETS_MIN, facetsFor} = FA;
 /* corner points of a hole's arc, centre (cx, cy), radius r, from angle a0 to a1 (the
  * facets of the full circle that span it; corners at r / cos(pi / n)) */
 function holeArc(cx, cy, r, a0, a1) {

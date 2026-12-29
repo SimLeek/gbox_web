@@ -233,6 +233,10 @@ function renderStrength() {
   if (pu && pu.wire) {
     rows.push(['<span class="tip" title="Shaft length free for the wire, between the guard walls">Pulley room</span>', mm(pu.room.length) + " long, " + (pu.far.bearing ? "far end in " + (pu.far.kind === "idler" ? "idler d" : "a far boss") : "far end free")]);
     rows.push(["Wire pull", UN.fmt(pu.wire.F, 4) + " N"]);
+    /* the pull and this speed are what a joint's line takes in (the joint page's lines; the
+     * link between the pages is a TODO) */
+    rows.push(['<span class="tip" title="At the motor speed: output turns x 2 pi x (shaft radius + wire / 2). With the pull, a joint line\'s pull and speed">Wire speed</span>',
+      UN.format(q.rpm / a.ratio / 60 * 2 * Math.PI * pu.wire.r, "velocity", undefined, 4)]);
     rows.push(['<span class="tip" title="Across the shaft, from its outer end. Cut: in the STL. Not cut: drill it">Tie hole</span>', "&#x2300; " + fx(pu.tie) + " mm at " + mm(tieFromEnd()) + ", " + (pu.cut ? "cut" : "drill")]);
   }
   ul.innerHTML = rows.map(([l, v]) => "<li><span>" + l + "</span><span>" + v + "</span></li>").join("") +
