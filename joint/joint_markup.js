@@ -10,6 +10,7 @@ const field = (id, label, tip, value) => '<label><span class="tip" title="' + ti
 const pick = (id, label, tip, inner) => "<label>" + (tip ? '<span class="tip" title="' + tip + '">' + label + "</span>" : label) + '<span class="lk"><select id="' + id + '" aria-label="' + label + '">' + (inner || "") + "</select>" + lock(id, false) + "</span></label>";
 const check = (id, label, tip, on) => '<label class="chk' + (tip ? ' tip" title="' + tip : "") + '"><input id="' + id + '" type="checkbox"' + (on ? " checked" : "") + "> " + label + " " + lock(id, false) + "</label>";
 const html = `<div id="pageerr" class="err" hidden></div>
+<div id="busy" class="busy" role="progressbar" aria-valuemin="0" aria-valuemax="100" hidden><i></i><span></span></div>
 <header class="band"><div class="wrap">
   <div>
     <h1>Oval joint</h1>

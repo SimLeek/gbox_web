@@ -72,6 +72,8 @@
 const U = root.gbox || {};
 const need = (file, name) => (typeof module !== "undefined" ? require("../lib/" + file) : U[name]);
 const MA = need("materials.js", "materials"), SL = need("sleeve.js", "sleeve"), SC = need("screws.js", "screws"), MT = need("make_tools.js", "makeTools");
+/* the green bar's progress (lib/progress.js); a page from before it still works without */
+const PR = need("progress.js", "progress") || {at() {}, step() {}, part: (f0, f1, fn) => fn()};
 const DEG = Math.PI / 180, mm = 1e-3;
 const HOLE_EXTRA = 0.4;           /* a hole for a line or cord: its diameter + this, mm (as the bevel tie hole) */
 const DIRS = 24, STEPS = 8;       /* poses: axis directions round the circle, and angles out to the edge */
@@ -282,7 +284,11 @@ function design(p) {
   const tube = {a: p.width / 2, b: p.depth / 2};
   const at = k => Object.assign({}, p, {loads, width: p.width * k, depth: p.depth * k, tube});
   const pressSf = S => Math.min(Infinity, ...(S.checks || []).filter(x => x.kind === "contact").map(x => x.sf));
-  let k = p.end > 0 ? p.end : 1, plan = sizeParts(at(k), null);
+  /* the bar's shares, from perf/progress_check.js: the first sizing, the end's rounds (each a
+   * quick search and a sizing again), the whole design, and one more step when it still
+   * presses too hard. A step that turns out not to be needed is skipped, so the bar jumps
+   * ahead; one given too little would hold it near full while it runs */
+  let k = p.end > 0 ? p.end : 1, plan = PR.part(0, 0.1, () => sizeParts(at(k), null), "sizing");
   if (!(p.end > 0)) {
     /* the pressure alone, cheap, with the thickness, stretch and line pulls just found at
      * another end: the least end (from 100 %) that passes, by growing then halving the
@@ -300,18 +306,20 @@ function design(p) {
       while (hi - lo > 0.011) { const mid = Math.round((lo + hi) / 2 * 100) / 100; if (quick(mid) >= p.target - 1e-9) hi = mid; else lo = mid; }
       return hi;
     };
-    for (let round = 0; round < END_ROUNDS; round++) {
-      const kn = settle();
-      if (Math.abs(kn - k) < 0.011) break;
-      k = kn;
-      plan = sizeParts(at(k), plan.P);
-    }
+    PR.part(0.1, 0.5, () => {
+      for (let round = 0; round < END_ROUNDS; round++) {
+        const kn = PR.part(round / END_ROUNDS, (round + 0.2) / END_ROUNDS, settle);
+        if (Math.abs(kn - k) < 0.011) break;
+        k = kn;
+        plan = PR.part((round + 0.2) / END_ROUNDS, (round + 1) / END_ROUNDS, () => sizeParts(at(k), plan.P));
+      }
+    }, "end size");
   }
-  let S = finish(plan);
+  let S = PR.part(0.5, 0.75, () => finish(plan), "checks");
   /* the whole design can still press too hard (its stretch moved a little): one more step */
   if (!(p.end > 0) && pressSf(S) < p.target - 1e-9 && S.geo) {
     k = Math.ceil(k * Math.pow(p.target / pressSf(S), 3 / 4) * 100 - 1e-9) / 100;
-    S = finish(sizeParts(at(k), plan.P));
+    S = PR.part(0.75, 1, () => finish(sizeParts(at(k), plan.P)), "end size");
   }
   if (!(p.end > 0) && pressSf(S) < p.target - 1e-9 && S.flags) S.flags.push("End: " + fx(k * 100) + " % of the tube still presses too hard on its socket. A stiffer material, a cap, or less push.");
   if (S.geo) S.end = {k, auto: !(p.end > 0), tube};
@@ -390,6 +398,7 @@ function sizeParts(p, guessP) {
   if (p.lines.some(autoRow)) {
     P = guessP > 0 ? guessP : LINE_PULL_GUESS;
     for (let pass = 0; pass < LINE_PASSES; pass++) {
+      PR.step(pass, LINE_PASSES);
       let r = withPull(P);
       if (autoStretch) {
         /* its stretch, found once (the lines barely move the sleeve's reach) */
@@ -412,11 +421,13 @@ function sizeParts(p, guessP) {
  * pull, scale up once */
 function finish(plan) {
   const target = plan.q.target;
-  let S = designStretch(Object.assign({}, plan.q, {reachHint: plan.reachHint}), plan.stretch);
+  /* (the bar: the first pass, then each of the two more, when needed) */
+  let S = PR.part(0, 0.5, () => designStretch(Object.assign({}, plan.q, {reachHint: plan.reachHint}), plan.stretch));
   let P = plan.P;
   for (let n = 0; n < 2 && plan.auto && P !== null && P > 0 && S.worstDrive < target - 1e-9; n++) {
     P = Math.ceil(P * 1.01 * target / Math.max(S.worstDrive, 1e-9));
-    S = designStretch(Object.assign({}, plan.withPull(P), {reachHint: plan.reachHint}), S.sleeve ? S.sleeve.stretch : null);
+    const S0 = S;
+    S = PR.part(0.5 + 0.25 * n, 0.75 + 0.25 * n, () => designStretch(Object.assign({}, plan.withPull(P), {reachHint: plan.reachHint}), S0.sleeve ? S0.sleeve.stretch : null));
   }
   if (S.hold) S.autoSize = plan.x;
   if (plan.auto) {
@@ -442,8 +453,8 @@ function designStretch(p, known) {
     const S0 = designOne(Object.assign({}, p, {sleeve: Object.assign({}, p.sleeve, {stretch: 0}), needOnly: true}));
     if (!S0.sleeve) return S0;
     /* (the head's bevel can move with the stretch, and the need with it: up to it, twice) */
-    let S = designOne(Object.assign({}, p, {sleeve: Object.assign({}, p.sleeve, {stretch: S0.sleeve.need})}));
-    for (let n = 0; n < 2 && S.sleeve && S.sleeve.need > S.sleeve.stretch + 1e-9; n++) S = designOne(Object.assign({}, p, {sleeve: Object.assign({}, p.sleeve, {stretch: S.sleeve.need})}));
+    let S = PR.part(0.1, 0.6, () => designOne(Object.assign({}, p, {sleeve: Object.assign({}, p.sleeve, {stretch: S0.sleeve.need})})));
+    for (let n = 0; n < 2 && S.sleeve && S.sleeve.need > S.sleeve.stretch + 1e-9; n++) S = PR.part(0.6 + 0.2 * n, 0.8 + 0.2 * n, () => designOne(Object.assign({}, p, {sleeve: Object.assign({}, p.sleeve, {stretch: S.sleeve.need})})));
     if (S.sleeve) S.sleeve.auto = true;
     return S;
   }
@@ -673,6 +684,7 @@ function designOne(p) {
     if (hs > hsMax + 1e-6) problems.shape.push("Rim " + fx(hs) + " mm leaves its edge under " + fx(tmin) + " mm thick: at most " + fx(Math.max(0, Math.floor(hsMax * 100) / 100)) + " mm, or unlock it.");
   } else if (!(hsMax > 0)) { hs = 0; problems.shape.push("The oval is too small for a rim edge " + fx(tmin) + " mm thick: a wider oval or a smaller gap."); }
   else { hs = largest(rimOk, 0, Math.min(c, hsMax), 0.01); if (hs === null) hs = 0; hs = Math.floor(hs * 100 + 1e-9) / 100; }
+  PR.at(0.05);
   g.hs = hs;
   /* the head on its socket: every line pulling, the ties at rest and your push, as Hertz
    * contact in the conforming cup (or spread over the whole cup once it fills it) */
@@ -753,6 +765,7 @@ function designOne(p) {
     buildRings();
   };
   setBevels();
+  PR.at(0.1);
   const route = RT.route;
   const tieRouteOf = RT.tieRoute;
   const cordLength = (T, tt, e) => tieRouteOf(T, tt, e).L;
@@ -1001,6 +1014,7 @@ function designOne(p) {
   };
 
   /* a quick pass looks at the range's edge and half way out, where the lines work hardest */
+  PR.at(0.35);
   if (p.driveOnly) return {p, reaches, headAt: zTh - c, linePullNeed: linePullNeed(outerOnly), problems, flags, ok: false};
   /* auto spans: when the lines can't beat the ties at the edge and half way out, every auto
    * span grows by one factor until they can (longer cords pull back more gently), up to 4x */
@@ -1072,7 +1086,9 @@ function designOne(p) {
   const noReturn = [];
   /* per direction: where returning starts to beat friction, from the edge in */
   const sticks = new Map();
+  PR.at(0.45);
   for (let i = 0; i < poses.length; i++) {
+    PR.at(0.45 + 0.5 * i / poses.length);
     const q = poses[i], T = posed[i];
     maxLift = Math.max(maxLift, liftsB[i]);
     for (const tt of ties) {
@@ -1134,7 +1150,7 @@ function designOne(p) {
   const turnZ = psi => ({R: rot([0, 0, 1], psi), t: [0, 0, 0]});
   const twistPose = psi => { const T0 = turnZ(psi); return {R: T0.R, t: [0, 0, liftOf(T0, twistDome, sk)]}; };
   const TW = 1 * DEG, twistE = [], twistCurve = [];
-  for (let k = 0; k <= 90; k++) { const T = twistPose(k * TW); twistE.push(energy(T).U + loads.push * T.t[2]); }
+  for (let k = 0; k <= 90; k++) { PR.at(0.95 + 0.05 * k / 90); const T = twistPose(k * TW); twistE.push(energy(T).U + loads.push * T.t[2]); }
   for (let k = 1; k <= 89; k++) twistCurve.push({psi: k * TW, torque: (twistE[k + 1] - twistE[k - 1]) / (2 * TW) * mm});
   const peak = twistCurve.reduce((w, q) => (q.torque > w.torque ? q : w), {psi: 0, torque: 0});
   const twistLoad = loads.twist > 0 ? loads.twist : loads.twistMult * loads.pull * Math.sqrt(a * b) * mm;   /* N m */

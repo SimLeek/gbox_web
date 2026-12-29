@@ -141,7 +141,9 @@ function build(w, S) {
   sc.free();
   return out;
 }
-const api = {build};
+/* the same with the kernel loaded first: what a worker of lib/jobs.js runs (it loads its own) */
+const buildLoaded = S => KN.load().then(w => build(w, S));
+const api = {build, buildLoaded};
 root.gbox = root.gbox || {};
 root.gbox.jointSolids = api;
 if (typeof module !== "undefined") module.exports = api;

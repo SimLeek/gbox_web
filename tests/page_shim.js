@@ -42,7 +42,7 @@ const ctx = {console, Math, Number, String, Object, Array, JSON, BigInt, isFinit
   localStorage: {getItem: () => saved || null, setItem: (k, v) => { ctx.saved = v; }},
   matchMedia: () => ({matches: false}), requestAnimationFrame: () => {}, devicePixelRatio: 1,
   navigator: {userAgent: "node", appName: "Netscape"}};
-ctx.window = ctx; ctx.globalThis = ctx;
+ctx.window = ctx; ctx.globalThis = ctx; ctx.self = ctx;   /* (workerpool reads self as it loads) */
 vm.createContext(ctx);
 for (const m of html.matchAll(/<script src="([^"?]+)(?:\?v=[0-9a-f]*)?"><\/script>/g)) {
   if (/^(lib|split_ring|planetary|bevel|joint)\//.test(m[1])) vm.runInContext(local(fs.readFileSync(path.join(dir, m[1]), "utf8")), ctx, {filename: m[1]});

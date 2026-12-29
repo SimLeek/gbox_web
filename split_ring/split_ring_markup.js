@@ -9,6 +9,7 @@
 const css = (root.gbox && root.gbox.designerStyle ? root.gbox.designerStyle : require("../lib/designer_style.js")).css;
 
 const html = `<div id="pageerr" class="err" hidden></div>
+<div id="busy" class="busy" role="progressbar" aria-valuemin="0" aria-valuemax="100" hidden><i></i><span></span></div>
 <header class="band"><div class="wrap">
   <div>
     <h1>Split ring gearbox</h1>

@@ -12,6 +12,8 @@ const G = window.gbox, UN = G.units, MA = G.materials, SL = G.sleeve, SC = G.scr
 const $ = id => page.getElementById(id);
 const showPageError = text => { const bar = $("pageerr"); bar.hidden = false; bar.textContent = "Page error: " + text + ". The numbers below may be stale."; };
 if (typeof window.addEventListener === "function") window.addEventListener("error", e => showPageError(e.message || String(e.error)));
+/* sizing and the 3D parts run in workers with the green bar (lib/jobs.js); any change cancels them */
+const JOBS = G.jobs.forPage($("busy"), showPageError);
 const fx = v => String(+(+v).toFixed(2));
 const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
@@ -250,13 +252,18 @@ function inputs() {
 }
 
 /* ---------- design ---------- */
-function sizeDesign() {
+/* the inputs, or null when they don't make a design */
+function sizeInputs() {
   const {p, ok} = inputs();
   /* (with no lines or no ties, Fix adds them) */
   $("lnfix").hidden = LINES.length > 0; $("tiefix").hidden = TIES.length > 0;
-  if (!ok) { S = null; return; }
-  S = J.design(p);
+  return ok ? p : null;
+}
+/* a sized design (from the worker: without its view paths, so they're made again here) */
+function sizeDesign(design) {
+  S = design;
   if (!S.geo || !S.geo.t) { bar("shapeerr", S.problems.shape); S = null; return; }
+  if (!S.lineRoute) Object.assign(S, J.viewRoutes(S));
   const g = S.geo;
   if (!LOCK.dm) show("dm", g.c);
   if (!LOCK.t) show("t", g.t);
@@ -399,10 +406,21 @@ const geometryOf = mesh => {
   geo.computeVertexNormals();
   return geo;
 };
-/* builds the parts with the kernel (async: it loads on first use); the newest call wins */
+/* builds the parts with the kernel (async: it loads on first use); the newest call wins.
+ * With workers, in one (the kernel loads there too) with the green bar */
 function build() {
   if (!S || !THREE_OK) return built;
   const mine = ++buildNo, design = S;
+  if (JOBS.workers()) {
+    built = new Promise(resolve => JOBS.run("parts", "3D model", {path: "jointSolids.buildLoaded", args: [design]}, P => {
+      if (mine !== buildNo) return resolve(null);
+      lastBuild = {S: design, P};
+      if (scene) place(design, P);
+      bar("stlerr", []);
+      return resolve(lastBuild);
+    }));
+    return built;
+  }
   built = KN.load().then(w => {
     if (mine !== buildNo) return null;
     const P = JS.build(w, design);
@@ -493,22 +511,36 @@ function loop(t) {
 }
 
 /* ---------- STL zip ---------- */
-function stlParts() {
+/* the parts to export, each with its meshes (still in the scene) */
+function stlList() {
   if (!S) throw new Error("STL files need a valid design.");
+  if (JOBS.busy("size")) throw new Error("The design is still sizing. Try again when the green bar is done.");
   if (!lastBuild || lastBuild.S !== S) throw new Error("The 3D parts are still building. Try again in a moment.");
   if (!scene) throw new Error("The 3D library did not load, so there are no part shapes to export.");
-  const keep = {f: $("vflex").value, s: $("vside").value, e: $("expl").value};
-  $("vflex").value = "0"; $("vside").value = "0"; $("expl").value = "0"; update(); scene.updateMatrixWorld(true);
   const made = MA.MATERIALS[S.p.mat] && MA.MATERIALS[S.p.mat].cnc ? "metal" : S.p.make.method === "cnc" ? "milled_plastic" : "printed";
   const list = [], meshes = o => { const out = []; o.traverse(c => { if (c.isMesh) out.push(c); }); return out; };
   list.push({file: "head", folder: made, material: S.p.mat, meshes: meshes(parts.head)});
   list.push({file: "socket", folder: made, material: S.p.mat, meshes: meshes(parts.socket)});
   if (S.cap && lastBuild.P.cap) list.push({file: "cap", folder: S.cap.made, material: S.cap.name, meshes: meshes(parts.cap)});
   if (S.sleeve && parts.sleeveStl) list.push({file: "sleeve", folder: SL.resolveSleeve(S.p.tieMat).cast ? "cast" : "printed", material: S.p.tieMat, meshes: [parts.sleeveStl]});
-  K.partsToStl(list, G.stl.check);
-  $("vflex").value = keep.f; $("vside").value = keep.s; $("expl").value = keep.e; update();
   return list;
 }
+/* fn with the view at rest (angle 0, not pulled apart), as the STL files are made */
+function atRest(fn) {
+  const keep = {f: $("vflex").value, s: $("vside").value, e: $("expl").value};
+  $("vflex").value = "0"; $("vside").value = "0"; $("expl").value = "0"; update(); scene.updateMatrixWorld(true);
+  try { return fn(); } finally { $("vflex").value = keep.f; $("vside").value = keep.s; $("expl").value = keep.e; update(); }
+}
+function stlParts() {
+  const list = stlList();
+  atRest(() => K.partsToStl(list, G.stl.check));
+  return list;
+}
+/* the zip, a step per part (the green bar moves and the page stays live between them) */
+const stlSteps = () => K.zipSteps(stlList(), G.stl.check, atRest, text => {
+  const design = G.report.report(designData());
+  return {"assembly.html": text(assemblyHtml()), "design/design.json": text(design.json), "design/design.html": text(design.html)};
+});
 function designData() {
   const fields = [];
   for (const fs of page.querySelectorAll ? Array.from(page.querySelectorAll("fieldset")) : []) {
@@ -550,22 +582,16 @@ function assemblyHtml() {
 function exportStl() {
   const err = $("stlerr"), msg = $("stlmsg");
   err.hidden = true; msg.textContent = "";
-  try {
-    if (!window.fflate) throw new Error("The zip library (fflate) did not load. Reload the page.");
-    const list = stlParts(), text = fflate.strToU8, files = K.partFiles(list, text);
-    files["assembly.html"] = text(assemblyHtml());
-    const design = G.report.report(designData());
-    files["design/design.json"] = text(design.json); files["design/design.html"] = text(design.html);
+  const failed = e => { err.hidden = false; err.textContent = "STL export failed: " + (e.message || e); return null; };
+  /* (what would stop it, at once, before the bar shows) */
+  try { stlList(); } catch (e) { return failed(e); }
+  return JOBS.run("export", "STL files", stlSteps, ({list, files, zip}) => {
     const bad = list.filter(p => !p.check.closed || p.check.volume <= 0);
-    if (typeof document !== "undefined" && document.createElement && typeof Blob !== "undefined") {
-      const blob = new Blob([fflate.zipSync(files)], {type: "application/zip"}), a = document.createElement("a");
-      a.href = URL.createObjectURL(blob); a.download = "joint_oval_" + fx(S.p.width) + "x" + fx(S.p.depth) + ".zip";
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    }
+    K.download(zip, "joint_oval_" + fx(S.p.width) + "x" + fx(S.p.depth) + ".zip");
     msg.textContent = list.length + " parts, " + (bad.length ? bad.length + " open" : "all closed");
     if (bad.length) { err.hidden = false; err.textContent = "Not closed solids: " + bad.map(p => p.file).join(", ") + ". A slicer may repair them; check before printing."; }
     return {list, files};
-  } catch (e) { err.hidden = false; err.textContent = "STL export failed: " + e.message; return null; }
+  }, failed);
 }
 
 /* ---------- save, restore, refresh ---------- */
@@ -610,12 +636,22 @@ function restore() {
   if (oldScr) for (const r of LINES.concat(TIES)) if (r.locks && r.locks.anchor && r.anchor === "screw" && !r.locks.screw) { r.screw = oldScr; r.locks.screw = true; }
   if (o.units) Object.assign(UNIT, o.units);
 }
-function refresh() {
-  applyDefaults();
-  try { sizeDesign(); } catch (e) { S = null; showPageError(String(e.message || e)); }
+/* with the design sized: its boxes, lists, checks and parts */
+function showDesign(design) {
+  try { if (design) sizeDesign(design); else S = null; } catch (e) { S = null; showPageError(String(e.message || e)); }
   renderLists(); renderChecks(); renderStrength();
-  build();
+  return build();
+}
+/* any change: what was still running is out of date, so it stops; the inputs save at once
+ * and the sizing runs in a worker (in node, at once) */
+function refresh() {
+  JOBS.cancelAll();
+  applyDefaults();
+  let p = null;
+  try { p = sizeInputs(); } catch (e) { showPageError(String(e.message || e)); }
   save();
+  if (!p) return showDesign(null);
+  JOBS.run("size", "Sizing", {path: "joint.design", args: [p]}, showDesign);
   return built;
 }
 

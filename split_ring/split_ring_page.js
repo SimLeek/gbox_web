@@ -30,6 +30,8 @@ const showPageError = (function () {
   }
   return show;
 })();
+/* long work (STL files) runs with the green bar (lib/jobs.js); any change cancels it */
+const JOBS = G.jobs.forPage($("busy"), text => showPageError(text, ""));
 /* a browser that kept an old copy of a script file mixes versions: say so plainly */
 {
   const need = {"split_ring/split_ring_calc.js": [SR, ["motion", "optimize", "analyse", "size", "isSun1InRing1HeldRing2OutPinCarrier"]],
@@ -1492,7 +1494,7 @@ function renderHoles() {
   /* all text built here from numbers and fixed words */
   $("holemsg").innerHTML = out.concat(D ? D.holes.notes.map(n => '<span class="mid">' + n + "</span>") : []).join("<br>");
 }
-function refresh() { teethAuto(); sizeDesign(); D = design(); if (renderer) build(); renderChecks(); renderStrength(); renderHoles(); renderSearchErr(); save(); }
+function refresh() { JOBS.cancelAll(); teethAuto(); sizeDesign(); D = design(); if (renderer) build(); renderChecks(); renderStrength(); renderHoles(); renderSearchErr(); save(); }
 
 restore(); readSpeed();
 try { teethAuto(); sizeDesign(); D = design(); renderChecks(); renderStrength(); renderHoles(); renderSearchErr(); }
@@ -1545,14 +1547,12 @@ function stlFolder(file) {
   if (/^carrier_plate|^sun_2_cap/.test(file)) return $("cmat").value ? "metal" : gearFolder;
   return gearFolder;
 }
-function stlParts() {
+/* the parts to export, each with its meshes (still in the scene) */
+function stlList() {
   if (!D) throw new Error("No design to export.");
   if (!driveOk(drive())) throw new Error("Fix the drive first: " + (driveErr(drive()) || "no valid drive") + ".");
   if (!scene) throw new Error("The 3D library did not load, so there are no part shapes to export.");
   if (!renderer || !parts.s1) build();
-  /* rest pose: angle 0, not pulled apart */
-  const keep = {theta, expl: $("expl").value};
-  theta = 0; $("expl").value = "0"; update(); scene.updateMatrixWorld(true);
   const list = [], name = id => ($(id) && $(id).value) || "";
   const gear = name("gmat") || "gear material", carrier = name("cmat") || gear, pin = name("pmat") || "pin metal";
   const isBought = c => c.material === mats.screw || c.material === mats.bearing;
@@ -1583,8 +1583,17 @@ function stlParts() {
     if (D.sleeve) for (const st of D.sleeve.stages) add(n + "_sleeve_" + st, sleeveMat, [st === 1 ? p.a : p.b], c => c.material === mats.shell);
     add(n + "_lining", lining, kids, c => c.material === mats.axle && !c.userData.planetBody);
   });
-  G.designerKit.partsToStl(list, G.stl.check);   /* each part to a checked binary STL (lib/designer_kit.js) */
-  theta = keep.theta; $("expl").value = keep.expl; update();
+  return list;
+}
+/* fn with the view at rest (angle 0, not pulled apart), as the STL files are made */
+function atRest(fn) {
+  const keep = {theta, expl: $("expl").value};
+  theta = 0; $("expl").value = "0"; update(); scene.updateMatrixWorld(true);
+  try { return fn(); } finally { theta = keep.theta; $("expl").value = keep.expl; update(); }
+}
+function stlParts() {
+  const list = stlList();
+  atRest(() => G.designerKit.partsToStl(list, G.stl.check));   /* each part to a checked binary STL (lib/designer_kit.js) */
   return list;
 }
 /* what the assembly guide needs (split_ring/split_ring_assembly.js), from the design and
@@ -1635,32 +1644,29 @@ function designData() {
   return {title: D ? [D.S1, D.P1, D.S2, D.P2].join("-") : "", exported: new Date().toISOString(), ratio: $("bigratio").textContent, fields,
           checks: $("checks").innerHTML, strength: $("strength").innerHTML, errors, saved: savedState()};
 }
+/* the zip in steps with the green bar (lib/jobs.js): the page stays live between parts */
 function exportStl() {
   const err = $("stlerr"), msg = $("stlmsg");
   err.hidden = true; msg.textContent = "";
-  try {
-    if (!G.stl) throw new Error("lib/stl.js did not load. Reload the page.");
-    const list = stlParts(), title = [D.S1, D.P1, D.S2, D.P2].join("-");
-    if (!window.fflate) throw new Error("The zip library (fflate) did not load. Reload the page.");
+  const failed = e => { err.hidden = false; err.textContent = "STL export failed: " + (e.message || e); return null; };
+  /* (what would stop it, at once, before the bar shows) */
+  try { if (!G.stl) throw new Error("lib/stl.js did not load. Reload the page."); stlList(); } catch (e) { return failed(e); }
+  const title = [D.S1, D.P1, D.S2, D.P2].join("-");
+  return JOBS.run("export", "STL files", () => G.designerKit.zipSteps(stlList(), G.stl.check, atRest, (text, list) => {
+    const more = {}, guide = G.splitAssembly ? G.splitAssembly.guide(assemblyData(list)) : null;
+    if (guide) more["assembly.html"] = text(guide.html);
+    if (G.splitReport) { const design = G.splitReport.report(designData()); more["design/design.json"] = text(design.json); more["design/design.html"] = text(design.html); }
+    return more;
+  }), ({list, zip}) => {
+    G.designerKit.download(zip, "split_ring_" + title + ".zip");
     const bad = list.filter(p => !p.check.closed || p.check.volume <= 0);
-    const text = fflate.strToU8, files = G.designerKit.partFiles(list, text);   /* STL files and parts.csv */
-    const guide = G.splitAssembly ? G.splitAssembly.guide(assemblyData(list)) : null;
-    if (guide) files["assembly.html"] = text(guide.html);
-    if (G.splitReport) {
-      const design = G.splitReport.report(designData());
-      files["design/design.json"] = text(design.json);
-      files["design/design.html"] = text(design.html);
-    }
-    const blob = new Blob([fflate.zipSync(files)], {type: "application/zip"}), a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "split_ring_" + title + ".zip";
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     msg.textContent = list.length + " parts, " + (bad.length ? bad.length + " open" : "all closed");
     if (bad.length) {
       err.hidden = false;
       err.textContent = "Not closed solids: " + bad.map(p => p.file + " (" + p.check.open + " open edges, " + p.check.flipped + " flipped)").join(", ") + ". A slicer may repair them; check before printing.";
     }
     return list;
-  } catch (e) { err.hidden = false; err.textContent = "STL export failed: " + e.message; return null; }
+  }, failed);
 }
 $("stl").addEventListener("click", exportStl);
 const api = window.splitRing = {stlParts, stlFolder, exportStl, designData, assembly: () => G.splitAssembly.guide(assemblyData(stlParts())), motion: () => motionOf(STR), optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,

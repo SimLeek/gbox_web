@@ -18,6 +18,8 @@
   const GS = need("gear_strength.js", "gearStrength"), HS = need("housing.js", "housing"), GL = need("gear_losses.js", "gearLosses");
   const PS = need("profile_shift.js", "profileShift"), MS = need("made_shape.js", "madeShape"), CP = need("carrier_pins.js", "carrierPins");
   const EP = need("epicyclic.js", "epicyclic"), MT = need("make_tools.js", "makeTools"), SZ = need("sizing.js", "sizing");
+  /* the green bar's progress (lib/progress.js); a page from before it still works without */
+  const PR = need("progress.js", "progress") || {at() {}, step() {}, part: (f0, f1, fn) => fn()};
   const {CARRIER, plateThicknessOf, liningOf, linT, PIN_SIZES, NEEDLES, NEEDLE_MU, LIFE_H, rimFactor, bearingInteg, bearingLoads, AXLE_OF_PLANET_ROOT} = CP;
   const {MIN_CONTACT, MAX_SHIFT, MIN_TIP} = PS;
   const mm = 1e-3;
@@ -113,6 +115,7 @@
     const dmax = q.maxDiameter > 0 ? q.maxDiameter : 0, build = q.build > 0 ? q.build : 0, rootMin = q.sunRootMin > 0 ? q.sunRootMin : 0;
     let out = [], checked = 0, tooBig = 0, sunShort = 0, smallest = null;
     for (let S = lo; S <= hi; S++) {
+      PR.step(S - lo, hi - lo + 1);
       if (q.sun > 0 && S !== q.sun) continue;
       for (let P = lo; P <= hi; P++) {
         if (!assembles(S, P, N) || !tipsClear(S, P, N)) continue;

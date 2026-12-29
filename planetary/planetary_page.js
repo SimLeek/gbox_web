@@ -13,6 +13,8 @@ const TAU = Math.PI * 2, BL = 0.1;
 const G = window.gbox, UN = G.units, MA = G.materials, PL = G.planetary, PH = G.planetaryHousing, SO = G.solids, K = G.designerKit, IS = G.inputShaft, SC = G.screws, MT = G.makeTools;
 const $ = id => page.getElementById(id);
 const showPageError = text => { const bar = $("pageerr"); bar.hidden = false; bar.textContent = "Page error: " + text + ". The numbers below may be stale."; };
+/* long work (STL files) runs with the green bar (lib/jobs.js); any change cancels it */
+const JOBS = G.jobs.forPage($("busy"), showPageError);
 if (typeof window.addEventListener === "function") window.addEventListener("error", e => showPageError(e.message || String(e.error)));
 const NAMES = {s: "sun", r: "ring", c: "carrier"}, SHORT = {s: "sun", r: "ring", c: "carrier"};
 const fx = v => String(+v.toFixed(2));
@@ -390,8 +392,14 @@ function search(ev) {
   if (!(dmax > 0) && $("dmax").value.trim()) { bar("searcherr", ["Max diameter must be above 0 mm, or empty for no limit."]); return []; }
   /* the ring's wall: at least the smallest wall the tool makes (sizing may thicken it) */
   const build = MT.smallestWallOf({make: {method, tool}});
-  LAST = PL.search({target: tgt, N, lo: intOf("lo"), hi: intOf("hi"), sun: intOf("fs") || 0, drives, negatives: $("neg").checked, w: +$("wt").value, mu: val("mu") || 0.04, count: intOf("cnt") || 10,
-                    make: {method, tool}, maxDiameter: dmax > 0 ? dmax : 0, build, sunRootMin: sunRootMin(method, tool)});
+  /* in a worker with the green bar (in node, at once): the first search of a tool works out
+   * each tooth count's smallest module, about a third of a second */
+  const q = {target: tgt, N, lo: intOf("lo"), hi: intOf("hi"), sun: intOf("fs") || 0, drives, negatives: $("neg").checked, w: +$("wt").value, mu: val("mu") || 0.04, count: intOf("cnt") || 10,
+             make: {method, tool}, maxDiameter: dmax > 0 ? dmax : 0, build, sunRootMin: sunRootMin(method, tool)};
+  return JOBS.run("search", "Searching", {path: "planetary.search", args: [q]}, list => showResults(list, method, tool, dmax));
+}
+function showResults(list, method, tool, dmax) {
+  LAST = list;
   $("res").innerHTML = '<option value="">' + (LAST.length ? "Pick 1 of " + LAST.length : "None") + "</option>" +
     LAST.map((b, i) => '<option value="' + i + '">' + K.fmtRatio(1 / b.ratio, 7) + ", " + UN.fmt(100 * b.off, 3) + "% off, " + b.S + "-" + b.P + "-" + b.R + ", " +
       SHORT[b.d.inp] + "/" + SHORT[b.d.fix] + "/" + SHORT[b.d.out] + ", " + (100 * b.eff).toFixed(1) + "% eff" + (b.diameter > 0 ? ", &ge;" + fx(b.diameter) + " mm" : "") + "</option>").join("");
@@ -408,12 +416,11 @@ function loadResult(i) {
 }
 
 /* ---------- STL zip ---------- */
-function stlParts() {
+/* the parts to export, each with its meshes (still in the scene) */
+function stlList() {
   if (!S || !S.housing) throw new Error("STL files are for sun in, ring held, carrier out with a valid design.");
   if (!scene) throw new Error("The 3D library did not load, so there are no part shapes to export.");
   if (!parts.sun) build();
-  const keep = {theta, expl: $("expl").value};
-  theta = 0; $("expl").value = "0"; update(); scene.updateMatrixWorld(true);
   const gearName = $("gmat").value, pinName = $("pmat").value, folder = MA.MATERIALS[gearName] && MA.MATERIALS[gearName].cnc ? "metal" : $("make").value === "cnc" ? "milled_plastic" : "printed";
   const list = [], meshes = objs => { const out = []; for (const o of objs) if (o) o.traverse(c => { if (c.isMesh && c.material !== mats.screw) out.push(c); }); return out; };
   const add = (file, material, objs, f) => { const m = meshes(objs); if (m.length) list.push({file, folder: f || folder, material, meshes: m}); };
@@ -424,8 +431,17 @@ function stlParts() {
   add("carrier_plate_bottom", gearName, [parts.carrier.bottom]);
   add("carrier_plate_top", gearName, [parts.carrier.top, parts.carrier.hub]);
   parts.carrier.pins.forEach((pm, i) => add("carrier_pin_" + (i + 1), pinName, [pm], "metal"));
-  K.partsToStl(list, G.stl.check);
-  theta = keep.theta; $("expl").value = keep.expl; update();
+  return list;
+}
+/* fn with the view at rest (angle 0, not pulled apart), as the STL files are made */
+function atRest(fn) {
+  const keep = {theta, expl: $("expl").value};
+  theta = 0; $("expl").value = "0"; update(); scene.updateMatrixWorld(true);
+  try { return fn(); } finally { theta = keep.theta; $("expl").value = keep.expl; update(); }
+}
+function stlParts() {
+  const list = stlList();
+  atRest(() => K.partsToStl(list, G.stl.check));
   return list;
 }
 function designData() {
@@ -451,25 +467,24 @@ function assemblyHtml() {
   return "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Planetary assembly</title></head><body><h1>Planetary assembly</h1><ol>" +
     steps.map(s => "<li>" + s + "</li>").join("") + "</ol></body></html>\n";
 }
+/* the zip in steps with the green bar (lib/jobs.js): the page stays live between parts */
 function exportStl() {
   const err = $("stlerr"), msg = $("stlmsg");
   err.hidden = true; msg.textContent = "";
-  try {
-    if (!window.fflate) throw new Error("The zip library (fflate) did not load. Reload the page.");
-    const list = stlParts(), text = fflate.strToU8, files = K.partFiles(list, text), title = [S.params.S, S.params.P, PL.ringOf(S.params.S, S.params.P)].join("-");
-    files["assembly.html"] = text(assemblyHtml());
+  const failed = e => { err.hidden = false; err.textContent = "STL export failed: " + (e.message || e); return null; };
+  /* (what would stop it, at once, before the bar shows) */
+  try { stlList(); } catch (e) { return failed(e); }
+  const title = [S.params.S, S.params.P, PL.ringOf(S.params.S, S.params.P)].join("-");
+  return JOBS.run("export", "STL files", () => K.zipSteps(stlList(), G.stl.check, atRest, text => {
     const design = G.report.report(designData());
-    files["design/design.json"] = text(design.json); files["design/design.html"] = text(design.html);
+    return {"assembly.html": text(assemblyHtml()), "design/design.json": text(design.json), "design/design.html": text(design.html)};
+  }), ({list, files, zip}) => {
+    K.download(zip, "planetary_" + title + ".zip");
     const bad = list.filter(p => !p.check.closed || p.check.volume <= 0);
-    if (typeof document !== "undefined" && document.createElement && typeof Blob !== "undefined") {
-      const blob = new Blob([fflate.zipSync(files)], {type: "application/zip"}), a = document.createElement("a");
-      a.href = URL.createObjectURL(blob); a.download = "planetary_" + title + ".zip";
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    }
     msg.textContent = list.length + " parts, " + (bad.length ? bad.length + " open" : "all closed");
     if (bad.length) { err.hidden = false; err.textContent = "Not closed solids: " + bad.map(p => p.file).join(", ") + ". A slicer may repair them; check before printing."; }
     return {list, files};
-  } catch (e) { err.hidden = false; err.textContent = "STL export failed: " + e.message; return null; }
+  }, failed);
 }
 
 /* ---------- save, restore, refresh ---------- */
@@ -486,6 +501,7 @@ function restore() {
   if (o.units) Object.assign(UNIT, o.units);
 }
 function refresh() {
+  JOBS.cancelAll();
   try { sizeDesign(); } catch (e) { S = null; showPageError(String(e.message || e)); }
   renderChecks(); renderStrength();
   if (scene) build();

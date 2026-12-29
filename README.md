@@ -31,6 +31,7 @@ npm install
 npm run lint
 npm test
 npm run stamp   # after changing a script
+npm run perf    # dev only: page timings (docs/running.md has the rest)
 ```
 
 ## Docs
