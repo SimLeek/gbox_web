@@ -1,0 +1,73 @@
+{
+ "library": "occtwasm",
+ "loadMs": 95.72019400000002,
+ "jobs": {
+  "sleevebody_rest": {
+   "leaves": 1,
+   "buildMs": 1333.304343,
+   "volume": 7427.799646467227,
+   "valid": true,
+   "faces": {
+    "bspline": 126,
+    "plane": 2
+   },
+   "stepMs": 208.95626600000014,
+   "stepBytes": 3563461,
+   "stlMs": 920.3536429999999
+  },
+  "sleeve_tiein": {
+   "leaves": 33,
+   "buildMs": 22836.930623,
+   "volume": 10284.232916162204,
+   "valid": true,
+   "faces": {
+    "bspline": 174,
+    "plane": 178,
+    "cylinder": 16
+   },
+   "stepMs": 271.50897500000065,
+   "stepBytes": 6523132,
+   "stlMs": 1035.009983
+  },
+  "sleevebody_flex40": {
+   "leaves": 1,
+   "buildMs": 1257.945122000001,
+   "volume": 7361.8380444789545,
+   "valid": true,
+   "faces": {
+    "bspline": 126,
+    "plane": 2
+   },
+   "stepMs": 122.15862800000104,
+   "stepBytes": 3640530,
+   "stlMs": 1009.0827470000004
+  },
+  "sleevebody_mixed": {
+   "leaves": 1,
+   "buildMs": 1311.6576449999993,
+   "volume": 7661.462911348103,
+   "valid": true,
+   "faces": {
+    "bspline": 126,
+    "plane": 2
+   },
+   "stepMs": 124.4616160000005,
+   "stepBytes": 3641869,
+   "stlMs": 975.8519280000037
+  },
+  "sleeve_tiein_mixed": {
+   "leaves": 33,
+   "buildMs": 35430.373026999994,
+   "volume": 10503.91360188464,
+   "valid": true,
+   "faces": {
+    "bspline": 196,
+    "plane": 178,
+    "cylinder": 16
+   },
+   "stepMs": 276.7107959999994,
+   "stepBytes": 7549620,
+   "stlMs": 1136.5797880000027
+  }
+ }
+}

@@ -1,0 +1,46 @@
+{
+ "library": "occtwasm",
+ "loadMs": 95.981739,
+ "jobs": {
+  "sleeve_tiein_smooth": {
+   "leaves": 33,
+   "buildMs": 562357.178024,
+   "ops": {
+    "leaf gridTube": 33306,
+    "leaf ring": 15,
+    "transform": 7,
+    "leaf box": 2,
+    "union x3": 268,
+    "leaf gridSolid": 1248,
+    "common": 145968,
+    "union x9": 381544
+   },
+   "volume": 10285.000727172534,
+   "valid": true,
+   "faces": {
+    "bspline": 18,
+    "plane": 178,
+    "cylinder": 16
+   },
+   "stepMs": 4631.6098590000765,
+   "stepBytes": 131993707,
+   "stlMs": 2770.584581000032
+  },
+  "sleevebody_smooth_mixed": {
+   "leaves": 1,
+   "buildMs": 32867.68117700005,
+   "ops": {
+    "leaf gridTube": 32867
+   },
+   "volume": 7661.9637248662175,
+   "valid": true,
+   "faces": {
+    "bspline": 2,
+    "plane": 2
+   },
+   "stepMs": 481.8778309999034,
+   "stepBytes": 15612219,
+   "stlMs": 11118.71769900003
+  }
+ }
+}

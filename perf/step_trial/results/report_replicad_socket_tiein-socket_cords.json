@@ -1,0 +1,57 @@
+{
+ "library": "replicad",
+ "loadMs": 185.670283,
+ "jobs": {
+  "socket_tiein": {
+   "leaves": 15,
+   "buildMs": 2675.958714,
+   "ops": {
+    "leaf ovalRevolve": 65,
+    "leaf ellipsoid": 11,
+    "transform": 6,
+    "leaf ovalPrism": 9,
+    "leaf ring": 8,
+    "leaf box": 2,
+    "union x3": 316,
+    "cut x6": 2259
+   },
+   "volume": 18596.85218114659,
+   "valid": true,
+   "faces": {
+    "BSPLINE_SURFACE": 9,
+    "EXTRUSION_SURFACE": 1,
+    "PLANE": 33,
+    "CYLINDRE": 8
+   },
+   "stepMs": 98.2918609999997,
+   "stepBytes": 582126,
+   "stlMs": 366.9552490000001
+  },
+  "socket_cords": {
+   "leaves": 19,
+   "buildMs": 4359.417662,
+   "ops": {
+    "leaf ovalRevolve": 15,
+    "leaf ellipsoid": 8,
+    "transform": 2,
+    "leaf ovalPrism": 1,
+    "leaf ring": 4,
+    "leaf cylinder": 2,
+    "union x3": 639,
+    "cut x10": 3689
+   },
+   "volume": 22829.52646071163,
+   "valid": true,
+   "faces": {
+    "BSPLINE_SURFACE": 11,
+    "EXTRUSION_SURFACE": 1,
+    "PLANE": 17,
+    "CYLINDRE": 12,
+    "TORUS": 4
+   },
+   "stepMs": 44.08606200000031,
+   "stepBytes": 988892,
+   "stlMs": 503.68350999999984
+  }
+ }
+}

@@ -1,0 +1,55 @@
+{
+ "library": "occtwasm",
+ "loadMs": 100.0858,
+ "jobs": {
+  "sleeve_tiein": {
+   "leaves": 33,
+   "buildMs": 22675.204073999997,
+   "ops": {
+    "leaf tube": 1336,
+    "leaf ring": 14,
+    "transform": 5,
+    "leaf box": 2,
+    "union x3": 224,
+    "leaf loft": 461,
+    "common": 5846,
+    "union x9": 14787
+   },
+   "volume": 10284.232916162204,
+   "valid": true,
+   "faces": {
+    "bspline": 174,
+    "plane": 178,
+    "cylinder": 16
+   },
+   "stepMs": 341.4477399999996,
+   "stepBytes": 6523132,
+   "stlMs": 1043.7975589999987
+  },
+  "socket_tiein": {
+   "leaves": 15,
+   "buildMs": 1034.5794610000012,
+   "ops": {
+    "leaf ovalRevolve": 18,
+    "leaf ellipsoid": 2,
+    "transform": 2,
+    "leaf ovalPrism": 2,
+    "leaf ring": 4,
+    "leaf box": 0,
+    "union x3": 70,
+    "cut x6": 936
+   },
+   "volume": 18629.350301105605,
+   "valid": true,
+   "faces": {
+    "bspline": 7,
+    "extrusion": 1,
+    "plane": 89,
+    "cylinder": 8
+   },
+   "stepMs": 32.15957200000048,
+   "stepBytes": 548629,
+   "stlMs": 314.26510899999994
+  }
+ }
+}

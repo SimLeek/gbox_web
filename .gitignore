@@ -4,3 +4,4 @@ __pycache__/
 node_modules/
 split_ring_parts_out/
 perf/shots/
+perf/step_trial/bitbybit_occt.bundle.mjs

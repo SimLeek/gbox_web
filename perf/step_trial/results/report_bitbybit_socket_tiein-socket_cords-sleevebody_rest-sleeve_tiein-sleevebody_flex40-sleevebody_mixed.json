@@ -1,0 +1,117 @@
+{
+ "library": "bitbybit",
+ "loadMs": 236.016234,
+ "jobs": {
+  "socket_tiein": {
+   "leaves": 15,
+   "buildMs": 1679.8671,
+   "ops": {
+    "leaf ovalRevolve": 73,
+    "leaf ellipsoid": 4,
+    "transform": 3,
+    "leaf ovalPrism": 3,
+    "leaf ring": 6,
+    "leaf box": 2,
+    "union x3": 387,
+    "cut x6": 1201
+   },
+   "volume": 18480.264610342907,
+   "valid": null,
+   "faces": {
+    "faces": 65
+   },
+   "stepMs": 99.71022200000016,
+   "stepBytes": 515666,
+   "stlMs": 340.0627370000002
+  },
+  "socket_cords": {
+   "leaves": 19,
+   "buildMs": 2465.6170300000003,
+   "ops": {
+    "leaf ovalRevolve": 12,
+    "leaf ellipsoid": 1,
+    "transform": 2,
+    "leaf ovalPrism": 0,
+    "leaf ring": 4,
+    "leaf cylinder": 1,
+    "union x3": 436,
+    "cut x10": 2009
+   },
+   "volume": 22878.51349253195,
+   "valid": null,
+   "faces": {
+    "faces": 35
+   },
+   "stepMs": 50.99951699999929,
+   "stepBytes": 1005405,
+   "stlMs": 419.1016069999996
+  },
+  "sleevebody_rest": {
+   "leaves": 1,
+   "buildMs": 79.20061600000008,
+   "ops": {
+    "leaf tube": 79
+   },
+   "volume": 7427.797102250227,
+   "valid": null,
+   "faces": {
+    "faces": 128
+   },
+   "stepMs": 137.47043600000052,
+   "stepBytes": 3564709,
+   "stlMs": 784.4482330000001
+  },
+  "sleeve_tiein": {
+   "leaves": 33,
+   "buildMs": 28778.632764,
+   "ops": {
+    "leaf tube": 49,
+    "leaf ring": 11,
+    "transform": 3,
+    "leaf box": 1,
+    "union x3": 339,
+    "leaf loft": 73,
+    "common": 14147,
+    "union x9": 14156
+   },
+   "volume": 10284.230777953524,
+   "valid": null,
+   "faces": {
+    "faces": 208
+   },
+   "stepMs": 192.68967300000077,
+   "stepBytes": 4761979,
+   "stlMs": 851.6287690000026
+  },
+  "sleevebody_flex40": {
+   "leaves": 1,
+   "buildMs": 50.71873200000118,
+   "ops": {
+    "leaf tube": 51
+   },
+   "volume": 7361.838512478261,
+   "valid": null,
+   "faces": {
+    "faces": 128
+   },
+   "stepMs": 132.32267400000273,
+   "stepBytes": 3637630,
+   "stlMs": 877.2000249999983
+  },
+  "sleevebody_mixed": {
+   "leaves": 1,
+   "buildMs": 50.74079399999755,
+   "ops": {
+    "leaf tube": 51
+   },
+   "volume": 7661.414299456368,
+   "valid": null,
+   "faces": {
+    "faces": 128
+   },
+   "stepMs": 137.2823669999998,
+   "stepBytes": 3639080,
+   "stlMs": 860.0949540000001
+  }
+ }
+}

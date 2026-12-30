@@ -1,0 +1,37 @@
+{
+ "library": "occtwasm",
+ "loadMs": 85.59389200000001,
+ "jobs": {
+  "socket_tiein": {
+   "leaves": 15,
+   "buildMs": 1319.460975,
+   "volume": 18629.350301105605,
+   "valid": true,
+   "faces": {
+    "bspline": 7,
+    "extrusion": 1,
+    "plane": 89,
+    "cylinder": 8
+   },
+   "stepMs": 94.56559100000004,
+   "stepBytes": 548629,
+   "stlMs": 370.27509599999985
+  },
+  "socket_cords": {
+   "leaves": 19,
+   "buildMs": 1798.2720169999998,
+   "volume": 22878.53733949132,
+   "valid": true,
+   "faces": {
+    "bspline": 13,
+    "extrusion": 1,
+    "cylinder": 19,
+    "torus": 7,
+    "plane": 10
+   },
+   "stepMs": 49.88334799999984,
+   "stepBytes": 1137590,
+   "stlMs": 426.21698800000013
+  }
+ }
+}

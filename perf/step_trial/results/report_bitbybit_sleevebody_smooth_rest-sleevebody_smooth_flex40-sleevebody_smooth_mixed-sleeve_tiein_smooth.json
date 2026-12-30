@@ -1,0 +1,73 @@
+{
+ "library": "bitbybit",
+ "loadMs": 250.779437,
+ "jobs": {
+  "sleevebody_smooth_rest": {
+   "leaves": 1,
+   "buildMs": 62.792422000000045,
+   "ops": {
+    "leaf gridTube": 63
+   },
+   "volume": 7428.228074978479,
+   "valid": null,
+   "faces": {
+    "faces": 4
+   },
+   "stepMs": 95.84587399999987,
+   "stepBytes": 434585,
+   "stlMs": 2682.428382
+  },
+  "sleevebody_smooth_flex40": {
+   "leaves": 1,
+   "buildMs": 15.878725000000031,
+   "ops": {
+    "leaf gridTube": 16
+   },
+   "volume": 7358.629296414356,
+   "valid": null,
+   "faces": {
+    "faces": 4
+   },
+   "stepMs": 21.499933999999485,
+   "stepBytes": 441554,
+   "stlMs": 4272.38697
+  },
+  "sleevebody_smooth_mixed": {
+   "leaves": 1,
+   "buildMs": 11.9374370000005,
+   "ops": {
+    "leaf gridTube": 12
+   },
+   "volume": 7661.908275407708,
+   "valid": null,
+   "faces": {
+    "faces": 4
+   },
+   "stepMs": 16.487429000000702,
+   "stepBytes": 441230,
+   "stlMs": 4510.892824999999
+  },
+  "sleeve_tiein_smooth": {
+   "leaves": 33,
+   "buildMs": 23679.196472999996,
+   "ops": {
+    "leaf gridTube": 12,
+    "leaf ring": 18,
+    "transform": 5,
+    "leaf box": 2,
+    "union x3": 487,
+    "leaf gridSolid": 5,
+    "common": 6365,
+    "union x9": 16785
+   },
+   "volume": 10285.202923162053,
+   "valid": null,
+   "faces": {
+    "faces": 84
+   },
+   "stepMs": 86.66702399999485,
+   "stepBytes": 1901730,
+   "stlMs": 1811.5359899999967
+  }
+ }
+}

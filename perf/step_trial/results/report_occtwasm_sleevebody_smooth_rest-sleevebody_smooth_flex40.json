@@ -1,0 +1,38 @@
+{
+ "library": "occtwasm",
+ "loadMs": 84.698544,
+ "jobs": {
+  "sleevebody_smooth_rest": {
+   "leaves": 1,
+   "buildMs": 32847.699375,
+   "ops": {
+    "leaf gridTube": 32847
+   },
+   "volume": 7428.027694287286,
+   "valid": true,
+   "faces": {
+    "bspline": 2,
+    "plane": 2
+   },
+   "stepMs": 512.6531889999969,
+   "stepBytes": 14513108,
+   "stlMs": 6512.4571209999995
+  },
+  "sleevebody_smooth_flex40": {
+   "leaves": 1,
+   "buildMs": 32713.170232999997,
+   "ops": {
+    "leaf gridTube": 32713
+   },
+   "volume": 7358.784254708465,
+   "valid": true,
+   "faces": {
+    "bspline": 2,
+    "plane": 2
+   },
+   "stepMs": 448.15495799999917,
+   "stepBytes": 15588251,
+   "stlMs": 11488.098696000001
+  }
+ }
+}

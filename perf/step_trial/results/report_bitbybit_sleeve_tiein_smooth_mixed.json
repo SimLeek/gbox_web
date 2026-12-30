@@ -1,0 +1,28 @@
+{
+ "library": "bitbybit",
+ "loadMs": 285.858179,
+ "jobs": {
+  "sleeve_tiein_smooth_mixed": {
+   "leaves": 33,
+   "buildMs": 28970.657997,
+   "ops": {
+    "leaf gridTube": 71,
+    "leaf ring": 22,
+    "transform": 11,
+    "leaf box": 3,
+    "union x3": 1000,
+    "leaf gridSolid": 8,
+    "common": 9440,
+    "union x9": 18415
+   },
+   "volume": 10503.875411555307,
+   "valid": null,
+   "faces": {
+    "faces": 84
+   },
+   "stepMs": 221.27107700000124,
+   "stepBytes": 1969399,
+   "stlMs": 4467.973367000002
+  }
+ }
+}
