@@ -82,8 +82,10 @@ each mesh is a CAD piece (`lib/solids.js` `piece`, `lib/cad_view.js`): a descrip
 triangles. A piece is an outline pushed along z (`prism`: outer outline less hole outlines),
 an outline in (r, z) turned round z (`lathe`), a rod, a box, or a tube of rings (`rings`),
 with an optional placement, tools cut from it, and, for export, where its mesh sits in the
-world. Bought parts (screws, needle bearings, the motor shaft) and the bevel's wire are CAD
-pieces too, so they show with the rest, but they're never in the zip.
+world. Bought parts (screws, needle bearings) and the bevel's wire are CAD pieces too, so
+they show with the rest, but they're never in the zip. The input shaft is a part
+(`input_shaft`): printed when the split ring's "3DP, flat side down" is ticked or the
+planetary's gears are printed, else turned in metal.
 
 - **Outlines:** a gear's sampled outline (`lib/made_shape.js`, as the tool makes it) is split
   at its corners (where it turns more than 20 deg) and where its point spacing changes 3

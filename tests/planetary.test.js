@@ -109,7 +109,7 @@ test("STL and STEP files: every part one closed solid, planets three-fold alike,
   const cad = await loadCad();
   const {ctx} = load(path.join(__dirname, "..", "index.html"), null, null, {markup: "planetaryMarkup", page: "planetaryPage", libraries: true, cad});
   const files = ctx.planetaryPage.stlParts().map(p => p.file);
-  for (const f of ["sun", "planet_1", "planet_2", "planet_3", "ring", "base", "carrier_plate_bottom", "carrier_plate_top", "carrier_pin_1"]) assert.ok(files.includes(f), f);
+  for (const f of ["sun", "input_shaft", "planet_1", "planet_2", "planet_3", "ring", "base", "carrier_plate_bottom", "carrier_plate_top", "carrier_pin_1"]) assert.ok(files.includes(f), f);
   assert.ok(!files.some(f => /screw/.test(f)));
   const out = await ctx.planetaryPage.exportStl(), list = out.list;
   for (const p of list) {

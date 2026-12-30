@@ -303,7 +303,8 @@ function initModel() {
   scene = new THREE.Scene();
   const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
   mats = {sun: mk(0xe2a400), ring1: mk(0x8c97a3, {transparent: true}), ring2: mk(0x5b6b7c, {transparent: true}), axle: mk(0x9aa3ab), carrier: mk(0xc9d1d9), bad: mk(0xd9393f), mark: mk(0x101418),
-          sleeve: mk(0xb4b2e6, {transparent: true}), shell: mk(0xe06aa0, {transparent: true, opacity: 0.55, roughness: 0.8, metalness: 0}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), bearing: mk(0x3a6ea5, {metalness: 0.6, roughness: 0.35})};
+          sleeve: mk(0xb4b2e6, {transparent: true}), shell: mk(0xe06aa0, {transparent: true, opacity: 0.55, roughness: 0.8, metalness: 0}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), bearing: mk(0x3a6ea5, {metalness: 0.6, roughness: 0.35}),
+          shaft: mk(0x6f7a85, {metalness: 0.6, roughness: 0.4})};
 }
 function initScene() {
   const view = $("view");
@@ -473,11 +474,12 @@ function build() {
   const F = D.fit, SP = F.sun;
   const sunSolidTop = SP ? SP.sun1Hole.z0 : z1, SF = D.shaft, shaftTop = SF ? Math.min(SF.depth, sunSolidTop - 0.3) : 0;
   if (SF && shaftTop > 0) {
-    /* input shaft hole from the bottom face, solid above it; the shaft is drawn as bought */
+    /* input shaft hole from the bottom face, solid above it; the shaft itself, exported
+     * too (input_shaft: printed or turned) */
     parts.s1 = gearMesh(D.S1, D.m1, 0, shaftTop, mats.sun, X.s1, HA.s1, G.splitShaft.hole(SF, SF.fit));
     parts.s1.add(gearMesh(D.S1, D.m1, shaftTop - 0.01, sunSolidTop, mats.sun, X.s1, HA.s1, 0));
     const len = Math.max(10, 2 * D.h);
-    parts.s1.add(G.solids.piece({kind: "prism", outer: SF.outline, holes: [], z0: shaftTop - len, z1: shaftTop}, mats.screw));
+    parts.s1.add(G.solids.piece({kind: "prism", outer: SF.outline, holes: [], z0: shaftTop - len, z1: shaftTop}, mats.shaft));
   } else parts.s1 = gearMesh(D.S1, D.m1, 0, sunSolidTop, mats.sun, X.s1, HA.s1, 0);
   if (SP) parts.s1.add(gearMesh(D.S1, D.m1, SP.sun1Hole.z0 - 0.01, z1, mats.sun, X.s1, HA.s1, SP.sun1Hole.r));
   if (D.HZ) buildHoused(D.HZ, z1, z2, z3);
@@ -1520,6 +1522,8 @@ function stlFolder(file) {
   if (/_pin(_|$)|_lining$/.test(file)) return "metal";
   if (/^planet_\d+_sleeve_/.test(file)) return sleeve && sleeve.cast ? "cast" : "printed";
   if (/^carrier_plate|^sun_2_cap/.test(file)) return $("cmat").value ? "metal" : gearFolder;
+  /* the input shaft: printed flat side down when that's ticked, else turned in metal */
+  if (file === "input_shaft") return $("shprint").checked ? gearFolder : "metal";
   return gearFolder;
 }
 /* the parts to export, each with its meshes (still in the scene) */
@@ -1534,7 +1538,9 @@ function stlList(built) {
   const meshes = (objs, keepIt) => { const out = []; for (const o of objs) if (o) o.traverse(c => { if (c.isMesh && !isBought(c) && keepIt(c)) out.push(c); }); return out; };
   const add = (file, material, objs, keepIt) => { const m = meshes(objs, keepIt || (() => true)); if (m.length) list.push({file, folder: stlFolder(file), material, meshes: m}); };
   const notAxle = c => c.material !== mats.axle, axle = c => c.material === mats.axle;
-  add("sun_1", gear, [parts.s1]);
+  const shaft = c => c.material === mats.shaft;
+  add("sun_1", gear, [parts.s1], c => !shaft(c));
+  add("input_shaft", $("shprint").checked ? gear : "Steel", [parts.s1], shaft);
   add("ring_1", gear, [parts.r1]);
   add("ring_2", gear, [parts.r2]);
   if (parts.sl) {

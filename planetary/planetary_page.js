@@ -214,7 +214,7 @@ function initModel() {
   scene = new THREE.Scene();
   const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
   mats = {sun: mk(0xe2a400), planet: mk(0xf4f6f8), ring: mk(0x8c97a3, {transparent: true}), base: mk(0x5b6b7c, {transparent: true}),
-          carrier: mk(0xc9a227), axle: mk(0x9aa3ab), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4})};
+          carrier: mk(0xc9a227), axle: mk(0x9aa3ab), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), shaft: mk(0x6f7a85, {metalness: 0.6, roughness: 0.4})};
 }
 function initScene() {
   const view = $("view");
@@ -304,6 +304,9 @@ function build() {
   const q = S.params, a = S.result, sh = a.shift, H = S.housing;
   const shaftHole = S.shaft ? IS.hole(S.shaft, 0) : 0;
   parts.sun = gear(q.S, q.m, sh.x.s, sh.ha.s, 0, q.b, mats.sun, shaftHole);
+  /* the input shaft in the sun's hole, out past the base (exported too: printed when the
+   * gears are, the profiles a print allows, else turned) */
+  if (S.shaft) parts.sun.add(SO.piece({kind: "prism", outer: S.shaft.outline, holes: [], z0: (H ? H.layout.zRing0 - H.layout.baseT : 0) - Math.max(10, q.b), z1: S.shaft.depth}, mats.shaft));
   parts.planets = new THREE.Group(); parts.planetList = [];
   const pl = PL.carrierPlate(q.S, q.P, q.m, sh, a.carrier.d);
   for (let i = 0; i < q.N; i++) {
@@ -416,9 +419,11 @@ function stlList(built) {
   if (!scene) throw new Error("The 3D library did not load, so there are no part shapes to export.");
   if (!built && !parts.sun) build();
   const gearName = $("gmat").value, pinName = $("pmat").value, folder = MA.MATERIALS[gearName] && MA.MATERIALS[gearName].cnc ? "metal" : $("make").value === "cnc" ? "milled_plastic" : "printed";
-  const list = [], meshes = objs => { const out = []; for (const o of objs) if (o) o.traverse(c => { if (c.isMesh && c.material !== mats.screw) out.push(c); }); return out; };
-  const add = (file, material, objs, f) => { const m = meshes(objs); if (m.length) list.push({file, folder: f || folder, material, meshes: m}); };
-  add("sun", gearName, [parts.sun]);
+  const list = [], meshes = (objs, keep) => { const out = []; for (const o of objs) if (o) o.traverse(c => { if (c.isMesh && c.material !== mats.screw && (!keep || keep(c))) out.push(c); }); return out; };
+  const add = (file, material, objs, f, keep) => { const m = meshes(objs, keep); if (m.length) list.push({file, folder: f || folder, material, meshes: m}); };
+  const shaft = c => c.material === mats.shaft, printed = $("make").value === "print";
+  add("sun", gearName, [parts.sun], null, c => !shaft(c));
+  add("input_shaft", printed ? gearName : "Steel", [parts.sun], printed ? folder : "metal", shaft);
   parts.planetList.forEach((p, i) => add("planet_" + (i + 1), gearName, [p.g]));
   add("ring", gearName, [parts.ring]);
   add("base", gearName, [parts.base]);

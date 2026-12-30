@@ -64,7 +64,7 @@ for (const saved of [null, {slv: true, make: "print"}]) {
     assert.match(els.stlmsg.textContent, new RegExp("^" + list.length + " parts, all closed, STL and STEP$"));
     assert.match(ctx.clicked, /^split_ring_.*\.zip$/);
     const files = unzipSync(ctx.zipped), names = Object.keys(files);
-    for (const n of ["parts.csv", "assembly.html", "design/design.json", "design/design.html"]) assert.ok(names.includes(n), n);
+    for (const n of ["parts.csv", "assembly.html", "design/design.json", "design/design.html", "metal/input_shaft.stl", "metal/input_shaft.step"]) assert.ok(names.includes(n), n);
     const stls = names.filter(n => n.endsWith(".stl"));
     assert.strictEqual(stls.length, list.length);
     assert.ok(stls.every(n => /^(printed|metal|milled_plastic|cast)\/[a-z0-9_]+\.stl$/.test(n)), stls.join(" "));
