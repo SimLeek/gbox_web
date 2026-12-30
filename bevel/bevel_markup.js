@@ -12,6 +12,7 @@ const shaftRow = (k, name, tip) => `<div class="row">
         ${field("shl" + k, "Out, mm", "Shaft past its hub's end", "10")}
       </div>`;
 const html = `<div id="pageerr" class="err" hidden></div>
+<div id="busy" class="busy" role="progressbar" aria-valuemin="0" aria-valuemax="100" hidden><i></i><span></span></div>
 <header class="band"><div class="wrap">
   <div>
     <h1>Bevel gears</h1>

@@ -417,6 +417,29 @@ test("parts with a sleeve: head, socket and sleeve closed; the sleeve has a hole
   }
 });
 
+test("a sleeve's tie-in: a strap of the sleeve through a flat U, as strong as its share; parts and sleeve closed and apart", async () => {
+  const straps = [45, 135, 225, 315].map(a => ({angle: a, anchor: "strap", span: 0}));
+  const w = await kernel(), S = J.design(base(Object.assign({loads: LOADS, ties: straps}, SLEEVE))), P = JS.build(w, S);
+  /* (the lines here are set at 100 N, which a longer reach can leave short: not this test's) */
+  assert.deepEqual([S.problems.shape, S.problems.ties], [[], []]);
+  const cl = S.ties[0], share = S.ties.length ? S.fibers.reduce((s0, f) => s0 + f.breakN, 0) / S.ties.length : 0;
+  for (const an of [cl.head, cl.base]) {
+    assert.ok(an.band && !an.screw && an.arcRadius > 0, "a strap, no screw");
+    /* two legs of the band carry the clamp's share at the sleeve's own break */
+    assert.ok(2 * an.band.w * an.band.t * S.tie.uts * 1e-6 >= share - 1e-6, an.band.w + " x " + an.band.t + " for " + share + " N");
+    assert.ok(an.holdSf >= S.p.target - 1e-9, "the U holds: " + an.holdSf);
+  }
+  for (const k of ["head", "socket", "sleeve"]) {
+    const c = ST.check(KN.cornersOf(P[k]));
+    assert.ok(c.closed && c.shells === 1 && c.volume > 0, k + ": " + JSON.stringify(c));
+  }
+  /* each strap is a loop: the band one handle, each strap one more; each slot a handle in its part */
+  assert.equal(P.genus.sleeve, 1 + 2 * S.ties.length);
+  const {Manifold} = w, man = m => new Manifold(new w.Mesh({numProp: 3, vertProperties: Float32Array.from(m.positions), triVerts: Uint32Array.from(m.triangles)}));
+  const sl = man(P.sleeve);
+  for (const part of [man(P.head), man(P.socket)]) assert.ok(Math.abs(Manifold.intersection([sl, part]).volume()) < 1e-6, "the strap clears its slot");
+});
+
 test("the kernel the page imports is the version the tests run", () => {
   const pkg = require("../package.json");
   assert.equal(pkg.devDependencies["manifold-3d"], KN.VERSION);
@@ -558,6 +581,19 @@ test("page: a sleeve's clamp rows show their screw and no anchor or span boxes; 
   assert.equal(els.ti1z.value, S.ties[1].head.screw.name);
   assert.ok(!els.scr, "no Screws box");
   assert.match(els.ti1out.textContent, /M[0-9.]+$/);
+});
+
+test("page: a sleeve's clamp row can be a tie-in, a strap printed in place", async () => {
+  const saved = {version: 2, locks: {hold: true}, hold: "sleeve",
+    ties: [45, 135, 225, 315].map(a => ({angle: a + " deg", anchor: a === 45 ? "tie" : "tie", span: "", locks: {anchor: a === 45}}))};
+  const {ctx, els} = await page(JSON.stringify(saved));
+  const S = ctx.jointPage.strength();
+  const options = (ul, id) => (new RegExp('id="' + id + '"[^>]*>(.*?)</select>').exec(ul.innerHTML) || [])[1] || "";
+  assert.ok(/Tie-in.*Screw/.test(options(els.ties, "ti1k")), "sleeve rows: tie-in or screw");
+  assert.ok(S.ties[0].head.band && !S.ties[0].head.screw, "the tie-in row: a strap");
+  assert.ok(S.ties[1].head.screw, "unlocked: a screw");
+  assert.equal(els.ti0z.value, UNfmt(2 * S.ties[0].head.arcRadius), "its Size: the loop across");
+  assert.match(els.ti0out.textContent, /strap [0-9.]+ x [0-9.]+ mm$/);
 });
 
 test("page: a tie-in's loop, set and locked, sizes its U; too small for its holes is said", async () => {

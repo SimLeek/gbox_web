@@ -1,0 +1,452 @@
+{
+ "cords": {
+  "width": 36,
+  "depth": 26,
+  "dome": 0,
+  "wall": 0,
+  "rim": 0,
+  "gap": 0.2,
+  "cap": null,
+  "mat": "Nylon (Ultimaker)",
+  "make": {
+   "method": "print",
+   "tool": 0.4
+  },
+  "target": 1.5,
+  "flexRange": 60,
+  "sideRange": 25,
+  "mu": 0.04,
+  "lines": [
+   {
+    "row": 0,
+    "anchor": "tie",
+    "angle": 0,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   },
+   {
+    "row": 1,
+    "anchor": "tie",
+    "angle": 90,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   },
+   {
+    "row": 2,
+    "anchor": "tie",
+    "angle": 180,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   },
+   {
+    "row": 3,
+    "anchor": "tie",
+    "angle": 270,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   }
+  ],
+  "lineDia": null,
+  "lineBreak": 0,
+  "ties": [
+   {
+    "row": 0,
+    "angle": 45,
+    "span": 0,
+    "anchor": "tie"
+   },
+   {
+    "row": 1,
+    "angle": 135,
+    "span": 0,
+    "anchor": "tie"
+   },
+   {
+    "row": 2,
+    "angle": 225,
+    "span": 0,
+    "anchor": "tie"
+   },
+   {
+    "row": 3,
+    "angle": 315,
+    "span": 0,
+    "anchor": "tie"
+   }
+  ],
+  "tieMat": "Pebax 2533 (77A)",
+  "tieE": 0,
+  "tieUts": 0,
+  "cordDia": null,
+  "stretch": 0.1,
+  "cover": false,
+  "hold": "cords",
+  "sleeve": null,
+  "end": null,
+  "bevel": null,
+  "loads": {
+   "push": null,
+   "pull": null,
+   "twist": 0,
+   "twistMult": 0.5,
+   "torques": {
+    "flexUp": null,
+    "flexDown": null,
+    "sideUp": null,
+    "sideDown": null
+   },
+   "speeds": {
+    "flexUp": 5.235987755982989,
+    "flexDown": 5.235987755982989,
+    "sideUp": 1.7802358370342162,
+    "sideDown": 1.7802358370342162
+   }
+  }
+ },
+ "sleeveNylon": {
+  "width": 36,
+  "depth": 26,
+  "dome": 0,
+  "wall": 0,
+  "rim": 0,
+  "gap": 0.2,
+  "cap": null,
+  "mat": "Nylon (Ultimaker)",
+  "make": {
+   "method": "print",
+   "tool": 0.4
+  },
+  "target": 1.5,
+  "flexRange": 60,
+  "sideRange": 25,
+  "mu": 0.04,
+  "lines": [
+   {
+    "row": 0,
+    "anchor": "tie",
+    "angle": 0,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   },
+   {
+    "row": 1,
+    "anchor": "tie",
+    "angle": 90,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   },
+   {
+    "row": 2,
+    "anchor": "tie",
+    "angle": 180,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   },
+   {
+    "row": 3,
+    "anchor": "tie",
+    "angle": 270,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   }
+  ],
+  "lineDia": null,
+  "lineBreak": 0,
+  "ties": [
+   {
+    "row": 0,
+    "angle": 45,
+    "span": 0,
+    "anchor": "screw"
+   },
+   {
+    "row": 1,
+    "angle": 135,
+    "span": 0,
+    "anchor": "screw"
+   },
+   {
+    "row": 2,
+    "angle": 225,
+    "span": 0,
+    "anchor": "screw"
+   },
+   {
+    "row": 3,
+    "angle": 315,
+    "span": 0,
+    "anchor": "screw"
+   }
+  ],
+  "tieMat": "Silicone 30A (cast, Elastosil LR 3003/30)",
+  "tieE": 0,
+  "tieUts": 0,
+  "cordDia": null,
+  "stretch": 0.1,
+  "cover": false,
+  "hold": "sleeve",
+  "sleeve": {
+   "t": null,
+   "rLow": null,
+   "rUp": null,
+   "span": 0,
+   "stretch": null
+  },
+  "end": null,
+  "bevel": null,
+  "loads": {
+   "push": null,
+   "pull": null,
+   "twist": 0,
+   "twistMult": 0.5,
+   "torques": {
+    "flexUp": null,
+    "flexDown": null,
+    "sideUp": null,
+    "sideDown": null
+   },
+   "speeds": {
+    "flexUp": 5.235987755982989,
+    "flexDown": 5.235987755982989,
+    "sideUp": 1.7802358370342162,
+    "sideDown": 1.7802358370342162
+   }
+  }
+ },
+ "sleevePETG": {
+  "width": 36,
+  "depth": 26,
+  "dome": 0,
+  "wall": 0,
+  "rim": 0,
+  "gap": 0.2,
+  "cap": null,
+  "mat": "PETG (Ultimaker)",
+  "make": {
+   "method": "print",
+   "tool": 0.4
+  },
+  "target": 1.5,
+  "flexRange": 60,
+  "sideRange": 25,
+  "mu": 0.04,
+  "lines": [
+   {
+    "row": 0,
+    "anchor": "tie",
+    "angle": 0,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   },
+   {
+    "row": 1,
+    "anchor": "tie",
+    "angle": 90,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   },
+   {
+    "row": 2,
+    "anchor": "tie",
+    "angle": 180,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   },
+   {
+    "row": 3,
+    "anchor": "tie",
+    "angle": 270,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   }
+  ],
+  "lineDia": null,
+  "lineBreak": 0,
+  "ties": [
+   {
+    "row": 0,
+    "angle": 45,
+    "span": 0,
+    "anchor": "screw"
+   },
+   {
+    "row": 1,
+    "angle": 135,
+    "span": 0,
+    "anchor": "screw"
+   },
+   {
+    "row": 2,
+    "angle": 225,
+    "span": 0,
+    "anchor": "screw"
+   },
+   {
+    "row": 3,
+    "angle": 315,
+    "span": 0,
+    "anchor": "screw"
+   }
+  ],
+  "tieMat": "Silicone 30A (cast, Elastosil LR 3003/30)",
+  "tieE": 0,
+  "tieUts": 0,
+  "cordDia": null,
+  "stretch": 0.1,
+  "cover": false,
+  "hold": "sleeve",
+  "sleeve": {
+   "t": null,
+   "rLow": null,
+   "rUp": null,
+   "span": 0,
+   "stretch": null
+  },
+  "end": null,
+  "bevel": null,
+  "loads": {
+   "push": null,
+   "pull": null,
+   "twist": 0,
+   "twistMult": 0.5,
+   "torques": {
+    "flexUp": null,
+    "flexDown": null,
+    "sideUp": null,
+    "sideDown": null
+   },
+   "speeds": {
+    "flexUp": 5.235987755982989,
+    "flexDown": 5.235987755982989,
+    "sideUp": 1.7802358370342162,
+    "sideDown": 1.7802358370342162
+   }
+  }
+ },
+ "sleeveAl": {
+  "width": 36,
+  "depth": 26,
+  "dome": 0,
+  "wall": 0,
+  "rim": 0,
+  "gap": 0.2,
+  "cap": null,
+  "mat": "Aluminum 6061-T6 (milled)",
+  "make": {
+   "method": "print",
+   "tool": 0.4
+  },
+  "target": 1.5,
+  "flexRange": 60,
+  "sideRange": 25,
+  "mu": 0.04,
+  "lines": [
+   {
+    "row": 0,
+    "anchor": "tie",
+    "angle": 0,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   },
+   {
+    "row": 1,
+    "anchor": "tie",
+    "angle": 90,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   },
+   {
+    "row": 2,
+    "anchor": "tie",
+    "angle": 180,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   },
+   {
+    "row": 3,
+    "anchor": "tie",
+    "angle": 270,
+    "distance": 0,
+    "pull": null,
+    "speed": null
+   }
+  ],
+  "lineDia": null,
+  "lineBreak": 0,
+  "ties": [
+   {
+    "row": 0,
+    "angle": 45,
+    "span": 0,
+    "anchor": "screw"
+   },
+   {
+    "row": 1,
+    "angle": 135,
+    "span": 0,
+    "anchor": "screw"
+   },
+   {
+    "row": 2,
+    "angle": 225,
+    "span": 0,
+    "anchor": "screw"
+   },
+   {
+    "row": 3,
+    "angle": 315,
+    "span": 0,
+    "anchor": "screw"
+   }
+  ],
+  "tieMat": "Silicone 30A (cast, Elastosil LR 3003/30)",
+  "tieE": 0,
+  "tieUts": 0,
+  "cordDia": null,
+  "stretch": 0.1,
+  "cover": false,
+  "hold": "sleeve",
+  "sleeve": {
+   "t": null,
+   "rLow": null,
+   "rUp": null,
+   "span": 0,
+   "stretch": null
+  },
+  "end": null,
+  "bevel": null,
+  "loads": {
+   "push": null,
+   "pull": null,
+   "twist": 0,
+   "twistMult": 0.5,
+   "torques": {
+    "flexUp": null,
+    "flexDown": null,
+    "sideUp": null,
+    "sideDown": null
+   },
+   "speeds": {
+    "flexUp": 5.235987755982989,
+    "flexDown": 5.235987755982989,
+    "sideUp": 1.7802358370342162,
+    "sideDown": 1.7802358370342162
+   }
+  }
+ }
+}

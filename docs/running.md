@@ -32,6 +32,21 @@ npm run stamp     # after changing a script: puts its hash on the page's <script
 The hash makes a browser fetch a changed script again instead of mixing an old cached
 copy with the new page. `npm test` fails while a hash is out of date.
 
+Timings, dev only (slow, so not in `npm test`):
+
+```
+npm run perf                        # each page action's time, in node
+npm run perf:functions              # which calc functions those times go to
+node perf/progress_check.js joint sleevePETG   # does the green bar run evenly
+node --cpu-prof --cpu-prof-dir=/tmp/prof perf/time_joint.js cords && node perf/profile.js /tmp/prof/*.cpuprofile
+node perf/joint_same.js save; ...; node perf/joint_same.js   # a speed-up left the joint's results as they were
+CHROME=/path/to/chrome npm run perf:browser                    # the real pages in headless Chrome
+CHROME=/path/to/chrome node perf/browser.js joint shots        # joint: sizing, cancel, lock clicks; pictures in perf/shots/
+```
+
+`perf/browser.js` needs playwright-core (or `PLAYWRIGHT_CORE` set to it) and a Chrome; it
+serves the repo on 127.0.0.1:8765 and the CDN scripts from node_modules, so it runs offline.
+
 Lean4 proofs (first build compiles the needed parts of Mathlib, about 4 minutes
 on 4 CPUs without the Mathlib cache; later checks about 1.4 s):
 

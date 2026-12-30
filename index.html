@@ -140,6 +140,8 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/workerpool@10.0.3/dist/workerpool.min.js"></script>
+<script src="lib/progress.js?v=47c8944839"></script>
 <script src="lib/units.js?v=fd4f7fc9f3"></script>
 <script src="lib/materials.js?v=1553c7698f"></script>
 <script src="lib/gear_strength.js?v=a7bf647b7b"></script>
@@ -155,14 +157,16 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="lib/screws.js?v=4372b0b1df"></script>
 <script src="lib/report.js?v=7c446dcdbe"></script>
 <script src="lib/input_shaft.js?v=ee5705954e"></script>
-<script src="lib/designer_style.js?v=0fbac2d5d0"></script>
-<script src="lib/designer_kit.js?v=472b511507"></script>
+<script src="lib/designer_style.js?v=fcc907e864"></script>
+<script src="lib/designer_kit.js?v=b2ba3635de"></script>
+<script src="lib/jobs.js?v=cf637f2aa0"></script>
+<script src="lib/worker.js?v=733c45ba3c"></script>
 <script src="lib/solids.js?v=a056c31662"></script>
 <script src="split_ring/split_ring_calc.js?v=5a24df67a7"></script>
 <script src="split_ring/split_ring_housing.js?v=2cca3c28b6"></script>
 <script src="split_ring/split_ring_assembly.js?v=0e51f7c7a9"></script>
-<script src="split_ring/split_ring_markup.js?v=fee0932e60"></script>
-<script src="split_ring/split_ring_page.js?v=ca7d617eef"></script>
+<script src="split_ring/split_ring_markup.js?v=746040a2bf"></script>
+<script src="split_ring/split_ring_page.js?v=b864fe1ca9"></script>
 </template>
 <!-- The planetary designer's scripts: the same libraries, then planetary/. -->
 <template id="planetary-scripts">
@@ -172,6 +176,8 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/workerpool@10.0.3/dist/workerpool.min.js"></script>
+<script src="lib/progress.js?v=47c8944839"></script>
 <script src="lib/units.js?v=fd4f7fc9f3"></script>
 <script src="lib/materials.js?v=1553c7698f"></script>
 <script src="lib/gear_strength.js?v=a7bf647b7b"></script>
@@ -187,14 +193,16 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="lib/screws.js?v=4372b0b1df"></script>
 <script src="lib/report.js?v=7c446dcdbe"></script>
 <script src="lib/input_shaft.js?v=ee5705954e"></script>
-<script src="lib/designer_style.js?v=0fbac2d5d0"></script>
-<script src="lib/designer_kit.js?v=472b511507"></script>
+<script src="lib/designer_style.js?v=fcc907e864"></script>
+<script src="lib/designer_kit.js?v=b2ba3635de"></script>
+<script src="lib/jobs.js?v=cf637f2aa0"></script>
+<script src="lib/worker.js?v=733c45ba3c"></script>
 <script src="lib/solids.js?v=a056c31662"></script>
 <script src="lib/sizing.js?v=31b9b90c16"></script>
-<script src="planetary/planetary_calc.js?v=484206490e"></script>
+<script src="planetary/planetary_calc.js?v=39846d61d7"></script>
 <script src="planetary/planetary_housing.js?v=27b0555f5f"></script>
-<script src="planetary/planetary_markup.js?v=ba5e040cef"></script>
-<script src="planetary/planetary_page.js?v=88f6bd5f68"></script>
+<script src="planetary/planetary_markup.js?v=19c7a47435"></script>
+<script src="planetary/planetary_page.js?v=1af36c699e"></script>
 </template>
 <!-- The bevel designer's scripts: the same libraries, the gear pair ones, then bevel/. -->
 <template id="bevel-scripts">
@@ -204,6 +212,8 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/workerpool@10.0.3/dist/workerpool.min.js"></script>
+<script src="lib/progress.js?v=47c8944839"></script>
 <script src="lib/units.js?v=fd4f7fc9f3"></script>
 <script src="lib/materials.js?v=1553c7698f"></script>
 <script src="lib/gear_strength.js?v=a7bf647b7b"></script>
@@ -219,18 +229,20 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="lib/screws.js?v=4372b0b1df"></script>
 <script src="lib/report.js?v=7c446dcdbe"></script>
 <script src="lib/input_shaft.js?v=ee5705954e"></script>
-<script src="lib/designer_style.js?v=0fbac2d5d0"></script>
-<script src="lib/designer_kit.js?v=472b511507"></script>
+<script src="lib/designer_style.js?v=fcc907e864"></script>
+<script src="lib/designer_kit.js?v=b2ba3635de"></script>
+<script src="lib/jobs.js?v=cf637f2aa0"></script>
+<script src="lib/worker.js?v=733c45ba3c"></script>
 <script src="lib/solids.js?v=a056c31662"></script>
 <script src="lib/sizing.js?v=31b9b90c16"></script>
 <script src="lib/gear_pair.js?v=9eeb6f7d20"></script>
 <script src="lib/shaft_bearings.js?v=2196ce90e5"></script>
 <script src="lib/facets.js?v=fa6c13bc4b"></script>
 <script src="bevel/bevel_housing.js?v=9d3e76f371"></script>
-<script src="bevel/bevel_calc.js?v=3c3726faee"></script>
+<script src="bevel/bevel_calc.js?v=6a6512c7b4"></script>
 <script src="bevel/bevel_solids.js?v=64b820294f"></script>
-<script src="bevel/bevel_markup.js?v=463e82757d"></script>
-<script src="bevel/bevel_page.js?v=8188be1259"></script>
+<script src="bevel/bevel_markup.js?v=1c7f223d8d"></script>
+<script src="bevel/bevel_page.js?v=9dfd2850c1"></script>
 </template>
 
 <!-- The joint designer's scripts: three.js for the view, the shared libraries, the kernel
@@ -241,6 +253,8 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/exporters/STLExporter.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/STLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/workerpool@10.0.3/dist/workerpool.min.js"></script>
+<script src="lib/progress.js?v=47c8944839"></script>
 <script src="lib/units.js?v=fd4f7fc9f3"></script>
 <script src="lib/materials.js?v=1553c7698f"></script>
 <script src="lib/made_shape.js?v=532fe64a57"></script>
@@ -249,14 +263,16 @@ dialog::backdrop{background:rgb(0 0 0 / .55)}
 <script src="lib/sleeve.js?v=62c928cf76"></script>
 <script src="lib/screws.js?v=4372b0b1df"></script>
 <script src="lib/report.js?v=7c446dcdbe"></script>
-<script src="lib/designer_style.js?v=0fbac2d5d0"></script>
-<script src="lib/designer_kit.js?v=472b511507"></script>
+<script src="lib/designer_style.js?v=fcc907e864"></script>
+<script src="lib/designer_kit.js?v=b2ba3635de"></script>
+<script src="lib/jobs.js?v=cf637f2aa0"></script>
+<script src="lib/worker.js?v=733c45ba3c"></script>
 <script src="lib/facets.js?v=fa6c13bc4b"></script>
 <script src="lib/kernel.js?v=64aaf52dc6"></script>
-<script src="joint/joint_calc.js?v=253e1ab479"></script>
-<script src="joint/joint_solids.js?v=c1a24780f6"></script>
-<script src="joint/joint_markup.js?v=193e6b8e60"></script>
-<script src="joint/joint_page.js?v=95020360cc"></script>
+<script src="joint/joint_calc.js?v=f3e694b978"></script>
+<script src="joint/joint_solids.js?v=6968f29695"></script>
+<script src="joint/joint_markup.js?v=b752e8b0bf"></script>
+<script src="joint/joint_page.js?v=45572a22ba"></script>
 </template>
 <script>
 {

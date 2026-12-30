@@ -69,10 +69,19 @@ function build(w, S) {
      * a half ring turned into place (x -> along the limb, y -> inward), with a straight
      * stub out past the side at each end (longer where a bevel widens it) so the openings cut clean */
     if (h.axis === "arc") {
-      const ring = k(Manifold.revolve(k(k(CrossSection.circle(R, n)).translate(V(h.R, 0))), FA.facetsFor(h.R + R), 180));
-      const place = V(0, 0, 1, 0, -1, 0, 0, 0, 0, -1, 0, 0, h.u, h.v, h.z, 1);
+      /* (wide: a flat slot, h.d thick and h.wide across, for a sleeve's strap) */
+      const section = h.wide > 0 ? k(k(CrossSection.square(V(h.d, h.wide), true)).translate(V(h.R, 0))) : k(k(CrossSection.circle(R, n)).translate(V(h.R, 0)));
+      const ring = k(Manifold.revolve(section, FA.facetsFor(h.R + (h.wide > 0 ? h.d / 2 : R)), 180));
+      /* (tilted: built about the side's point, pivot along u, then turned square to the side) */
+      const u0 = h.tilt ? h.u - h.pivot : h.u;
+      const place = V(0, 0, 1, 0, -1, 0, 0, 0, 0, -1, 0, 0, u0, h.v, h.z, 1);
       m = k(ring.transform(place));
-      [-h.R, h.R].forEach((dz, i) => { const L = h.stubs ? h.stubs[i] : 1.5; m = k(Manifold.union([m, k(k(k(Manifold.cylinder(L, R, R, n)).rotate(V(0, 90, 0))).translate(V(h.u - 0.5, h.v, h.z + dz)))])); });
+      [-h.R, h.R].forEach((dz, i) => {
+        const L = h.stubs ? h.stubs[i] : 1.5;
+        const leg = h.wide > 0 ? k(k(Manifold.cube(V(L, h.wide, h.d), true)).translate(V(u0 - 0.5 + L / 2, h.v, h.z + dz))) : k(k(k(Manifold.cylinder(L, R, R, n)).rotate(V(0, 90, 0))).translate(V(u0 - 0.5, h.v, h.z + dz)));
+        m = k(Manifold.union([m, leg]));
+      });
+      if (h.tilt) m = k(k(m.rotate(V(0, 0, h.tilt * DEG))).translate(V(h.pivot, 0, 0)));
       return k(m.rotate(V(0, 0, e.th * DEG)));
     }
     if (h.axis === "z") { const z0 = Math.min(h.z0, h.z1), z1 = Math.max(h.z0, h.z1); m = k(k(Manifold.cylinder(z1 - z0, R, R, n)).translate(V(h.u, h.v, z0))); }
@@ -127,9 +136,20 @@ function build(w, S) {
   if (S.sleeve) {
     const sm = JC.sleeveMesh(S, {R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0]});
     sleeve = k(new Manifold(new w.Mesh({numProp: 3, vertProperties: Float32Array.from(sm.positions), triVerts: Uint32Array.from(sm.triangles)})));
-    /* a screw's clear hole through the sleeve at each clamp, square to the side */
+    /* a strap clamp: the sleeve's own strap through the U, printed in place with it */
+    const straps = S.ties.flatMap(cl => [cl.head, cl.base]).filter(an => an.strap).map(an => hole(an, an.strap));
+    if (straps.length) {
+      /* (trimmed to the sleeve's outside: inside the solid its outer surface bounds, its inner
+       * surface pulled in toward the axis so the gap under the sleeve counts too) */
+      const n3 = sm.positions.length / 6, fill = Float32Array.from(sm.positions);
+      for (let i = 0; i < n3; i++) { fill[3 * i] *= 0.3; fill[3 * i + 1] *= 0.3; }
+      const within = k(new Manifold(new w.Mesh({numProp: 3, vertProperties: fill, triVerts: Uint32Array.from(sm.triangles)})));
+      sleeve = k(Manifold.union([sleeve].concat(straps.map(st => k(Manifold.intersection([st, within]))))));
+    }
+    /* a screw's clear hole through the sleeve at each screw clamp, square to the side */
     const holes = [];
     for (const cl of S.ties) for (const an of [cl.head, cl.base]) {
+      if (!an.screw) continue;
       const clear = an.screw.d + 0.3, rr = FA.holeRadius(clear / 2), n = FA.facetsFor(clear / 2);
       holes.push(k(k(k(k(Manifold.cylinder(S.sleeve.t + 3 + Math.max(0, (an.rTop || an.r) - an.r), rr, rr, n)).rotate(V(0, 90, 0))).translate(V(an.r - 1, 0, an.zScrew))).rotate(V(0, 0, an.th * DEG))));
     }
@@ -141,7 +161,9 @@ function build(w, S) {
   sc.free();
   return out;
 }
-const api = {build};
+/* the same with the kernel loaded first: what a worker of lib/jobs.js runs (it loads its own) */
+const buildLoaded = S => KN.load().then(w => build(w, S));
+const api = {build, buildLoaded};
 root.gbox = root.gbox || {};
 root.gbox.jointSolids = api;
 if (typeof module !== "undefined") module.exports = api;

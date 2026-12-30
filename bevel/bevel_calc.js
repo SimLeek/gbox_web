@@ -35,7 +35,9 @@
   const need = (file, name) => (typeof module !== "undefined" ? require("../lib/" + file) : U[name]);
   const GP = need("gear_pair.js", "gearPair"), GL = need("gear_losses.js", "gearLosses"), SB = need("shaft_bearings.js", "shaftBearings");
   const SZ = need("sizing.js", "sizing"), MT = need("make_tools.js", "makeTools"), IS = need("input_shaft.js", "inputShaft"), SC = need("screws.js", "screws");
-  const SL = need("sleeve.js", "sleeve"), PS = need("profile_shift.js", "profileShift");
+  const SL = need("sleeve.js", "sleeve"), PS = need("profile_shift.js", "profileShift"), MA = need("materials.js", "materials");
+  /* the green bar's progress (lib/progress.js); a page from before it still works without */
+  const PR = need("progress.js", "progress") || {at() {}, step() {}, part: (f0, f1, fn) => fn()};
   const BH = typeof module !== "undefined" ? require("./bevel_housing.js") : U.bevelHousing;
   const DEG = Math.PI / 180, ALPHA = 20 * DEG, mm = 1e-3;
   /* shaft angles allowed, and the largest cone angle (near 90 the gear is a crown gear,
@@ -645,8 +647,51 @@
     return Object.assign(out, {checked, tooBig});
   }
 
+  /* the page's sizing (moved here from bevel_page.js so a worker runs it): unlocked module,
+   * face, wall and (with Best shift) shift settle to the most efficient design that passes,
+   * within 0.5%, then the smallest box. p: the page's inputs; lock {m, h, t}: those held;
+   * choice: the box screws {screw, insert, driver}. Up to four passes: the shafts sized with
+   * the gears first (a bigger shaft can beat bigger gears), later ones keep them as minimums,
+   * and the walls thicken to hold the screws. Returns {params, result, housing, shafts} */
+  function designForPage(p0, lock, choice) {
+    const p = Object.assign({}, p0), yieldPa = p.gearMat.bendAllow / MA.BEND_OF_YIELD;
+    p.shafts = shaftsFor(p, yieldPa);
+    let q = null, a = null, H = null, wall = null;
+    /* (the bar: the first pass, with its shafts, takes about half the time) */
+    const share = i => (i === 0 ? [0, 0.5] : [0.5 + (i - 1) / 6, 0.5 + i / 6]);
+    for (let i = 0; i < 4; i++) {
+      PR.at(share(i)[0]);
+      let moved = false;
+      const pi = wall ? Object.assign({}, p, {t: wall}) : p, lk = {m: lock.m, b: lock.h, t: lock.t || !!wall};
+      const s = PR.part(share(i)[0], share(i)[1] - 0.05, () => (i === 0 ? designWithShafts(pi, lk, p.target, yieldPa) : autoDesign(pi, lk, p.target)));
+      q = s.params; a = s.result;
+      if (i === 0) { p.shaftIn = q.shaftIn; p.shaftOut = q.shaftOut; p.shafts = q.shafts; }
+      /* shafts again for the torques the sized design really takes */
+      const shafts = shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa);
+      if (shafts.a.size !== q.shafts.a.size || shafts.b.size !== q.shafts.b.size || shafts.a.kind !== q.shafts.a.kind || shafts.b.kind !== q.shafts.b.kind) {
+        q = Object.assign({}, q, {shafts}); p.shafts = shafts; a = analyse(q); moved = true;
+      }
+      /* at this wall and module, any unlocked shaft whose own checks (hub bearing, the
+       * wire's bend) still fail grows to the smallest that passes, and stays at least that */
+      const grow = growShafts(q, yieldPa);
+      if (grow.a || grow.b) {
+        if (grow.a) p.shaftIn = Object.assign({}, p.shaftIn, {min: grow.a});
+        if (grow.b) p.shaftOut = Object.assign({}, p.shaftOut, {min: grow.b});
+        q = Object.assign({}, q, {shaftIn: p.shaftIn, shaftOut: p.shaftOut});
+        q.shafts = shaftsFor(Object.assign({}, q, {Tin: a.torqueIn, Tout: a.torqueOut}), yieldPa); p.shafts = q.shafts; a = analyse(q); moved = true;
+      }
+      /* the box screws; the walls thicken to hold them and their driver holes, and the
+       * gears are sized again at that wall (it moves the bearings a little) */
+      H = BH.design(a.layout, a.Fsep, q.target, yieldPa, choice);
+      /* new shafts can tip a check under the target: size the gears again round them */
+      const settled = !moved || minSf(a, sizeGate) >= q.target - 1e-9;
+      if ((lock.t || H.screws.wallNeeded <= q.t + 1e-9) && settled) break;
+      if (!lock.t && H.screws.wallNeeded > q.t + 1e-9) wall = Math.ceil(100 * H.screws.wallNeeded - 1e-9) / 100;
+    }
+    return {params: q, result: a, housing: H, shafts: q.shafts};
+  }
   const api = {DEG, ANGLE_MIN, ANGLE_MAX, DELTA_MAX, FACE_MAX, FACE_MIN, FACE_AUTO, BOX_ANGLE, NAMES, WITHIN, SIZED, isBoxAngle, axes, coneAngles, ratioOf, body, geometry, phases,
-               netModulus, boxShare, loopErrorOf, MESH_STIFFNESS, LOOP_ERROR_MM, shaftsFor, growShafts, designWithShafts, analyse, sleeveOf, lipOf, SLEEVE_TOL_MM, stageOf, size, autoDesign, toolFloor, wallOf, coneDistance, search, minSf, sizeGate};
+               netModulus, boxShare, loopErrorOf, MESH_STIFFNESS, LOOP_ERROR_MM, shaftsFor, growShafts, designWithShafts, analyse, sleeveOf, lipOf, SLEEVE_TOL_MM, stageOf, size, autoDesign, toolFloor, wallOf, coneDistance, search, minSf, sizeGate, designForPage};
   root.gbox = root.gbox || {};
   root.gbox.bevel = api;
   if (typeof module !== "undefined") module.exports = api;

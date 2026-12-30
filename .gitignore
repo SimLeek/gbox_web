@@ -3,3 +3,4 @@
 __pycache__/
 node_modules/
 split_ring_parts_out/
+perf/shots/

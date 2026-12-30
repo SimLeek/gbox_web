@@ -8,6 +8,7 @@ const lock = (f, on) => '<button type="button" class="lock" data-f="' + f + '" a
 const field = (id, label, tip, value, lk) => '<label><span class="tip" title="' + tip + '">' + label + "</span>" +
   (lk === undefined ? '<input id="' + id + '" type="text" value="' + value + '" inputmode="decimal">' : '<span class="lk"><input id="' + id + '" type="text" value="' + value + '" inputmode="decimal">' + lock(id, lk) + "</span>") + "</label>";
 const html = `<div id="pageerr" class="err" hidden></div>
+<div id="busy" class="busy" role="progressbar" aria-valuemin="0" aria-valuemax="100" hidden><i></i><span></span></div>
 <header class="band"><div class="wrap">
   <div>
     <h1>Planetary gearbox</h1>
