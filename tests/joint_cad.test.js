@@ -7,6 +7,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const J = require("../joint/joint_calc.js");
 const JD = require("../joint/joint_cad.js");
+const CAD = require("../lib/cad.js");
 const JS = require("../joint/joint_solids.js");
 const KN = require("../lib/kernel.js");
 const ST = require("../lib/stl.js");
@@ -35,7 +36,7 @@ test("CAD parts, fast and slow: closed, within 0.5 % of the mesh build's volume;
     for (const mode of name === "cords" ? ["fast"] : ["fast", "slow"]) {
       /* (at the files' tolerance: the view's coarser mesh can leave hairline cracks where
        * two faces' edges are split differently, which only a file has to be free of) */
-      const P = JD.build(cad, S, {mode, tolerance: JD.FILE_TOLERANCE, angle: JD.FILE_ANGLE});
+      const P = JD.build(cad, S, {mode, tolerance: CAD.FILE_TOLERANCE, angle: CAD.FILE_ANGLE});
       assert.equal(P.dropped.count, 0, name + " " + mode + ": nothing cut off");
       for (const k of ["head", "socket", "sleeve"]) {
         if (!mesh[k]) continue;
@@ -110,7 +111,7 @@ test("the view's sleeve: bent to rest it is where it was; bent, it moves with th
 
 test("the CAD libraries the page imports are the versions the tests run", () => {
   const pkg = require("../package.json");
-  assert.equal(pkg.devDependencies.replicad, JD.REPLICAD_VERSION);
-  assert.equal(pkg.devDependencies["replicad-opencascadejs"], JD.OPENCASCADE_VERSION);
-  assert.ok(JD.REPLICAD_SOURCE.includes("replicad@" + JD.REPLICAD_VERSION + "/") && JD.OPENCASCADE_DIR.includes("replicad-opencascadejs@" + JD.OPENCASCADE_VERSION + "/"));
+  assert.equal(pkg.devDependencies.replicad, CAD.REPLICAD_VERSION);
+  assert.equal(pkg.devDependencies["replicad-opencascadejs"], CAD.OPENCASCADE_VERSION);
+  assert.ok(CAD.REPLICAD_SOURCE.includes("replicad@" + CAD.REPLICAD_VERSION + "/") && CAD.OPENCASCADE_DIR.includes("replicad-opencascadejs@" + CAD.OPENCASCADE_VERSION + "/"));
 });

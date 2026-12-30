@@ -8,7 +8,9 @@ library is replicad (npm `replicad`, MIT) on its OpenCascade build (npm
 (`perf/step_trial/README.md` on the `step-library-trial` branch): of the three tried, it was
 the only one whose parts matched the mesh build on every test.
 
-Done: the oval joint (`joint/joint_cad.js`). Next, once the joint is reviewed: split ring,
+`lib/cad.js` loads them and holds the shared tools: shapes, placements (OpenCascade's own
+`gp_Trsf`), booleans, the smooth band between two skins, meshing and STEP. Done: the oval
+joint (`joint/joint_cad.js`). Next, once the joint is reviewed: split ring,
 planetary and bevel.
 
 ## How the joint's parts are built

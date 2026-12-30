@@ -6,11 +6,7 @@
 const path = require("path");
 const {load} = require("../tests/page_shim.js");
 const INDEX = path.join(__dirname, "..", "index.html"), VIEWER = path.join(__dirname, "..", "split_ring_viewer.html");
-let wasm = null;
-const kernel = async () => {
-  if (!wasm) { const M = (await import("manifold-3d")).default; wasm = await M(); wasm.setup(); }
-  return wasm;
-};
+const {loadCad} = require("../tests/cad_shim.js");
 const catchDownload = ctx => {
   ctx.Blob = function (parts) { ctx.zipped = parts[0]; };
   ctx.URL = {createObjectURL: () => "blob:zip", revokeObjectURL() {}};
@@ -22,7 +18,7 @@ const pages = {
   splitRing: () => load(VIEWER, null, catchDownload, {libraries: true}),
   planetary: () => load(INDEX, null, catchDownload, {libraries: true, markup: "planetaryMarkup", page: "planetaryPage"}),
   bevel: () => load(INDEX, null, catchDownload, {libraries: true, markup: "bevelMarkup", page: "bevelPage"}),
-  joint: async () => { const w = await kernel(); return load(INDEX, null, ctx => { ctx.gbox.kernelModule = w; catchDownload(ctx); }, {libraries: true, markup: "jointMarkup", page: "jointPage"}); }
+  joint: async () => { const cad = await loadCad(); return load(INDEX, null, ctx => { ctx.gbox.cadModule = cad; catchDownload(ctx); }, {libraries: true, markup: "jointMarkup", page: "jointPage"}); }
 };
 const set = (els, id, value) => { if (els[id].type === "checkbox") els[id].checked = value; else els[id].value = value; els[id].fire("change"); };
 /* each scenario: page, then its steps in order, each [label, (ctx, els) => ...] */

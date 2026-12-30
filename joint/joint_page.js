@@ -8,7 +8,7 @@
  * STLExporter, STLLoader), fflate and the lib/ and joint/ scripts loaded first. */
 (function (root) {
 function mount(page) {
-const G = window.gbox, UN = G.units, MA = G.materials, SL = G.sleeve, SC = G.screws, J = G.joint, JD = G.jointCad, K = G.designerKit;
+const G = window.gbox, UN = G.units, MA = G.materials, SL = G.sleeve, SC = G.screws, J = G.joint, JD = G.jointCad, CAD = G.cad, K = G.designerKit;
 const $ = id => page.getElementById(id);
 const showPageError = text => { const bar = $("pageerr"); bar.hidden = false; bar.textContent = "Page error: " + text + ". The numbers below may be stale."; };
 if (typeof window.addEventListener === "function") window.addEventListener("error", e => showPageError(e.message || String(e.error)));
@@ -428,7 +428,7 @@ function build() {
     return built;
   }
   /* (after the load: a newer call since skips this one's build) */
-  built = JD.load().then(cad => (mine === buildNo ? got(JD.build(cad, design, {mode: "fast"})) : null)).catch(failed);
+  built = CAD.load().then(cad => (mine === buildNo ? got(JD.build(cad, design, {mode: "fast"})) : null)).catch(failed);
   return built;
 }
 function place(design, P) {

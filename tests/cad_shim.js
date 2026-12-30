@@ -1,4 +1,4 @@
-/* The CAD libraries the joint's parts are built with (joint/joint_cad.js), from node_modules
+/* The CAD libraries lib/cad.js builds parts with (the joint's: joint/joint_cad.js), from node_modules
  * at the versions the page loads from jsdelivr, loaded once per test file. OpenCascade's own
  * printing (a STEP file's statistics) is silenced, as on the page. */
 "use strict";
