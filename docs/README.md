@@ -42,8 +42,10 @@
   general 3D library, as touching closed meshes (a round hole is flats, a cut shaft is
   several shells). Replace that geometry building with OpenCascade in the browser (a real
   CAD kernel: true cylinders, booleans, one solid per part). That should also fix the odd
-  look of the holes, and it makes STEP export simple. STEP export waits on this change. The joint already builds its parts this way
-  (`lib/kernel.js`, manifold-3d), so it moves call for call.
+  look of the holes, and it makes STEP export simple. STEP export waits on this change. The
+  oval joint has moved (replicad on OpenCascade, with STEP export): [cad.md](cad.md) says how
+  its parts are built, which steps are slow and how they're split between the view and the
+  export. Split ring, planetary and bevel are next.
   - **Checking the conversion:** for each model and each function that builds one, compare
     the new part with today's three.js part in JavaScript, from the same code that builds
     them, so both sit in the same coordinates. The main check: exact booleans with

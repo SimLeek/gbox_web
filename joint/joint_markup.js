@@ -28,12 +28,12 @@ const html = `<div id="pageerr" class="err" hidden></div>
     <div class="vctl">
       <label>Flex, deg <input id="vflex" type="range" min="-90" max="90" step="0.5" value="0"></label>
       <label>Side, deg <input id="vside" type="range" min="-90" max="90" step="0.5" value="0"></label>
-      <label><span class="tip" title="Socket and cap">See-through</span> <input id="fade" type="range" min="0" max="1" step="0.05" value="0.35"></label>
+      <label><span class="tip" title="Socket, cap and sleeve">See-through</span> <input id="fade" type="range" min="0" max="1" step="0.05" value="0.35"></label>
       <label>Pull apart <input id="expl" type="range" min="0" max="1" step="0.05" value="0"></label>
       <div id="showparts" class="chips" aria-label="Show parts"></div>
     </div>
-    <fieldset style="margin-top:12px"><legend>STL</legend>
-      <div class="hrow"><button id="stl" type="button" class="go" title="One STL file per part, as made, assembled at centre, in mm. Lines, cords and screws left out">&#x2B07; Download STL</button><span id="stlmsg" class="note"></span></div>
+    <fieldset style="margin-top:12px"><legend>Files</legend>
+      <div class="hrow"><button id="stl" type="button" class="go" title="One STL and one STEP file per part, as made, at rest, in mm. The sleeve's straps are joined to it. Lines, cords and screws left out">&#x2B07; Download STL + STEP</button><span id="stlmsg" class="note"></span></div>
       <div id="stlerr" class="err" hidden></div>
       <p class="note">TODO: the motor and its pulley, screwed to the socket's tube, set each line's pull and speed.</p>
     </fieldset>

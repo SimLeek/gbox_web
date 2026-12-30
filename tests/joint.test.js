@@ -11,6 +11,7 @@ const JS = require("../joint/joint_solids.js");
 const KN = require("../lib/kernel.js");
 const ST = require("../lib/stl.js");
 const {load} = require("./page_shim.js");
+const {loadCad} = require("./cad_shim.js");
 const DEG = Math.PI / 180;
 let wasm = null;
 const kernel = async () => {
@@ -448,8 +449,8 @@ test("the kernel the page imports is the version the tests run", () => {
 
 const UNfmt = v => require("../lib/units.js").format(v, "length", "mm", 3);
 const page = async (saved, before) => {
-  const w = await kernel();
-  return load(path.join(__dirname, "..", "index.html"), saved, ctx => { ctx.gbox.kernelModule = w; if (before) before(ctx); }, {libraries: true, markup: "jointMarkup", page: "jointPage"});
+  const cad = await loadCad();
+  return load(path.join(__dirname, "..", "index.html"), saved, ctx => { ctx.gbox.cadModule = cad; if (before) before(ctx); }, {libraries: true, markup: "jointMarkup", page: "jointPage"});
 };
 test("page: mounts from the landing page, sizes the default joint, and its STL parts are closed", async () => {
   const {ctx, els} = await page();
@@ -460,11 +461,13 @@ test("page: mounts from the landing page, sizes the default joint, and its STL p
   assert.match(els.strength.innerHTML, /Head on socket/);
   assert.match(els.ln0out.textContent, /^at [0-9.]+ mm \(auto\), arm [0-9.]+ mm: .*N.?m, .* rpm at centre$/);
   await ctx.jointPage.built();
-  const r = ctx.jointPage.exportStl();
+  const r = await ctx.jointPage.exportStl();
   assert.ok(r, els.stlerr.textContent);
   assert.deepEqual(r.list.map(p => p.file), ["head", "socket"]);
   for (const p of r.list) assert.ok(p.check.closed && p.check.volume > 0, p.file);
   assert.ok(r.files["assembly.html"] && r.files["design/design.json"]);
+  /* a STEP per part beside its STL, at rest */
+  for (const p of r.list) assert.match(Buffer.from(r.files[p.folder + "/" + p.file + ".step"]).toString("utf8", 0, 200), /^ISO-10303-21;/, p.file);
 });
 
 test("page: a sleeve swaps in silicone, sizes, and adds a sleeve STL", async () => {
@@ -479,7 +482,7 @@ test("page: a sleeve swaps in silicone, sizes, and adds a sleeve STL", async () 
   assert.match(els.sst.value, /%/);
   assert.match(els.checks.innerHTML, /Most bulge/);
   await ctx.jointPage.built();
-  const r = ctx.jointPage.exportStl();
+  const r = await ctx.jointPage.exportStl();
   assert.ok(r, els.stlerr.textContent);
   assert.deepEqual(r.list.map(p => p.file), ["head", "socket", "sleeve"]);
   assert.ok(r.list.every(p => p.check.closed));
@@ -638,7 +641,7 @@ test("page: a cap sets dry PTFE's friction, oiled 0.04, and adds a cap STL", asy
   els.oil.checked = true; els.oil.fire("change");
   assert.equal(els.mu.value, "0.04");
   await ctx.jointPage.built();
-  const r = ctx.jointPage.exportStl();
+  const r = await ctx.jointPage.exportStl();
   assert.deepEqual(r.list.map(p => p.file), ["head", "socket", "cap"]);
   assert.equal(r.list[2].folder, "machined");
   assert.ok(r.list.every(p => p.check.closed));

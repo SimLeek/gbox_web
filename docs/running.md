@@ -8,8 +8,8 @@ Site: open `index.html` in a browser and press Open designer; the designer opens
 pop up over the page. `index.html#split-ring` opens with it up. `split_ring_viewer.html`
 is the same designer alone on its own page. Both load three.js, fflate for the STL zip
 and clipper-lib for the shaft hole offset from cdn.jsdelivr.net. The pop up loads them
-on first open. The joint designer also imports manifold-3d (WASM) from there on first
-use; the tests run the same version from node_modules.
+on first open. The joint designer also imports replicad and its OpenCascade WASM from
+there on first use (docs/cad.md); the tests run the same versions from node_modules.
 
 Model script (needs numpy; matplotlib only for `--png`):
 
@@ -40,6 +40,9 @@ npm run perf:functions              # which calc functions those times go to
 node perf/progress_check.js joint sleevePETG   # does the green bar run evenly
 node --cpu-prof --cpu-prof-dir=/tmp/prof perf/time_joint.js cords && node perf/profile.js /tmp/prof/*.cpuprofile
 node perf/joint_same.js save; ...; node perf/joint_same.js   # a speed-up left the joint's results as they were
+node perf/time_cad.js                                          # the joint's CAD parts, fast and slow, per step (docs/cad.md)
+node perf/cad_check.js /tmp/cad_check                          # CAD parts and their STEP against the mesh build
+python3 perf/render_parts.py out.png "title" 25,-60 new.stl:old.stl=Head   # a part coloured by distance (trimesh, matplotlib)
 CHROME=/path/to/chrome npm run perf:browser                    # the real pages in headless Chrome
 CHROME=/path/to/chrome node perf/browser.js joint shots        # joint: sizing, cancel, lock clicks; pictures in perf/shots/
 ```
