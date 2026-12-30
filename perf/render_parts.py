@@ -28,7 +28,9 @@ for index, (path, reference, label) in enumerate(items):
     shade = 0.35 + 0.65 * np.clip(mesh.face_normals @ light, 0, 1)
     if reference:
         ref = trimesh.load_mesh(reference)
-        distance = trimesh.proximity.closest_point(ref, mesh.triangles_center)[1]
+        # (in batches: trimesh refuses one query with too many candidate faces)
+        centers = mesh.triangles_center
+        distance = np.concatenate([trimesh.proximity.closest_point(ref, centers[i:i + 2000])[1] for i in range(0, len(centers), 2000)])
         colours = cmap(np.clip(distance / LIMIT_MM, 0, 1))[:, :3]
         worst = distance.max()
     else:

@@ -15,10 +15,10 @@ const catchDownload = ctx => {
   ctx.setTimeout = () => {};
 };
 const pages = {
-  splitRing: () => load(VIEWER, null, catchDownload, {libraries: true}),
-  planetary: () => load(INDEX, null, catchDownload, {libraries: true, markup: "planetaryMarkup", page: "planetaryPage"}),
-  bevel: () => load(INDEX, null, catchDownload, {libraries: true, markup: "bevelMarkup", page: "bevelPage"}),
-  joint: async () => { const cad = await loadCad(); return load(INDEX, null, ctx => { ctx.gbox.cadModule = cad; catchDownload(ctx); }, {libraries: true, markup: "jointMarkup", page: "jointPage"}); }
+  splitRing: async () => load(VIEWER, null, catchDownload, {libraries: true, cad: await loadCad()}),
+  planetary: async () => load(INDEX, null, catchDownload, {libraries: true, markup: "planetaryMarkup", page: "planetaryPage", cad: await loadCad()}),
+  bevel: async () => load(INDEX, null, catchDownload, {libraries: true, markup: "bevelMarkup", page: "bevelPage", cad: await loadCad()}),
+  joint: async () => load(INDEX, null, catchDownload, {libraries: true, markup: "jointMarkup", page: "jointPage", cad: await loadCad()})
 };
 const set = (els, id, value) => { if (els[id].type === "checkbox") els[id].checked = value; else els[id].value = value; els[id].fire("change"); };
 /* each scenario: page, then its steps in order, each [label, (ctx, els) => ...] */

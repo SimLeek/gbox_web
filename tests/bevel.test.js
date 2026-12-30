@@ -11,6 +11,7 @@ const BS = require("../bevel/bevel_solids.js");
 const GP = require("../lib/gear_pair.js");
 const MA = require("../lib/materials.js");
 const {load} = require("./page_shim.js");
+const {loadCad} = require("./cad_shim.js");
 
 const petg = MA.resolve("PETG (Ultimaker)"), yieldPa = petg.bendAllow / MA.BEND_OF_YIELD;
 const near = (a, b, tol) => Math.abs(a - b) <= (tol || 1e-9) * Math.max(1, Math.abs(b));
@@ -151,16 +152,16 @@ test("solids: the tooth ring goes once round, between root and tip", () => {
   assert.ok(near(BS.rayRadius([[1, -1], [1, 1], [-1, 1], [-1, -1]], Math.PI / 4), Math.SQRT2, 1e-12), "a square's corner");
 });
 
-const page = (saved, before) => load(path.join(__dirname, "..", "index.html"), saved, before, {libraries: true, markup: "bevelMarkup", page: "bevelPage"});
+const page = async (saved, before) => load(path.join(__dirname, "..", "index.html"), saved, before, {libraries: true, markup: "bevelMarkup", page: "bevelPage", cad: await loadCad()});
 
-test("page: mounts from the landing page, sizes the default pair, and its STL parts are closed", () => {
-  const {ctx, els} = page();
+test("page: mounts from the landing page, sizes the default pair, and its STL parts are closed", async () => {
+  const {ctx, els} = await page();
   const S = ctx.bevelPage.strength();
   assert.ok(S && S.result.eff.forward > 0.5);
   assert.ok(S.params.t >= S.housing.screws.wallNeeded - 1e-9, "the walls thickened for the screws");
   assert.equal(els.sizeerr.textContent, ""); assert.equal(els.holeerr.textContent, "");
   assert.match(els.strength.innerHTML, /Input hub in its boss/);
-  const out = ctx.bevelPage.exportStl();
+  const out = (await ctx.bevelPage.exportStl());
   assert.deepEqual(out.list.map(p => p.file), ["input_gear", "output_gear", "box_top", "box_bottom", "shaft_in", "shaft_out"]);
   assert.ok(out.list.every(p => p.check.closed && p.check.volume > 0), out.list.filter(p => !p.check.closed).map(p => p.file).join());
   assert.ok(out.files["assembly.html"] && out.files["design/design.json"]);
@@ -168,13 +169,13 @@ test("page: mounts from the landing page, sizes the default pair, and its STL pa
   assert.ok(near(turn.b - ph.psi.b, -0.5 * Math.PI / 2, 1e-9), "output turns half as far, the other way");
 });
 
-test("page: Box sets 90 deg and exports four gears; one max diameter fills the other", () => {
-  const {ctx, els} = page();
+test("page: Box sets 90 deg and exports four gears; one max diameter fills the other", async () => {
+  const {ctx, els} = await page();
   els.sa.value = "70"; els.sa.fire("change");
   els.lay.value = "box"; els.lay.fire("change");
   assert.equal(els.sa.value, "90");
   assert.equal(els.ksbox.hidden, false);
-  const out = ctx.bevelPage.exportStl();
+  const out = (await ctx.bevelPage.exportStl());
   assert.ok(["idler_c", "idler_d"].every(f => out.list.some(p => p.file === f)) && out.list.every(p => p.check.closed));
   els.dmo.value = "80"; els.dmo.fire("change");
   assert.equal(els.dmi.value, "80 mm");
@@ -220,11 +221,11 @@ test("grow shafts: a check a bigger shaft eases is met by the smallest shaft tha
   assert.ok(at(g.a) >= 1.5 - 1e-9 && at(+(g.a - 0.01).toFixed(2)) < 1.5, "the smallest to 0.01 mm: " + at(g.a) + ", " + at(+(g.a - 0.01).toFixed(2)));
 });
 
-test("page: the 90 deg 16-32 PETG pair at 0.1 N*m (Dec 21): no boss error, gears sized by their teeth", () => {
+test("page: the 90 deg 16-32 PETG pair at 0.1 N*m (Dec 21): no boss error, gears sized by their teeth", async () => {
   const state = {lay: "pair", sa: "90", zi: "16", zo: "32", tout: ".1", gmat: "PETG (Ultimaker)", make: "print", tool: "0.4", rpm: "1000", mu: "0.04", oil: true,
     amb: "25", hcool: "10", tsf: "1.5", dmo: "50", shpi: "d", shpo: "trilobe", xbest: true,
     locks: {tout: true, tin: false, dmo: true, shpi: true, shpo: false, shsi: false, shso: false, m: false, h: false, t: false, drv: false}};
-  const {ctx, els} = page(JSON.stringify(state));
+  const {ctx, els} = await page(JSON.stringify(state));
   const S = ctx.bevelPage.strength(), q = S.params, a = S.result;
   assert.equal(els.sizeerr.textContent, ""); assert.equal(els.holeerr.textContent, "");
   assert.ok(q.t > 5, "the box wall grew for the 5 mm driver hole: " + q.t);
@@ -290,8 +291,8 @@ test("pulley loads: wire pull = Tout / (r + wire / 2); a far bearing takes its b
   }
 });
 
-test("page: pulley on: guard walls and windows in the halves, a longer output shaft, closed STL parts, a tie hole step", () => {
-  const plain = page(), {ctx, els} = page();
+test("page: pulley on: guard walls and windows in the halves, a longer output shaft, closed STL parts, a tie hole step", async () => {
+  const plain = await page(), {ctx, els} = await page();
   els.pul.checked = true; els.pul.fire("change");
   els.pof.checked = true; els.pof.fire("change");
   const S = ctx.bevelPage.strength();
@@ -302,7 +303,7 @@ test("page: pulley on: guard walls and windows in the halves, a longer output sh
   const speed = /Wire speed<\/span><\/span><span>([0-9.]+) mm\/s/.exec(els.strength.innerHTML);
   assert.ok(speed, "wire speed row");
   assert.ok(Math.abs(+speed[1] / (500 / 60 * 2 * Math.PI * S.result.pulley.wire.r) - 1) < 1e-3, speed[1]);
-  const out = ctx.bevelPage.exportStl(), before = plain.ctx.bevelPage.exportStl();
+  const out = (await ctx.bevelPage.exportStl()), before = (await plain.ctx.bevelPage.exportStl());
   assert.ok(out.list.every(p => p.check.closed && p.check.volume > 0), out.list.filter(p => !p.check.closed).map(p => p.file).join());
   const vol = (o, f) => o.list.find(p => p.file === f).check.volume;
   assert.ok(vol(out, "shaft_out") > vol(before, "shaft_out"), "the shaft runs on across the box");
@@ -312,7 +313,7 @@ test("page: pulley on: guard walls and windows in the halves, a longer output sh
   /* tie hole off: a plain shaft and a drill step; on, the hole takes about its own volume
    * out of the shaft (a cylinder of the hole's width across the shaft) */
   els.ptie.checked = false; els.ptie.fire("change");
-  const plainShaft = ctx.bevelPage.exportStl(), sh = S.shafts.b, tie = S.result.pulley.tie;
+  const plainShaft = (await ctx.bevelPage.exportStl()), sh = S.shafts.b, tie = S.result.pulley.tie;
   assert.match(guide(plainShaft), /Drill the output shaft across: a 1.4 mm hole/);
   assert.match(els.strength.innerHTML, /1.4 mm at .*drill/);
   const taken = vol(plainShaft, "shaft_out") - vol(out, "shaft_out"), across = Math.PI * tie * tie / 4 * 2 * sh.rOut;
@@ -333,11 +334,11 @@ test("tie hole: the shaft's section less a hole straight across, the worse way r
   assert.ok(big > 0 && big < BV.netModulus(1.87e-3, 1e-3) && big < Math.PI * Math.pow(1.87e-3, 3) / 32);
 });
 
-test("page: the Dec 21 16-32 PETG pair with the pulley: the output shaft grows for the wire, not the gears", () => {
+test("page: the Dec 21 16-32 PETG pair with the pulley: the output shaft grows for the wire, not the gears", async () => {
   const state = {lay: "pair", sa: "90", zi: "16", zo: "32", tout: ".1", gmat: "PETG (Ultimaker)", make: "print", tool: "0.4", rpm: "1000", mu: "0.04", oil: true,
     amb: "25", hcool: "10", tsf: "1.5", dmo: "50", shpi: "d", shpo: "trilobe", xbest: true, pul: true, pfar: true, pwd: "1", pot: true, pob: true, pof: false, ptie: true,
     locks: {tout: true, tin: false, dmo: true, shpi: true, shpo: false, shsi: false, shso: false, m: false, h: false, t: false, drv: false}};
-  const {ctx, els} = page(JSON.stringify(state));
+  const {ctx, els} = await page(JSON.stringify(state));
   const S = ctx.bevelPage.strength(), q = S.params, a = S.result;
   assert.equal(els.sizeerr.textContent, ""); assert.equal(els.holeerr.textContent, "");
   const bend = a.checks.find(c => /Output shaft bending at the tie hole/.test(c.name));
@@ -347,60 +348,48 @@ test("page: the Dec 21 16-32 PETG pair with the pulley: the output shaft grows f
   assert.ok(a.checks.every(c => c.sf >= 1.5 - 1e-9), a.checks.filter(c => c.sf < 1.5).map(c => c.name).join());
   /* a locked 2 mm trilobe stays: its core is 1.2 mm across, so the 1.4 mm tie hole cuts
    * it in two: SF 0, said plainly (it read 1.15e-21 before) */
-  const locked = page(JSON.stringify(Object.assign({}, state, {shso: "2", locks: Object.assign({}, state.locks, {shso: true})})));
+  const locked = await page(JSON.stringify(Object.assign({}, state, {shso: "2", locks: Object.assign({}, state.locks, {shso: true})})));
   const L = locked.ctx.bevelPage.strength(), lb = L.result.checks.find(c => /bending at the tie hole/.test(c.name));
   assert.equal(L.shafts.b.size, 2);
   assert.equal(lb.sf, 0);
   assert.match(locked.els.sizeerr.textContent + locked.els.holeerr.textContent, /Tie hole 1\.4 mm is as wide as the shaft's 1\.2 mm core: it cuts the shaft in two/);
 });
 
-test("round holes: facets within 0.01 mm of the circle, corners outside it so no hole is undersize; the box's shaft holes lie on it", () => {
-  for (const r of [0.7, 5, 30]) {
-    const n = BS.facetsFor(r), R = BS.holeArc(0, 0, r, 0, 2 * Math.PI)[0][0];
-    assert.ok(n % 2 === 0 && R * (1 - Math.cos(Math.PI / n)) <= BS.FACET_TOL * 1.01 + 1e-12, r + " mm: " + n + " facets");
-    assert.ok(near(R * Math.cos(Math.PI / n), r, 1e-12), "the flats touch the true radius");
-  }
-  assert.ok(BS.facetsFor(30) > BS.facetsFor(5), "a big hole gets more facets");
-  const {ctx} = page(), S = ctx.bevelPage.strength(), B = S.housing.layout.bosses.input;
-  const top = ctx.bevelPage.stlParts().find(p => p.file === "box_top");
-  assert.ok(top.check.closed && top.check.volume > 0);
-  /* every vertex of the half on the bore's cylinder (within the wall) sits on its circle:
-   * no stair steps (the old slabs left corners inside it) */
+test("round holes: the box's shaft holes are true circles, cut in CAD: every corner of the top half in the input wall's bore lies on it", async () => {
+  const {ctx} = await page(), S = ctx.bevelPage.strength(), B = S.housing.layout.bosses.input;
+  const out = await ctx.bevelPage.exportStl(), top = out.list.find(p => p.file === "box_top");
+  assert.ok(top.check.closed && top.check.volume > 0 && top.solids === 1);
   const b = Buffer.from(top.stl), n = b.readUInt32LE(80), u = B.u, w = B.wall, tw = S.housing.layout.tw;
-  const Rc = B.bore / Math.cos(Math.PI / BS.facetsFor(B.bore));
-  let near0 = 0, inside = 0;
+  let on = 0, off = 0;
   for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) {
     const o = 84 + 50 * i + 12 + 12 * j, q = [b.readFloatLE(o), b.readFloatLE(o + 4), b.readFloatLE(o + 8)];
     const s = q[0] * u[0] + q[2] * u[2];
     if (s < w.dIn - 0.01 || s > w.dIn + tw + 0.01) continue;
     const r = Math.hypot(q[0] - s * u[0], q[1], q[2] - s * u[2]);
-    if (Math.abs(r - Rc) < 1e-3) near0++; else if (r < B.bore + 0.4) inside++;   /* a step's corner */
+    if (Math.abs(r - B.bore) < 1e-3) on++; else if (r < B.bore + 0.4) off++;
   }
-  assert.ok(near0 > 0 && inside === 0, near0 + " on the circle, " + inside + " step corners just off it");
+  assert.ok(on > 0 && off === 0, on + " on the circle, " + off + " just off it");
 });
 
-test("round tie hole: corners on its circle, the shaft's surface kept, closed pieces", () => {
-  const {ctx} = page(), B3 = ctx.gbox.bevelSolids, ST = require("../lib/stl.js");
+test("round tie hole: cut in CAD, one solid, about a cylinder of its width across the shaft, its wall on its circle, nothing inside it", async () => {
+  const {ctx} = await page(), B3 = ctx.gbox.bevelSolids, ST = require("../lib/stl.js"), CAD = ctx.gbox.cad, cad = await loadCad();
   const R = 3, outline = Array.from({length: 360}, (_, i) => [R * Math.cos(2 * Math.PI * i / 360), R * Math.sin(2 * Math.PI * i / 360)]);
-  const r = 0.7, at = 0, Rc = r / Math.cos(Math.PI / B3.facetsFor(r));
-  const tris = m => { const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, p = g.attributes.position, out = []; for (let k = 0; k < p.count; k++) out.push(p.getX(k), p.getY(k), p.getZ(k)); return out; };
-  const all = [], plain = [];
-  for (const m of B3.shaftMesh(outline, -10, 10, null, {at, d: 2 * r}).children) {
-    const t = tris(m), c = ST.check(t, 1e-4);
-    assert.ok(c.closed && c.volume > 0, "piece open " + c.open + ", volume " + c.volume);
-    all.push(...t);
-  }
-  plain.push(...tris(B3.shaftMesh(outline, -10, 10, null, null)));
+  const r = 0.7, at = 0;
+  const built = CAD.parts(cad, [{name: "holed", pieces: [B3.shaftMesh(outline, -10, 10, null, {at, d: 2 * r}).userData.cad]},
+    {name: "plain", pieces: [B3.shaftMesh(outline, -10, 10, null, null).userData.cad]}]).parts;
+  const [holed, plain] = built, pos = holed.mesh.positions, tri = holed.mesh.triangles, corners = [];
+  for (const i of tri) corners.push(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]);
+  const c = ST.check(corners, 1e-4);
+  assert.ok(holed.solids === 1 && c.closed && c.volume > 0, "open " + c.open);
   /* the hole: about a cylinder of its width across the shaft */
-  const taken = ST.check(plain, 1e-4).volume - ST.check(all, 1e-4).volume, across = Math.PI * r * r * 2 * R;
-  assert.ok(taken > 0.9 * across && taken < 1.05 * across, "taken " + taken + " vs " + across);
-  /* no stair steps: every corner near the hole is on its circle, or well clear of it */
-  let on = 0, step = 0;
-  for (let k = 0; k < all.length; k += 3) {
-    const d = Math.hypot(all[k], all[k + 2] - at);
-    if (Math.abs(d - Rc) < 1e-6) on++; else if (d > r - 1e-6 && d < Rc + 0.15) step++;
+  const taken = plain.volume - holed.volume, across = Math.PI * r * r * 2 * R;
+  assert.ok(taken > 0.9 * across && taken < 1.0 * across, "taken " + taken + " vs " + across);
+  let on = 0, inside = 0;
+  for (let k = 0; k < pos.length; k += 3) {
+    const d = Math.hypot(pos[k], pos[k + 2] - at);
+    if (Math.abs(d - r) < 1e-4) on++; else if (d < r) inside++;
   }
-  assert.ok(on > 0 && step === 0, on + " on the circle, " + step + " step corners");
+  assert.ok(on > 0 && inside === 0, on + " on the circle, " + inside + " inside it");
 });
 
 /* ---------- output sleeve ---------- */
@@ -428,17 +417,17 @@ test("sleeve: the core bends harder, the input's flank meets the shell, auto pre
   function bend(c) { return c.find(x => x.name === "Input / output mesh: output bending"); }
 });
 
-test("page: sleeve on: a sleeve STL beside the output core, both closed; the lip adds to it; auto preload shown", () => {
-  const {ctx, els} = page();
+test("page: sleeve on: a sleeve STL beside the output core, both closed; the lip adds to it; auto preload shown", async () => {
+  const {ctx, els} = await page();
   els.slv.checked = true; els.slv.fire("change");
   const S = ctx.bevelPage.strength();
   assert.ok(S.result.sleeve && Number.parseFloat(els.slvp.value) > 0, els.slvp.value);
   assert.match(els.strength.innerHTML, /Output sleeve/);
-  const out = ctx.bevelPage.exportStl(), part = (o, f) => o.list.find(p => p.file === f);
+  const out = (await ctx.bevelPage.exportStl()), part = (o, f) => o.list.find(p => p.file === f);
   assert.ok(part(out, "output_sleeve") && out.list.every(p => p.check.closed && p.check.volume > 0), out.list.filter(p => !p.check.closed).map(p => p.file).join());
   assert.match(new TextDecoder().decode(out.files["assembly.html"]), /Stretch the sleeve over the output gear's teeth, its lip/);
   els.slvlip.value = "0"; els.slvlip.fire("change");
-  const flat = ctx.bevelPage.exportStl();
+  const flat = (await ctx.bevelPage.exportStl());
   assert.ok(part(flat, "output_sleeve").check.closed && part(flat, "output_sleeve").check.volume < part(out, "output_sleeve").check.volume, "no lip, less sleeve");
 });
 
@@ -463,19 +452,19 @@ test("box load sharing: worked out from each path's give and the loop error", ()
   assert.equal(BV.analyse(withShafts(base)).Ks, 1);
 });
 
-test("box load sharing: the output sleeve's give eases the direct path; the page shows the share and locks it", () => {
+test("box load sharing: the output sleeve's give eases the direct path; the page shows the share and locks it", async () => {
   const SLm = require("../lib/sleeve.js");
   const sl = {mat: SLm.resolveSleeve("Pebax 2533 (77A)"), t: 0.4, preload: 0, tol: 0.05, lip: 0};
   const p = o => withShafts(Object.assign({}, base, {box: true, loopError: 0}, o));
   const rigid = BV.analyse(p({})), sleeved = BV.analyse(p({sleeve: sl}));
   assert.ok(sleeved.Ks < rigid.Ks && sleeved.share.sleeveGive > 0, rigid.Ks + " > " + sleeved.Ks);
-  const {ctx, els} = page();
+  const {ctx, els} = await page();
   els.lay.value = "box"; els.lay.fire("change");
   const S = ctx.bevelPage.strength();
   assert.ok(near(parseFloat(els.ks.value), S.result.Ks, 1e-3), els.ks.value + " vs " + S.result.Ks);
   assert.match(els.kse.value, /^0\.05/);
   assert.equal(els.sizeerr.textContent, "");
   /* a typed loop error is kept, and the share follows it */
-  const box0 = page(JSON.stringify({lay: "box", kse: "0", locks: {kse: true}}));
+  const box0 = await page(JSON.stringify({lay: "box", kse: "0", locks: {kse: true}}));
   assert.ok(near(box0.ctx.bevelPage.strength().result.Ks, 1.5, 1e-6));
 });

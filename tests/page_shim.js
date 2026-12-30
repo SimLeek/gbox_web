@@ -5,7 +5,7 @@
  * page's CDN scripts (three.js and its STL exporter, fflate, Clipper) load from node_modules
  * at the same version, so the 3D parts and the STL zip can be tested too (no WebGL:
  * nothing is drawn). options.markup and options.page name another designer's markup and page
- * (gbox.planetaryMarkup, gbox.planetaryPage). */
+ * (gbox.planetaryMarkup, gbox.planetaryPage); options.cad is tests/cad_shim.js's loadCad result. */
 "use strict";
 const fs = require("fs"), path = require("path"), vm = require("vm");
 /* a jsdelivr npm address to the same file in node_modules, refusing another version */
@@ -48,6 +48,8 @@ for (const m of html.matchAll(/<script src="([^"?]+)(?:\?v=[0-9a-f]*)?"><\/scrip
   if (/^(lib|split_ring|planetary|bevel|joint)\//.test(m[1])) vm.runInContext(local(fs.readFileSync(path.join(dir, m[1]), "utf8")), ctx, {filename: m[1]});
   else if (libraries) vm.runInContext(fs.readFileSync(npmFile(m[1]), "utf8"), ctx, {filename: m[1]});
 }
+/* the CAD libraries (tests/cad_shim.js loadCad), for lib/cad.js, which would import them */
+if (options && options.cad) ctx.gbox.cadModule = options.cad;
 const markup = ctx.gbox[(options && options.markup) || "splitRingMarkup"].html;
 for (const m of markup.matchAll(/<input id="([^"]+)"([^>]*)>/g)) {
   const e = el(m[1]), v = /value="([^"]*)"/.exec(m[2]), t = /type="([^"]+)"/.exec(m[2]);

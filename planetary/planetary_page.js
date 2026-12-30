@@ -235,24 +235,19 @@ function resize() {
   if (!renderer || !w || !h) return;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
 }
-const V2 = pts => pts.map(([x, y]) => new THREE.Vector2(x, y));
-function extrude(shape, z0, z1, mat, seg) {
-  const g = new THREE.ExtrudeGeometry(shape, {depth: z1 - z0, bevelEnabled: false, curveSegments: seg || 96});
-  g.translate(0, 0, z0); return new THREE.Mesh(g, mat);
-}
-const circlePath = (r, x, y) => { const h = new THREE.Path(); h.absarc(x || 0, y || 0, r, 0, TAU, true); return h; };
+/* an outline (points, or SO.circle) less holes, pushed along z from z0 to z1: a CAD piece
+ * (lib/solids.js, lib/cad_view.js) */
+const prism = (outer, holes, z0, z1, mat) => SO.piece({kind: "prism", outer, holes, z0, z1}, mat);
+const circle = (r, x, y) => SO.circle(r, x, y);
 function gear(z, m, x, ha, z0, z1, mat, bore) {
-  const shape = new THREE.Shape(V2(SO.gearOutlinePts(z, m, false, x, ha, S.params.make, BL * m)));
-  if (Array.isArray(bore)) shape.holes.push(new THREE.Path(V2(bore))); else if (bore > 0) shape.holes.push(circlePath(bore));
-  return extrude(shape, z0, z1, mat);
+  const holes = Array.isArray(bore) ? [bore] : bore > 0 ? [circle(bore)] : [];
+  return prism(SO.gearOutlinePts(z, m, false, x, ha, S.params.make, BL * m), holes, z0, z1, mat);
 }
 /* ring: teeth band, plate pockets, top lip and bottom ears (planetary_housing.js layout) */
 const turned = (pts, a) => pts.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]);
 function ringPart(H, q, sh, ring0) {
   const P = H.layout, grp = new THREE.Group(), e = 0.01;
-  const teeth = new THREE.Shape(); teeth.absarc(0, 0, P.Ro, 0, TAU, false);
-  teeth.holes.push(new THREE.Path(V2(turned(SO.gearOutlinePts(P.R, q.m, true, sh.x.r, 1, q.make, BL * q.m), ring0))));
-  grp.add(extrude(teeth, 0, q.b, mats.ring));
+  grp.add(prism(circle(P.Ro), [turned(SO.gearOutlinePts(P.R, q.m, true, sh.x.r, 1, q.make, BL * q.m), ring0)], 0, q.b, mats.ring));
   grp.add(SO.tube(P.pocket, P.Ro, P.zRing0, e, mats.ring));
   grp.add(SO.tube(P.pocket, P.Ro, q.b - e, P.zLip0, mats.ring));
   grp.add(SO.tube(P.lipBore, P.Ro, P.zLip0 - e, P.zLip1, mats.ring));
@@ -263,10 +258,8 @@ function ringPart(H, q, sh, ring0) {
   return grp;
 }
 function basePart(H) {
-  const P = H.layout, sh = new THREE.Shape(); sh.absarc(0, 0, P.Ro, 0, TAU, false);
-  sh.holes.push(circlePath(P.shaftBore));
-  const grp = new THREE.Group(), clr = H.screws.ear ? H.screws.ear.s.clr / 2 : 1;
-  grp.add(extrude(sh, P.zRing0 - P.baseT, P.zRing0, mats.base));
+  const P = H.layout, grp = new THREE.Group(), clr = H.screws.ear ? H.screws.ear.s.clr / 2 : 1;
+  grp.add(prism(circle(P.Ro), [circle(P.shaftBore)], P.zRing0 - P.baseT, P.zRing0, mats.base));
   for (let i = 0; i < PH.L.ears; i++) {
     const t = TAU * (i + 0.5) / PH.L.ears;
     grp.add(SO.holedBlock(t, P.Ro - 0.5, P.earTip, P.earWidth, P.zRing0 - P.baseT, P.zRing0, mats.base, P.earScrewR, clr));
@@ -276,24 +269,22 @@ function basePart(H) {
 function carrierPart(q, a, sh, H) {
   const pl = PL.carrierPlate(q.S, q.P, q.m, sh, a.carrier.d), cd = pl.centerDistance, grp = new THREE.Group(), pins = [];
   const plate = (z0, z1, rIn, holes) => {
-    const s = new THREE.Shape(); s.absarc(0, 0, pl.rOut, 0, TAU, false);
-    if (rIn > 0) s.holes.push(circlePath(rIn));
-    for (let i = 0; i < q.N; i++) { const t = TAU * i / q.N; s.holes.push(circlePath(pl.pin, cd * Math.cos(t), cd * Math.sin(t))); }
-    for (const h of holes || []) s.holes.push(circlePath(h.r, h.x, h.y));
-    return extrude(s, z0, z1, mats.carrier, 48);
+    const cut = rIn > 0 ? [circle(rIn)] : [];
+    for (let i = 0; i < q.N; i++) { const t = TAU * i / q.N; cut.push(circle(pl.pin, cd * Math.cos(t), cd * Math.sin(t))); }
+    for (const h of holes || []) cut.push(circle(h.r, h.x, h.y));
+    return prism(circle(pl.rOut), cut, z0, z1, mats.carrier);
   };
   const zb0 = -(pl.z + pl.t), zt0 = q.b + pl.z, zt1 = zt0 + pl.t;
   const bottom = plate(zb0, -pl.z, pl.rIn), top = plate(zt0, zt1, 0);
   const hub = new THREE.Group();
   if (H) {
-    const P = H.layout, s = new THREE.Shape(); s.absarc(0, 0, P.hubR, 0, TAU, false);
-    const hr = P.outHole.d / 2;
-    for (let i = 0; i < P.outN; i++) { const t = TAU * (i + 0.5) / P.outN; s.holes.push(circlePath(hr, P.outR * Math.cos(t), P.outR * Math.sin(t))); }
-    hub.add(extrude(s, zt1 - 0.01, P.hubTop, mats.carrier, 48));
+    const P = H.layout, hr = P.outHole.d / 2, cut = [];
+    for (let i = 0; i < P.outN; i++) { const t = TAU * (i + 0.5) / P.outN; cut.push(circle(hr, P.outR * Math.cos(t), P.outR * Math.sin(t))); }
+    hub.add(prism(circle(P.hubR), cut, zt1 - 0.01, P.hubTop, mats.carrier));
   }
   for (let i = 0; i < q.N; i++) {
-    const t = TAU * i / q.N, g = new THREE.Mesh(new THREE.CylinderGeometry(pl.pin, pl.pin, zt1 - zb0, 24), mats.axle);
-    g.rotation.x = Math.PI / 2; g.position.set(cd * Math.cos(t), cd * Math.sin(t), (zb0 + zt1) / 2); pins.push(g);
+    const t = TAU * i / q.N, g = SO.piece({kind: "rod", r: pl.pin, z0: zb0, z1: zt1}, mats.axle);
+    g.position.set(cd * Math.cos(t), cd * Math.sin(t), 0); pins.push(g);
   }
   grp.add(bottom, top, hub, ...pins);
   return {grp, bottom, top, hub, pins, cd};
@@ -308,6 +299,8 @@ function build() {
   /* the carrier is {grp, ...}: its group leaves too, or each rebuild left a still copy */
   for (const k in parts) { const o = parts[k] && (parts[k].removeFromParent ? parts[k] : parts[k].grp); if (o && o.removeFromParent) o.removeFromParent(); }
   parts = {};
+  /* (pieces made for an older build and never drawn are dropped) */
+  G.cadView.drop();
   const q = S.params, a = S.result, sh = a.shift, H = S.housing;
   const shaftHole = S.shaft ? IS.hole(S.shaft, 0) : 0;
   parts.sun = gear(q.S, q.m, sh.x.s, sh.ha.s, 0, q.b, mats.sun, shaftHole);
@@ -321,7 +314,7 @@ function build() {
   parts.carrier = carrierPart(q, a, sh, H && H.screws.out ? H : null);
   const ring0 = ringPhase(q.P, PL.ringOf(q.S, q.P), parts.planetList[0].beta);
   const housed = H && H.screws.ear;
-  parts.ring = housed ? ringPart(H, q, sh, ring0) : (() => { const P = PH.base({S: q.S, P: q.P, N: q.N, m: q.m, x: sh.x, b: q.b, t: q.t, plate: pl}); const s = new THREE.Shape(); s.absarc(0, 0, P.Ro, 0, TAU, false); s.holes.push(new THREE.Path(V2(turned(SO.gearOutlinePts(P.R, q.m, true, sh.x.r, 1, q.make, BL * q.m), ring0)))); const g = new THREE.Group(); g.add(extrude(s, 0, q.b, mats.ring)); return g; })();
+  parts.ring = housed ? ringPart(H, q, sh, ring0) : (() => { const P = PH.base({S: q.S, P: q.P, N: q.N, m: q.m, x: sh.x, b: q.b, t: q.t, plate: pl}); const g = new THREE.Group(); g.add(prism(circle(P.Ro), [turned(SO.gearOutlinePts(P.R, q.m, true, sh.x.r, 1, q.make, BL * q.m), ring0)], 0, q.b, mats.ring)); return g; })();
   parts.base = housed ? basePart(H) : new THREE.Group();
   parts.screws = new THREE.Group();
   if (H && H.screws.ear) {
@@ -337,6 +330,8 @@ function build() {
   }
   for (const k of ["sun", "planets", "ring", "base", "screws"]) scene.add(parts[k]);
   scene.add(parts.carrier.grp);
+  /* the CAD pieces, fast, in a worker: each mesh gets its shape when they're built */
+  if (renderer) G.cadView.flush(JOBS, "3D model").catch(e => showPageError("3D parts did not build: " + ((e && e.message) || e)));
   D = {q, a, H};
   const span = a.outerDiameter;
   if (camera && !camera.userData.placed) { camera.position.set(0.9 * span, -1.3 * span, 1.1 * span); controls.target.set(0, 0, q.b / 2); camera.userData.placed = true; }
@@ -417,10 +412,10 @@ function loadResult(i) {
 
 /* ---------- STL zip ---------- */
 /* the parts to export, each with its meshes (still in the scene) */
-function stlList() {
+function stlList(built) {
   if (!S || !S.housing) throw new Error("STL files are for sun in, ring held, carrier out with a valid design.");
   if (!scene) throw new Error("The 3D library did not load, so there are no part shapes to export.");
-  if (!parts.sun) build();
+  if (!built && !parts.sun) build();
   const gearName = $("gmat").value, pinName = $("pmat").value, folder = MA.MATERIALS[gearName] && MA.MATERIALS[gearName].cnc ? "metal" : $("make").value === "cnc" ? "milled_plastic" : "printed";
   const list = [], meshes = objs => { const out = []; for (const o of objs) if (o) o.traverse(c => { if (c.isMesh && c.material !== mats.screw) out.push(c); }); return out; };
   const add = (file, material, objs, f) => { const m = meshes(objs); if (m.length) list.push({file, folder: f || folder, material, meshes: m}); };
@@ -439,11 +434,8 @@ function atRest(fn) {
   theta = 0; $("expl").value = "0"; update(); scene.updateMatrixWorld(true);
   try { return fn(); } finally { theta = keep.theta; $("expl").value = keep.expl; update(); }
 }
-function stlParts() {
-  const list = stlList();
-  atRest(() => K.partsToStl(list, G.stl.check));
-  return list;
-}
+/* the parts to export at rest, each with its meshes (no files: exportStl makes those) */
+function stlParts() { stlList(); return atRest(() => stlList(true)); }
 function designData() {
   const fields = [];
   for (const fs of page.querySelectorAll ? Array.from(page.querySelectorAll("fieldset")) : []) {
@@ -467,24 +459,35 @@ function assemblyHtml() {
   return "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Planetary assembly</title></head><body><h1>Planetary assembly</h1><ol>" +
     steps.map(s => "<li>" + s + "</li>").join("") + "</ol></body></html>\n";
 }
-/* the zip in steps with the green bar (lib/jobs.js): the page stays live between parts */
+/* the zip: every part built in CAD, slow (its pieces joined into one solid, with its STEP),
+ * in a worker, then in steps with the green bar (lib/jobs.js), the page live between parts.
+ * Returns a promise of {list, files}, or of null when it failed (the red bar says why) */
 function exportStl() {
-  const err = $("stlerr"), msg = $("stlmsg");
+  const err = $("stlerr"), msg = $("stlmsg"), CV = G.cadView;
   err.hidden = true; msg.textContent = "";
-  const failed = e => { err.hidden = false; err.textContent = "STL export failed: " + (e.message || e); return null; };
+  const failed = e => { err.hidden = false; err.textContent = "STL export failed: " + ((e && e.message) || e); return null; };
   /* (what would stop it, at once, before the bar shows) */
-  try { stlList(); } catch (e) { return failed(e); }
+  let atRestParts;
+  try {
+    stlList();
+    if (!root.fflate) throw new Error("The zip library (fflate) did not load. Reload the page.");
+    if (!(THREE.STLExporter && THREE.STLLoader)) throw new Error("three.js's STL exporter did not load. Reload the page.");
+    atRestParts = atRest(() => { const list = stlList(true); return {list, pieces: CV.exportPieces(list)}; });
+  } catch (e) { return Promise.resolve(failed(e)); }
   const title = [S.params.S, S.params.P, PL.ringOf(S.params.S, S.params.P)].join("-");
-  return JOBS.run("export", "STL files", () => K.zipSteps(stlList(), G.stl.check, atRest, text => {
-    const design = G.report.report(designData());
-    return {"assembly.html": text(assemblyHtml()), "design/design.json": text(design.json), "design/design.html": text(design.html)};
-  }), ({list, files, zip}) => {
-    K.download(zip, "planetary_" + title + ".zip");
-    const bad = list.filter(p => !p.check.closed || p.check.volume <= 0);
-    msg.textContent = list.length + " parts, " + (bad.length ? bad.length + " open" : "all closed");
-    if (bad.length) { err.hidden = false; err.textContent = "Not closed solids: " + bad.map(p => p.file).join(", ") + ". A slicer may repair them; check before printing."; }
-    return {list, files};
-  }, failed);
+  return new Promise(resolve => {
+    const fail = e => resolve(failed(e));
+    CV.exportBuild(JOBS, atRestParts.pieces).then(built => JOBS.run("export", "STL and STEP files", () => K.zipSteps(CV.exportList(atRestParts.list, built), G.stl.check, fn => fn(), (text, list) => {
+      const design = G.report.report(designData());
+      return Object.assign(CV.stepFiles(list, text), {"assembly.html": text(assemblyHtml()), "design/design.json": text(design.json), "design/design.html": text(design.html)});
+    }), ({list, files, zip}) => {
+      K.download(zip, "planetary_" + title + ".zip");
+      const bad = list.filter(p => !p.check.closed || p.check.volume <= 0 || p.solids !== 1);
+      msg.textContent = list.length + " parts, " + (bad.length ? bad.length + " not one closed solid" : "all closed") + ", STL and STEP";
+      if (bad.length) { err.hidden = false; err.textContent = "Not one closed solid: " + bad.map(p => p.file + " (" + p.solids + " solids)").join(", ") + ". A slicer may repair them; check before printing."; }
+      resolve({list, files});
+    }, fail), fail);
+  });
 }
 
 /* ---------- save, restore, refresh ---------- */
