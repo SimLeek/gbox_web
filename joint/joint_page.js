@@ -103,12 +103,16 @@ let LINES = DEFAULT_LINES(), TIES = DEFAULT_TIES();
 const opt = (v, t, sel) => '<option value="' + esc(v) + '"' + (sel ? " selected" : "") + ">" + esc(t) + "</option>";
 const anchorSelect = (id, v) => '<select id="' + id + '" aria-label="Anchor">' + opt("tie", "Tie-in", v !== "screw") + opt("screw", "Screw", v === "screw") + "</select>";
 const screwSelect = (id, v) => '<select id="' + id + '" aria-label="Screw">' + SC.SCREWS.map(sz => opt(sz.name, sz.name, v === sz.name)).join("") + "</select>";
-/* a row's anchor is a screw: set so, or a sleeve's clamp (always) */
-const isScrew = (row, clamp) => clamp || !!(row.locks && row.locks.anchor && row.anchor === "screw");
+/* a row's anchor is a screw: set so; a sleeve's clamp unless set to a tie-in (a strap of the
+ * sleeve printed in place through a U) */
+const isScrew = (row, clamp) => {
+  const set = row.locks && row.locks.anchor;
+  return clamp ? !(set && row.anchor === "tie") : !!(set && row.anchor === "screw");
+};
 /* a row's anchor for the design: unlocked, a tie-in with its loop auto; a screw's size and a
  * loop's diameter each auto (the smallest that holds at your SF) unless locked */
 const anchorOf = (row, clamp) => {
-  const k = row.locks || {}, screw = isScrew(row, clamp), out = {anchor: screw ? "screw" : "tie"};
+  const k = row.locks || {}, screw = isScrew(row, clamp), out = {anchor: screw ? "screw" : clamp ? "strap" : "tie"};
   if (screw && k.screw && SC.screwNamed(row.screw)) out.screw = row.screw;
   if (!screw && k.loop) out.loop = parseText(row.loop, "length", "ln.loop");
   return out;
@@ -124,7 +128,7 @@ function drawLists() {
   $("lines").innerHTML = LINES.map((l, i) => '<div class="lrow">' + cell("ln" + i + "a", l.angle, "Angle", l.locks.angle) + cell("ln" + i + "y", l.distance, "Distance", l.locks.distance) +
     cell("ln" + i + "f", l.pull, "Pull", l.locks.pull) + cell("ln" + i + "v", l.speed, "Speed", l.locks.speed) + anchorCell("ln" + i + "k", l.anchor, l.locks.anchor) + sizeCell("ln" + i + "z", l, false) +
     '<button type="button" id="ln' + i + 'del" aria-label="Remove line ' + (i + 1) + '" title="Remove">&times;</button></div><div class="lout" id="ln' + i + 'out"></div>').join("");
-  $("ties").innerHTML = TIES.map((t, j) => '<div class="lrow tie">' + cell("ti" + j + "a", t.angle, "Angle", t.locks.angle) + anchorCell("ti" + j + "k", t.anchor, t.locks.anchor, "anchorcell") + sizeCell("ti" + j + "z", t, sleeveMode) + cell("ti" + j + "s", t.span, "Span", t.locks.span, "spancell") +
+  $("ties").innerHTML = TIES.map((t, j) => '<div class="lrow tie">' + cell("ti" + j + "a", t.angle, "Angle", t.locks.angle) + anchorCell("ti" + j + "k", isScrew(t, sleeveMode) ? "screw" : "tie", t.locks.anchor) + sizeCell("ti" + j + "z", t, sleeveMode) + cell("ti" + j + "s", t.span, "Span", t.locks.span, "spancell") +
     '<button type="button" id="ti' + j + 'del" aria-label="Remove tie ' + (j + 1) + '" title="Remove">&times;</button></div><div class="lout" id="ti' + j + 'out"></div>').join("");
   /* a value set locks its field; its lock toggles it (unlocked: back to auto or the row's default) */
   const wire = (row, id, f) => {
@@ -294,7 +298,7 @@ function sizeDesign(design) {
     const row = TIES[t.j], k = (row && row.locks) || {};
     if (!row) continue;
     if (!k.angle) fill("ti" + t.j + "a", row.angle0 || row.angle);
-    if (!k.anchor) fill("ti" + t.j + "k", "tie");
+    if (!k.anchor) fill("ti" + t.j + "k", S.sleeve ? "screw" : "tie");
     if (t.head.screw && !k.screw) fill("ti" + t.j + "z", t.head.screw.name);
     if (!t.head.screw && !k.loop && t.head.arcRadius) fill("ti" + t.j + "z", UN.format(2 * t.head.arcRadius, "length", "mm", 3));
     if (!k.span && !S.sleeve) fill("ti" + t.j + "s", UN.format(t.L0, "length", "mm", 3));
@@ -328,7 +332,7 @@ function renderLists() {
   for (const t of S.ties) {
     const o = $("ti" + t.j + "out");
     if (!o) continue;
-    if (S.sleeve) o.textContent = "clamp " + fx(t.e) + " mm past the rim and the dome, " + t.head.screw.name + (t.base.screw !== t.head.screw ? " / " + t.base.screw.name : "");
+    if (S.sleeve) o.textContent = "clamp " + fx(t.e) + " mm past the rim and the dome, " + (t.head.band ? "strap " + fx(t.head.band.w) + " x " + fx(t.head.band.t) + " mm" : t.head.screw.name + (t.base.screw !== t.head.screw ? " / " + t.base.screw.name : ""));
     else o.textContent = "span " + fx(t.L0) + " mm" + (t.span > 0 ? "" : " (auto)") + ", cut " + fx(t.Lf) + " mm free; " + N(t.k * (t.L0 - t.Lf)) + " at rest";
   }
 }
@@ -566,8 +570,13 @@ function assemblyHtml() {
   if (S.cap) steps.push("Press the cap into the socket, its rim level with the socket's rim.");
   steps.push("Oil the socket" + (S.cap ? " (the cap's inside)" : "") + " and set the head in it, dome down.");
   if (S.sleeve) {
-    steps.push("Slide the sleeve over the socket, its lower holes on the socket's tapped holes, and screw each down with a " + tieScrews + " screw and a washer.");
-    steps.push("Stretch the sleeve up over the head, its upper holes on the head's tapped holes, and screw each down the same way. Its free span, clamp to clamp, is " + fx(S.ties.length ? S.ties[0].L0 : 0) + " mm with the head seated.");
+    const straps = S.ties.filter(t => t.head.band), screwed = S.ties.filter(t => !t.head.band);
+    if (straps.length) steps.push("Make the sleeve in place over the seated head and socket, printed or cast, each of its straps through its slot in the socket's and the head's side" + (screwed.length ? " (clamps " + straps.map(t => t.j + 1).join(", ") + ")" : "") + ".");
+    if (screwed.length) {
+      steps.push((straps.length ? "At clamps " + screwed.map(t => t.j + 1).join(", ") + ", screw" : "Slide the sleeve over the socket, its lower holes on the socket's tapped holes, and screw") + " each down with a " + tieScrews + " screw and a washer.");
+      if (!straps.length) steps.push("Stretch the sleeve up over the head, its upper holes on the head's tapped holes, and screw each down the same way.");
+    }
+    steps.push("Its free span, clamp to clamp, is " + fx(S.ties.length ? S.ties[0].L0 : 0) + " mm with the head seated.");
   }
   if (!S.sleeve && tieKinds.has("tie")) steps.push("Tie-in ties: push each cord in one end of the U in the socket's side, just below the rim, out the other, and tie it off.");
   if (!S.sleeve && tieKinds.has("screw")) steps.push("Screw ties: lay each cord's end in the counterbore in the socket's side, just below the rim, and clamp it under a " + tieScrews + " screw.");

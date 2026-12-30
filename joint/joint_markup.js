@@ -138,7 +138,7 @@ const html = `<div id="pageerr" class="err" hidden></div>
         ${field("tmod", "Modulus", "Auto: the material's", "")}
         ${field("tbrk", "Break", "Break stress. Auto: the material's", "")}
       </div>
-      <div class="lhead tie"><span title="Cords: each tie's angle. Sleeve: each clamp screw's angle">Angle</span><span class="cordcol" title="Cut into the socket's side and the head's side. Tie-in: a U, tied or printed in place. Screw: the cord clamped under its flush head. Unlocked: tie-in">Anchor</span><span title="Tie-in: its loop across, hole centre to hole centre. Screw, or a sleeve's clamp: its size. Auto: the smallest that holds at your SF">Size</span><span class="cordcol" title="Free cord, socket anchor to head anchor, at rest. Empty: auto, the shortest that stays under its limit, clears the hollow and lets the lines win">Span</span><span></span></div>
+      <div class="lhead tie"><span title="Cords: each tie's angle. Sleeve: each clamp screw's angle">Angle</span><span title="Cut into the socket's side and the head's side. Tie-in: a U, the cord tied or printed in place; a sleeve's, a strap of the sleeve printed in place through a flat U. Screw: the cord clamped under its flush head, or through the sleeve. Unlocked: tie-in for cords, screw for a sleeve">Anchor</span><span title="Tie-in: its loop across, hole centre to hole centre. Screw, or a sleeve's clamp: its size. Auto: the smallest that holds at your SF">Size</span><span class="cordcol" title="Free cord, socket anchor to head anchor, at rest. Empty: auto, the shortest that stays under its limit, clears the hollow and lets the lines win">Span</span><span></span></div>
       <div id="ties" class="list"></div>
       <button id="tieadd" type="button">+ Tie</button> <button id="tiefix" type="button" title="Add ties where a side has none; with none missing, unlock the spans and the cord or sleeve sizes so they size themselves" hidden>Fix</button>
     </fieldset>
@@ -160,7 +160,7 @@ const LIST_CSS = `
 .lhead{font-size:13px;color:var(--soft)}.lhead span{text-decoration:underline dotted;text-underline-offset:3px}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px}
 #holdset.sleeve .cordonly,#holdset:not(.sleeve) .sleeveonly{display:none}
-#holdset.sleeve .lrow.tie .spancell,#holdset.sleeve .lrow.tie .anchorcell,#holdset.sleeve .cordcol{visibility:hidden}
+#holdset.sleeve .lrow.tie .spancell,#holdset.sleeve .cordcol{visibility:hidden}
 .lhead.tie,.lrow.tie{grid-template-columns:minmax(0,1fr) repeat(2,minmax(0,1.2fr)) minmax(0,1fr) 44px}
 .lrow input,.lrow select{padding:6px 4px;font-size:14px}
 .lrow button{padding:0;font-size:20px;line-height:1}

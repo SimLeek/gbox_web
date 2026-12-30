@@ -505,7 +505,9 @@ function designOne(p) {
   const rowOf = (t, j) => (t.row !== undefined ? t.row : j);
   let ties, clamps = [];
   if (sleeve) {
-    clamps = p.ties.map((t, j) => ({j: rowOf(t, j), th: t.angle * DEG, anchor: "clamp", span: sleeve.span, screw: t.screw || null}));
+    /* each clamp a screw through the sleeve, or (anchor "strap") a strap of the sleeve's own
+     * material, printed in place through a tie-in's U in the part */
+    clamps = p.ties.map((t, j) => ({j: rowOf(t, j), th: t.angle * DEG, anchor: t.anchor === "strap" ? "strap" : "clamp", span: sleeve.span, screw: t.screw || null, loop: t.loop}));
     ties = [];
     for (let k = 0; k < FIBERS; k++) {
       const th = 2 * Math.PI * k / FIBERS;
@@ -524,8 +526,22 @@ function designOne(p) {
   /* the hold pulled straight out: like ties share one stretch and break together, so it is
    * the sum of their breaks (pullCapOf below, once they're placed, says the same) */
   if (p.capOnly) return {p, hold: {pullCap: holdBreak0}, problems, flags, ok: false};
-  /* what anchors in the parts: the cords' own ends, or the sleeve's clamp screws */
+  /* what anchors in the parts: the cords' own ends, or the sleeve's clamps */
   const anchored = sleeve ? clamps : ties;
+  /* a strap: a flat band of the sleeve itself through a flat U (a slot) printed round it
+   * with the hole's clearance. Its two legs together are as strong as the clamp's share of
+   * the sleeve, so the sleeve breaks first: each leg's section is half the share's. A slot
+   * tears out over the same skin as a round hole of its thickness, so the U is sized alike.
+   * As thin as the sleeve, unless the side curves away more than that across its width (its
+   * legs then couldn't both reach the sleeve and stay inside it): thicker, so narrower */
+  const legArea = sleeve ? holdBreak0 / clamps.length / (uts * 1e-6) / 2 : 0;
+  const bandOf = spreadOver => {
+    for (let tb = sleeve.t; ; tb += 0.1) {
+      const w = Math.max(tb, Math.ceil(legArea / tb * 10 - 1e-9) / 10);
+      if (spreadOver(w) <= 0.8 * sleeve.t || w <= tb) return {t: Math.round(tb * 10) / 10, w};
+    }
+  };
+  const dhOf = tt => (tt.anchor === "strap" ? sleeve.t + HOLE_EXTRA : dhF);
 
   /* ---------- anchors: cut into the head's and the socket's sides, no tabs ----------
    * The socket's outside is the head's oval, so a line or cord runs straight down one
@@ -592,12 +608,46 @@ function designOne(p) {
     } else {
       /* on a bevel the side changes along the U: it sits at the narrowest, and each leg runs
        * straight out to the side where it opens */
+      const strap = kind === "strap";
+      /* a strap's flat slot goes in square to the side, not to the axis (an oval's side is
+       * slanted off its radius between the axes): its frame turns by tilt about the side's
+       * point at th, at zf. Its u is still counted from the axis, along that square */
+      const rho0 = sideR(part, th, zf), at = ph => [sideR(part, ph, zf) * Math.cos(ph), sideR(part, ph, zf) * Math.sin(ph)];
+      const P0 = at(th), Pd = at(th + 1e-4), tl = Math.hypot(Pd[0] - P0[0], Pd[1] - P0[1]);
+      const tan = [(Pd[0] - P0[0]) / tl, (Pd[1] - P0[1]) / tl], nrm = [tan[1], -tan[0]];
+      const tilt = strap ? Math.atan2(nrm[1], nrm[0]) - th : 0;
+      /* the side's depth at z: on th itself, or across a width w (square to the side), lowest
+       * and highest, where the oval curves away */
+      const across = (z, w) => {
+        if (!(w > 0)) { const v0 = sideR(part, th, z); return {lo: v0, hi: v0}; }
+        let lo = Infinity, hi = -Infinity;
+        for (let k = -48; k <= 48; k++) {
+          const ph = th + k * 0.6 / 48, rho = sideR(part, ph, z), d = [rho * Math.cos(ph) - P0[0], rho * Math.sin(ph) - P0[1]];
+          const u = rho0 + d[0] * nrm[0] + d[1] * nrm[1], v = d[0] * tan[0] + d[1] * tan[1];
+          if (Math.abs(v) <= w / 2) { lo = Math.min(lo, u); hi = Math.max(hi, u); }
+        }
+        return {lo, hi};
+      };
+      /* (a strap's band and slot, and the slot's thickness as the hole's) */
+      const band = strap ? bandOf(w => { const q = across(zf, w); return q.hi - q.lo; }) : null;
+      const slot = band ? {t: band.t + HOLE_EXTRA, w: band.w + HOLE_EXTRA} : null;
+      if (strap) dh = slot.t;
+      const wide = strap ? slot.w + 1 : 0;
       const U = uOf(dh, P, loop), zm = zf + dir * (U.R + dh / 2);
-      for (let k = 0; k <= 8; k++) r = Math.min(r, sideR(part, th, zf + dir * 2 * (U.R + dh / 2) * k / 8));
-      const stub = z => Math.max(1.5, sideR(part, th, z) - r + 1.5);
-      out.holes.push({axis: "arc", u: r, v: 0, z: zm, R: U.R, d: dh, stubs: [stub(zm - U.R), stub(zm + U.R)]});
+      for (let k = 0; k <= 8; k++) r = Math.min(r, across(zf + dir * 2 * (U.R + dh / 2) * k / 8, wide).lo);
+      const stub = z => Math.max(1.5, across(z, wide).hi - r + 1.5);
+      const turn = strap ? {tilt, pivot: rho0} : {};
+      out.holes.push(Object.assign({axis: "arc", u: r, v: 0, z: zm, R: U.R, d: dh, wide: strap ? slot.w : 0, stubs: [stub(zm - U.R), stub(zm + U.R)]}, turn));
+      /* a sleeve's strap: the band in the same U, its legs out into the sleeve's wall */
+      if (strap) {
+        /* (its legs run out past the sleeve's outside all across, trimmed to it in the solid) */
+        const toWall = z => across(z, band.w).hi - r + 0.5 + SLEEVE_GAP + sleeve.t + 1;
+        out.strap = Object.assign({axis: "arc", u: r, v: 0, z: zm, R: U.R, d: band.t, wide: band.w, stubs: [toWall(zm - U.R), toWall(zm + U.R)]}, turn);
+      }
       zFar = zm + dir * (U.R + dh / 2);
-      Object.assign(out, {depth: U.R + dh / 2, half: dh / 2 + edge, capacity: U.capacity, post: U.e, arcRadius: U.R, spacing: 2 * U.R});
+      /* (sink: how far under the side at th its face starts, where the side curves away across it) */
+      if (strap) Object.assign(out, {band, slot, edge: edgeOf(dh), sink: Math.max(0, rho0 - r)});
+      Object.assign(out, {depth: U.R + dh / 2, half: (strap ? slot.w : dh) / 2 + edgeOf(dh), capacity: U.capacity, post: U.e, arcRadius: U.R, spacing: 2 * U.R});
     }
     Object.assign(out, {r, z0: Math.min(zf, zFar), z1: Math.max(zf, zFar)});
     out.holdSf = P > 0 ? out.capacity / P : Infinity;
@@ -656,8 +706,9 @@ function designOne(p) {
   if (t === null) t = Math.min(a, b, ta, tb);
   /* the deepest anchor, and whose it is (named if it can't fit) */
   const depths = lines.map(l => ({an: sideAnchor("head", l.anchor, l.th, 0, dhL, p.lineDia, l.pull, l.screw, l.loop), name: "Line " + (l.i + 1)}))
-    .concat(anchored.map(tt => ({an: sideAnchor("head", tt.anchor, tt.th, 0, dhF, cordDia, loadOf(tt), tt.screw, tt.loop), name: (sleeve ? "Clamp " : "Tie ") + (tt.j + 1)})));
-  const deepAt = depths.reduce((w, d) => (!w || d.an.depth > w.an.depth ? d : w), null), deepest = deepAt ? Math.max(0, deepAt.an.depth) : 0;
+    .concat(anchored.map(tt => ({an: sideAnchor("head", tt.anchor, tt.th, 0, dhOf(tt), cordDia, loadOf(tt), tt.screw, tt.loop), name: (sleeve ? "Clamp " : "Tie ") + (tt.j + 1)})));
+  const deepOf = an => an.depth + (an.sink || 0);
+  const deepAt = depths.reduce((w, d) => (!w || deepOf(d.an) > deepOf(w.an) ? d : w), null), deepest = deepAt ? Math.max(0, deepOf(deepAt.an)) : 0;
   const holesNeed = deepest > 0 ? deepest + floorMin : 0;
   /* (no more than solid: past that the anchors don't fit, and that's said) */
   const solidT = Math.min(a, b, ta, tb);
@@ -776,8 +827,8 @@ function designOne(p) {
   const setTie = (tt, e) => {
     tt.e = e; tt.L0 = cordLength(IDENTITY, tt, e); tt.Lf = tt.L0 / (1 + pre); tt.k = E * tt.area * 1e-6 / tt.Lf;
     if (tt.fiber) return;
-    tt.head = sideAnchor("head", tt.anchor, tt.th, c + e, dhF, cordDia, loadOf(tt), tt.screw, tt.loop);
-    tt.base = sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, cordDia, loadOf(tt), tt.screw, tt.loop);
+    tt.head = sideAnchor("head", tt.anchor, tt.th, c + e, dhOf(tt), cordDia, loadOf(tt), tt.screw, tt.loop);
+    tt.base = sideAnchor("socket", tt.anchor, tt.th, hs - e, dhOf(tt), cordDia, loadOf(tt), tt.screw, tt.loop);
   };
   const placeClamps = e => {
     for (const cl of clamps) { setTie(cl, e); cl.k = 0; }
@@ -792,7 +843,7 @@ function designOne(p) {
     for (const T of posed) if (k * (cordLength(T, tt, e) - Lf) > tt.allow) return false;
     return true;
   };
-  const fits = (tt, e) => sockFits(sideAnchor("socket", tt.anchor, tt.th, hs - e, dhF, cordDia, loadOf(tt), tt.screw, tt.loop));
+  const fits = (tt, e) => sockFits(sideAnchor("socket", tt.anchor, tt.th, hs - e, dhOf(tt), cordDia, loadOf(tt), tt.screw, tt.loop));
   const e0 = Math.max(edgeOf(dhF), cordDia, sleeve ? Math.max(rimRound(sleeve), sleeve.rUp) : 0), eMax = 20 * Math.max(a, b, c) + 100;
   /* one reach for a group (a cord alone, or the sleeve's strips with its clamps) */
   /* a sleeve's head end, at reach x, has to stay out of the socket's mouth at every pose,
@@ -1072,7 +1123,8 @@ function designOne(p) {
   };
   crowd(headFeats, "Head"); crowd(sockFeats, "Socket");
   const runsOver = (th, d, zLo, zHi, own, feats, name, out) => {
-    for (const o of feats) if (o.f !== own && o.f.z0 < zHi && o.f.z1 > zLo && angGap(o.f.th, th) < o.f.half / o.f.r + d / 2 / o.f.r) out.push(name + " runs over the holes of " + o.name + ".");
+    /* (a strap's slot is under the sleeve, which the lines ride over) */
+    for (const o of feats) if (o.f !== own && o.f.kind !== "strap" && o.f.z0 < zHi && o.f.z1 > zLo && angGap(o.f.th, th) < o.f.half / o.f.r + d / 2 / o.f.r) out.push(name + " runs over the holes of " + o.name + ".");
   };
   for (const l of lines) {
     runsOver(l.th, p.lineDia, c, l.zA, l.ear, headFeats, "Line " + (l.i + 1), problems.lines);
