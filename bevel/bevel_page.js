@@ -298,8 +298,8 @@ function build() {
     for (const o of pu.room.openings) {
       const d = new THREE.Vector3(...o.dir), across = new THREE.Vector3(...ub).cross(d).normalize();
       const start = new THREE.Vector3(...ub).multiplyScalar(sw).addScaledVector(across, r), len = reach;
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(pu.wire.d / 2, pu.wire.d / 2, len, 8), mats.wire);
-      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d); m.position.copy(start).addScaledVector(d, len / 2);
+      const m = G.solids.piece({kind: "rod", r: pu.wire.d / 2, z0: 0, z1: len}, mats.wire);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d); m.position.copy(start);
       parts.wire.add(m);
     }
   }

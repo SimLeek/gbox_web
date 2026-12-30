@@ -321,10 +321,9 @@ function build() {
     const P = H.layout, sc = H.screws.ear.s, len = H.screws.ear.length || P.baseT + P.earHole.depth;
     for (let i = 0; i < PH.L.ears; i++) {
       const t = TAU * (i + 0.5) / PH.L.ears, x = P.earScrewR * Math.cos(t), y = P.earScrewR * Math.sin(t);
-      const shank = new THREE.Mesh(new THREE.CylinderGeometry(sc.d / 2, sc.d / 2, len, 16), mats.screw);
-      shank.rotation.x = Math.PI / 2; shank.position.set(x, y, P.zRing0 - P.baseT + len / 2);
-      const head = new THREE.Mesh(new THREE.CylinderGeometry(sc.dk / 2, sc.dk / 2, sc.k, 24), mats.screw);
-      head.rotation.x = Math.PI / 2; head.position.set(x, y, P.zRing0 - P.baseT - sc.k / 2);
+      /* (CAD pieces like the parts, so they show with them; bought, so never exported) */
+      const z0 = P.zRing0 - P.baseT, shank = SO.piece({kind: "rod", r: sc.d / 2, z0, z1: z0 + len}, mats.screw), head = SO.piece({kind: "rod", r: sc.dk / 2, z0: z0 - sc.k, z1: z0}, mats.screw);
+      shank.position.set(x, y, 0); head.position.set(x, y, 0);
       parts.screws.add(shank, head);
     }
   }

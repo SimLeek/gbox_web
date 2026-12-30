@@ -212,10 +212,11 @@ function housingHalf(H, side, mat) {
 function screwMeshes(H, mat) {
   const sc = H.screws, grp = new THREE.Group();
   for (const c of sc.at) {
-    const shank = new THREE.Mesh(new THREE.CylinderGeometry(sc.s.d / 2, sc.s.d / 2, sc.length, 16), mat);
-    shank.position.set(c[0], 0, c[1]);
-    const head = new THREE.Mesh(new THREE.CylinderGeometry(sc.s.dk / 2, sc.s.dk / 2, sc.s.k, 24), mat);
-    head.position.set(c[0], sc.half + sc.s.k / 2, c[1]);
+    /* (CAD pieces like the parts, so they show with them; bought, so never exported):
+     * rods along z turned onto y */
+    const rod = (r, y0, y1) => piece({kind: "rod", r, z0: y0, z1: y1, place: ALONG_Y}, mat);
+    const shank = rod(sc.s.d / 2, -sc.length / 2, sc.length / 2), head = rod(sc.s.dk / 2, sc.half, sc.half + sc.s.k);
+    shank.position.set(c[0], 0, c[1]); head.position.set(c[0], 0, c[1]);
     grp.add(shank, head);
   }
   return grp;

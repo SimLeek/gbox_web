@@ -387,11 +387,10 @@ function ringMesh(z, m, z0, z1, mat, x) {
 const {tube, sector, block, holedTube, holedBlock, lathe, land} = G.solids;
 /* screw at radius r, angle t: shank z0..z1, pan head on top */
 function screw(t, r, sc, z0, z1) {
+  /* (CAD pieces like the parts, so they show with them; bought, so never exported) */
   const grp = new THREE.Group(), x = r * Math.cos(t), y = r * Math.sin(t);
-  const sh = new THREE.Mesh(new THREE.CylinderGeometry(sc.d / 2, sc.d / 2, z1 - z0, 16), mats.screw);
-  sh.rotation.x = Math.PI / 2; sh.position.set(x, y, (z0 + z1) / 2);
-  const hd = new THREE.Mesh(new THREE.CylinderGeometry(sc.dk / 2, sc.dk / 2, sc.k, 24), mats.screw);
-  hd.rotation.x = Math.PI / 2; hd.position.set(x, y, z1 + sc.k / 2);
+  const sh = G.solids.piece({kind: "rod", r: sc.d / 2, z0, z1}, mats.screw), hd = G.solids.piece({kind: "rod", r: sc.dk / 2, z0: z1, z1: z1 + sc.k}, mats.screw);
+  sh.position.set(x, y, 0); hd.position.set(x, y, 0);
   grp.add(sh, hd); return grp;
 }
 function ringTeeth(z, m, z0, z1, mat, x, rout, rot) {
@@ -477,9 +476,8 @@ function build() {
     /* input shaft hole from the bottom face, solid above it; the shaft is drawn as bought */
     parts.s1 = gearMesh(D.S1, D.m1, 0, shaftTop, mats.sun, X.s1, HA.s1, G.splitShaft.hole(SF, SF.fit));
     parts.s1.add(gearMesh(D.S1, D.m1, shaftTop - 0.01, sunSolidTop, mats.sun, X.s1, HA.s1, 0));
-    const sh = new THREE.Shape(SF.outline.map(([px, py]) => new THREE.Vector2(px, py))), len = Math.max(10, 2 * D.h);
-    const g = new THREE.ExtrudeGeometry(sh, {depth: len, bevelEnabled: false}); g.translate(0, 0, shaftTop - len);
-    parts.s1.add(new THREE.Mesh(g, mats.screw));
+    const len = Math.max(10, 2 * D.h);
+    parts.s1.add(G.solids.piece({kind: "prism", outer: SF.outline, holes: [], z0: shaftTop - len, z1: shaftTop}, mats.screw));
   } else parts.s1 = gearMesh(D.S1, D.m1, 0, sunSolidTop, mats.sun, X.s1, HA.s1, 0);
   if (SP) parts.s1.add(gearMesh(D.S1, D.m1, SP.sun1Hole.z0 - 0.01, z1, mats.sun, X.s1, HA.s1, SP.sun1Hole.r));
   if (D.HZ) buildHoused(D.HZ, z1, z2, z3);
@@ -517,11 +515,9 @@ function build() {
     if (D.needle) {
       /* needle bearings: a plain tube (cup + needles) from the pin out to the hole, one
        * centred in each stage's face; bought parts, like the screws */
-      const ns = new THREE.Shape(); ns.absarc(0, 0, bore, 0, TAU, false);
-      const nh = new THREE.Path(); nh.absarc(0, 0, D.rb, 0, TAU, true); ns.holes.push(nh);
       const C = Math.min(D.needle.C, D.h), bg = new THREE.Group();
       for (const zc of [z1 / 2, z2 + D.h / 2]) {
-        const m = new THREE.Mesh(new THREE.ExtrudeGeometry(ns, {depth: C, bevelEnabled: false, curveSegments: 40}), mats.bearing);
+        const m = G.solids.piece({kind: "prism", outer: G.solids.circle(bore), holes: [G.solids.circle(D.rb)], z0: 0, z1: C}, mats.bearing);
         m.position.z = zc - C / 2; m.userData.z0 = m.position.z; bg.add(m);
       }
       grp.add(bg); grp.userData.bearings = bg;

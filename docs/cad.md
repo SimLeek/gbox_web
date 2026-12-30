@@ -82,7 +82,8 @@ each mesh is a CAD piece (`lib/solids.js` `piece`, `lib/cad_view.js`): a descrip
 triangles. A piece is an outline pushed along z (`prism`: outer outline less hole outlines),
 an outline in (r, z) turned round z (`lathe`), a rod, a box, or a tube of rings (`rings`),
 with an optional placement, tools cut from it, and, for export, where its mesh sits in the
-world. Only bought parts (screws, bearings, the motor shaft) stay plain three.js, as before.
+world. Bought parts (screws, needle bearings, the motor shaft) and the bevel's wire are CAD
+pieces too, so they show with the rest, but they're never in the zip.
 
 - **Outlines:** a gear's sampled outline (`lib/made_shape.js`, as the tool makes it) is split
   at its corners (where it turns more than 20 deg) and where its point spacing changes 3
@@ -106,7 +107,8 @@ world. Only bought parts (screws, bearings, the motor shaft) stay plain three.js
   and sleeve are clean solids; the sleeve's inner end moves up to 0.2 mm there (0.4 % of its
   area).
 
-Fast and slow, as for the joint: the view builds every piece alone in a worker (each mesh
+Fast and slow, as for the joint: the view builds every piece alone in a worker (the green
+bar shares by cost: a ring by ring loft counts 20 prisms) (each mesh
 gets its shape when they're built, a change cancels the build); the export places each
 part's pieces as at rest, joins them into one solid in one boolean, meshes it for the files
 and writes its STEP, in a worker with the green bar. Pieces of one part overlap 0.01 mm where
