@@ -434,7 +434,66 @@ function finish(plan) {
     S.linePull = P;
     if (P === null && S.flags) S.flags.push("Lines: no pull turns it every way, since their own friction grows faster than their torque. A wider oval, less push or less friction.");
   }
+  if (S.sleeve) strapEnds(S);
   return S;
+}
+/* each sleeve strap's legs end half way through the sleeve's wall at rest, so neither the
+ * sleeve's display nor its export trims them (docs/cad.md). A leg is a flat band, h.wide
+ * across, h.d thick along the limb; the wall curves away across that width, so the leg's end
+ * follows it: rays out along the leg at points across its width (and through its thickness)
+ * meet the sleeve's inner skin then its outer, and the end at each point across goes half
+ * way between them. Sets each leg's end (h.ends: [v across, length from the leg's start] per
+ * point, mm), its longest as its stub, and its margin (mm, from the end to the nearer skin;
+ * under 0 the leg can't sit in the wall there) */
+const STRAP_END_POINTS = 9;
+function strapEnds(S) {
+  const anchors = S.ties.flatMap(tt => [tt.head, tt.base]).filter(an => an && an.strap);
+  if (!anchors.length) return;
+  const sm = sleeveMesh(S, IDENTITY, SLEEVE_COLS_MIN), P = sm.positions, T = sm.triangles;
+  const hits = (o, d) => {
+    const out = [];
+    for (let i = 0; i < T.length; i += 3) {
+      const a = 3 * T[i], b = 3 * T[i + 1], c = 3 * T[i + 2];
+      const e1 = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], e2 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]];
+      const h = cross(d, e2), det = dot(e1, h);
+      if (Math.abs(det) < 1e-12) continue;
+      const sv = [o[0] - P[a], o[1] - P[a + 1], o[2] - P[a + 2]], u = dot(sv, h) / det;
+      if (u < 0 || u > 1) continue;
+      const q = cross(sv, e1), v = dot(d, q) / det;
+      if (v < 0 || u + v > 1) continue;
+      const t = dot(e2, q) / det;
+      if (t > 0) out.push(t);
+    }
+    /* (a ray through a shared edge meets both its triangles: once) */
+    return out.sort((x, y) => x - y).filter((t, i, all) => i === 0 || t - all[i - 1] > 1e-6);
+  };
+  const turn = (x, y, ang) => [x * Math.cos(ang) - y * Math.sin(ang), x * Math.sin(ang) + y * Math.cos(ang)];
+  for (const an of anchors) {
+    const h = an.strap, tilt = h.tilt || 0, pivot = h.tilt ? h.pivot : 0;
+    /* the leg's frame: u out along the slot (turned by tilt about the side's point), v across;
+     * the leg starts at u = h.u - 0.5 (joint_solids.js hole) */
+    const world = (u, v) => { const q = turn(u - pivot, v, tilt); return turn(q[0] + pivot, q[1], an.th); };
+    const d2 = turn(...turn(1, 0, tilt), an.th), dir = [d2[0], d2[1], 0], u0 = h.u - 0.5;
+    h.margins = []; h.ends = [];
+    h.stubs = [-h.R, h.R].map((dz, i) => {
+      const end = [];
+      let margin = Infinity;
+      for (let k = 0; k < STRAP_END_POINTS; k++) {
+        const v = h.wide * (k / (STRAP_END_POINTS - 1) - 0.5);
+        let inner = -Infinity, outer = Infinity;
+        for (const fz of [-0.5, 0, 0.5]) {
+          const o2 = world(u0, v), t = hits([o2[0], o2[1], h.z + dz + fz * h.d], dir);
+          if (t.length < 2) { inner = Infinity; break; }
+          inner = Math.max(inner, t[0]); outer = Math.min(outer, t[1]);
+        }
+        if (!isFinite(inner) || !isFinite(outer)) { margin = -Infinity; end.push([v, h.stubs[i]]); continue; }
+        margin = Math.min(margin, (outer - inner) / 2);
+        end.push([v, Math.max(0.5, (inner + outer) / 2)]);
+      }
+      h.margins.push(margin); h.ends.push(end);
+      return Math.max(...end.map(q => q[1]));
+    });
+  }
 }
 /* a line's diameter for its pull at the target, as braided UHMWPE (Dyneema or Spectra) on
  * its nominal diameter: about LINE_STRESS (an estimate; set your line's break to check it) */
@@ -640,8 +699,9 @@ function designOne(p) {
       out.holes.push(Object.assign({axis: "arc", u: r, v: 0, z: zm, R: U.R, d: dh, wide: strap ? slot.w : 0, stubs: [stub(zm - U.R), stub(zm + U.R)]}, turn));
       /* a sleeve's strap: the band in the same U, its legs out into the sleeve's wall */
       if (strap) {
-        /* (its legs run out past the sleeve's outside all across, trimmed to it in the solid) */
-        const toWall = z => across(z, band.w).hi - r + 0.5 + SLEEVE_GAP + sleeve.t + 1;
+        /* (its legs end inside the sleeve's wall: a first guess here, half way through the
+         * wall off the side; strapEnds sets them from the sleeve's own surface once it's known) */
+        const toWall = z => { const q = across(z, band.w); return (q.hi + q.lo + sleeve.t) / 2 + SLEEVE_GAP - r + 0.5; };
         out.strap = Object.assign({axis: "arc", u: r, v: 0, z: zm, R: U.R, d: band.t, wide: band.w, stubs: [toWall(zm - U.R), toWall(zm + U.R)]}, turn);
       }
       zFar = zm + dir * (U.R + dh / 2);
@@ -1673,6 +1733,67 @@ function sleeveMesh(S, T, cols, free) {
   }
   return {positions: pos, triangles: tri};
 }
+/* the view's sleeve as the joint turns, without rebuilding it in CAD each frame: the CAD
+ * sleeve at rest (positions, x y z per vertex, mm) is tied once to the rest grid
+ * (sleeveSurface at cols columns): each point's column (angle round the oval), row (along
+ * the limb) and how far it sits from the inner skin to the outer (0 to 1). move(T) puts each
+ * point at the same place in the grid at pose T. Points under the inner skin by more than a
+ * hair (a strap in a part's slot) move with their part: the socket's stay, the head's turn
+ * with it. Tested against a CAD rebuild at a pose in the STEP library trial: within 1 mm,
+ * most of it at the fold */
+function sleeveBender(S, positions, cols) {
+  const g = S.geo, rest = sleeveSurface(S, IDENTITY, cols), C = rest.inner.length, R = rest.inner[0].length, n = positions.length / 3;
+  const ovalScale = (x, y) => Math.hypot(x / g.a, y / g.b) * g.a, zMid = (S.sleeve.zLow + S.sleeve.zHigh) / 2;
+  const column = new Float64Array(n), row = new Float64Array(n), across = new Float64Array(n), part = new Int8Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = positions[3 * i], y = positions[3 * i + 1], z = positions[3 * i + 2];
+    /* (column j lies in the plane through the axis at 2 pi j / C) */
+    let th = Math.atan2(y, x);
+    if (th < 0) th += 2 * Math.PI;
+    let c = th / (2 * Math.PI) * C, j0 = 0, j1 = 0, f = 0;
+    const blend = (side, k, fk) => [0, 1, 2].map(m => (1 - f) * ((1 - fk) * side[j0][k][m] + fk * side[j0][k + 1][m]) + f * ((1 - fk) * side[j1][k][m] + fk * side[j1][k + 1][m]));
+    /* the column, row and depth together: the outer skin sits off the inner's column and row
+     * where the side slopes or curves, so each is found again at the others last found (each
+     * column climbs the limb at rest), a few rounds */
+    let k = 0, fk = 0, t = 0;
+    for (let round = 0; round < 4; round++) {
+      c = ((c % C) + C) % C; j0 = Math.floor(c) % C; j1 = (j0 + 1) % C; f = c - Math.floor(c);
+      const zAt = kk => (1 - t) * ((1 - f) * rest.inner[j0][kk][2] + f * rest.inner[j1][kk][2]) + t * ((1 - f) * rest.outer[j0][kk][2] + f * rest.outer[j1][kk][2]);
+      k = 0;
+      while (k < R - 2 && zAt(k + 1) < z) k++;
+      const z0 = zAt(k), z1 = zAt(k + 1);
+      fk = Math.max(0, Math.min(1, z1 > z0 ? (z - z0) / (z1 - z0) : 0));
+      const inner = blend(rest.inner, k, fk), outer = blend(rest.outer, k, fk), si = ovalScale(inner[0], inner[1]), so = ovalScale(outer[0], outer[1]);
+      t = so > si ? (ovalScale(x, y) - si) / (so - si) : 0;
+      if (t < -0.05) break;
+      const at = [0, 1].map(m => (1 - t) * inner[m] + t * outer[m]);
+      c += Math.atan2(Math.sin(th - Math.atan2(at[1], at[0])), Math.cos(th - Math.atan2(at[1], at[0]))) / (2 * Math.PI) * C;
+    }
+    c = ((c % C) + C) % C;
+    column[i] = c; row[i] = k + fk; across[i] = t;
+    part[i] = across[i] < -0.05 ? (z > zMid ? 2 : 1) : 0;
+  }
+  function move(T, out) {
+    const grid = sleeveSurface(S, T, cols);
+    out = out || new Float32Array(positions.length);
+    for (let i = 0; i < n; i++) {
+      if (part[i] === 1) { out[3 * i] = positions[3 * i]; out[3 * i + 1] = positions[3 * i + 1]; out[3 * i + 2] = positions[3 * i + 2]; continue; }
+      if (part[i] === 2) {
+        const p = [positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]];
+        for (let m = 0; m < 3; m++) out[3 * i + m] = T.R[m][0] * p[0] + T.R[m][1] * p[1] + T.R[m][2] * p[2] + T.t[m];
+        continue;
+      }
+      const c = column[i], j0 = Math.floor(c) % C, j1 = (j0 + 1) % C, f = c - Math.floor(c);
+      const k = Math.min(R - 2, Math.floor(row[i])), fk = row[i] - k, t = across[i];
+      for (let m = 0; m < 3; m++) {
+        const at = side => (1 - f) * ((1 - fk) * side[j0][k][m] + fk * side[j0][k + 1][m]) + f * ((1 - fk) * side[j1][k][m] + fk * side[j1][k + 1][m]);
+        out[3 * i + m] = (1 - t) * at(grid.inner) + t * at(grid.outer);
+      }
+    }
+    return out;
+  }
+  return {move, count: n};
+}
 /* where lines or ties are missing, as angles (deg) to add: a line turns the head toward its
  * own side, so turning toward m wants one near m - 90 deg (its arm about that way's axis goes
  * as sin(m - th)); a tie pulls back from the side it's on, near m + 90. Each way round the
@@ -1723,7 +1844,7 @@ function viewPose(S, flexDeg, sideDeg) {
   const al = Math.atan2(sd, fl), P = poseOf(S.geo, al, phi), lift = liftOf(P, headPoints(S.geo).dome, S.socket);
   return {R: P.R, t: add(P.t, [0, 0, lift]), lift};
 }
-const api = {sleeveSurface, sleeveMesh, sleeveBulge, sleeveTaut, sleeveRows, filletPath, SLEEVE_GAP, rimRound, largest, smallest, MAX_STEPS,
+const api = {sleeveSurface, sleeveMesh, sleeveBender, strapEnds, sleeveBulge, sleeveTaut, sleeveRows, filletPath, SLEEVE_GAP, rimRound, largest, smallest, MAX_STEPS,
   design, viewRoutes, missingAngles, WAYS, HUMAN, capMaterial, CAP_NAMES, PTFE, frictionOf, hertz, ovalRadius, pivotRadius, poseOf, posesOf, rangeAt, liftOf, riseOf, headPoints, socketOf, viewPose, apply, rot, inFoot, corners, ovalRing, DEG, HOLE_EXTRA};
 root.gbox = root.gbox || {};
 root.gbox.joint = api;

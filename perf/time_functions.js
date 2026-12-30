@@ -7,8 +7,9 @@
 "use strict";
 const path = require("path");
 const {load} = require("../tests/page_shim.js");
+const {loadCad} = require("../tests/cad_shim.js");
 const INDEX = path.join(__dirname, "..", "index.html"), VIEWER = path.join(__dirname, "..", "split_ring_viewer.html");
-const MODULES = ["joint", "jointSolids", "bevel", "bevelHousing", "bevelSolids", "planetary", "planetaryHousing", "splitRing", "splitHousing", "designerKit", "sizing", "gearPair", "inputShaft", "madeShape", "carrierPins", "stl"];
+const MODULES = ["joint", "jointSolids", "cad", "cadView", "bevel", "bevelHousing", "bevelSolids", "planetary", "planetaryHousing", "splitRing", "splitHousing", "designerKit", "sizing", "gearPair", "inputShaft", "madeShape", "carrierPins", "stl"];
 const pages = {
   splitRing: [VIEWER, {}, c => [["refresh", () => c.splitRing.refresh()], ["optimize", () => c.splitRing.optimize()], ["STL", () => c.splitRing.exportStl()]]],
   planetary: [INDEX, {markup: "planetaryMarkup", page: "planetaryPage"}, c => [["refresh", () => c.planetaryPage.refresh()], ["search", () => c.planetaryPage.search()], ["STL", () => c.planetaryPage.exportStl()]]],
@@ -44,7 +45,7 @@ async function main() {
       ctx.Blob = function () {}; ctx.URL = {createObjectURL: () => "", revokeObjectURL() {}};
       ctx.document.createElement = () => ({click() {}, remove() {}}); ctx.document.body = {appendChild() {}}; ctx.setTimeout = () => {};
       wrapAll(ctx, stats);
-    }, Object.assign({libraries: true}, opts));
+    }, Object.assign({libraries: true, cad: await loadCad()}, opts));
     for (const [label, run] of actions(c.ctx)) {
       stats.clear();
       const t0 = performance.now();

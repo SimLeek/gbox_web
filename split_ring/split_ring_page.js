@@ -303,7 +303,8 @@ function initModel() {
   scene = new THREE.Scene();
   const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.25, roughness: 0.55}, extra || {}));
   mats = {sun: mk(0xe2a400), ring1: mk(0x8c97a3, {transparent: true}), ring2: mk(0x5b6b7c, {transparent: true}), axle: mk(0x9aa3ab), carrier: mk(0xc9d1d9), bad: mk(0xd9393f), mark: mk(0x101418),
-          sleeve: mk(0xb4b2e6, {transparent: true}), shell: mk(0xe06aa0, {transparent: true, opacity: 0.55, roughness: 0.8, metalness: 0}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), bearing: mk(0x3a6ea5, {metalness: 0.6, roughness: 0.35})};
+          sleeve: mk(0xb4b2e6, {transparent: true}), shell: mk(0xe06aa0, {transparent: true, opacity: 0.55, roughness: 0.8, metalness: 0}), screw: mk(0x30353b, {metalness: 0.6, roughness: 0.4}), bearing: mk(0x3a6ea5, {metalness: 0.6, roughness: 0.35}),
+          shaft: mk(0x6f7a85, {metalness: 0.6, roughness: 0.4})};
 }
 function initScene() {
   const view = $("view");
@@ -324,19 +325,16 @@ function resize() {
   if (!w || !h) return;  /* hidden, as in a closed pop up: keep the last size */
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
 }
+/* a gear's prism: its outline as made, z0 to z1; bore: a radius, or a hole outline as [x, y]
+ * points. A CAD piece (lib/cad_view.js), so it exports as STEP */
+const holeOf = bore => (Array.isArray(bore) ? [bore] : bore > 0 ? [G.solids.circle(bore)] : []);
 function gearMesh(z, m, z0, z1, mat, x, ha, bore) {
-  const shape = new THREE.Shape(outline(z, m, false, x, ha));
-  /* bore: a radius, or a hole outline as [x, y] points */
-  if (Array.isArray(bore)) shape.holes.push(new THREE.Path(bore.map(([px, py]) => new THREE.Vector2(px, py))));
-  else if (bore > 0) { const h = new THREE.Path(); h.absarc(0, 0, bore, 0, TAU, true); shape.holes.push(h); }
-  const g = new THREE.ExtrudeGeometry(shape, {depth: z1 - z0, bevelEnabled: false});
-  g.translate(0, 0, z0);
-  return new THREE.Mesh(g, mat);
+  return G.solids.piece({kind: "prism", outer: outlinePts(z, m, false, x, ha), holes: holeOf(bore), z0, z1}, mat);
 }
 /* the sleeved planet's core under a shell of thickness d (mm): every point of the tooth
  * at least d from its edge, so the core's tips stay on a circle d inside the tip circle
  * and its flanks run d inside the flanks (made_shape.js erode) */
-function inset(pts, d) { return MS.erode(pts.map(p => [p.x, p.y]), d).map(([x, y]) => new THREE.Vector2(x, y)); }
+function inset(pts, d) { return MS.erode(pts, d); }
 /* the last few cores, by the gear and the shell: every planet of a stage shares one */
 const CORES = new Map();
 /* How far each sleeved planet's shell stands out, free, past a tooth that just touches
@@ -368,51 +366,37 @@ function coreOf(z, m, x, ha, outer, d, squeeze) {
  * takes the place of the outer end face (at z0 if lipAtStart, else at z1), so the core
  * is that much shorter. The shell is drawn as printed, free: t thick, grown by its
  * squeeze, so it overlaps its mates by that much */
-function sleeveOuter(z, m, x, ha, squeeze) { return grownPts(z, m, x, ha, squeeze).map(([px, py]) => new THREE.Vector2(px, py)); }
+function sleeveOuter(z, m, x, ha, squeeze) { return grownPts(z, m, x, ha, squeeze); }
 function sleevedPlanet(z, m, z0, z1, mat, x, ha, bore, S, lipAtStart, stage) {
   const squeeze = S.grow[stage] || 0, outer = sleeveOuter(z, m, x, ha, squeeze), core = coreOf(z, m, x, ha, outer, S.t, squeeze), grp = new THREE.Group();
-  const holed = (pts, holePts) => {
-    const sh = new THREE.Shape(pts);
-    if (holePts) sh.holes.push(new THREE.Path(holePts));
-    else if (bore > 0) { const h = new THREE.Path(); h.absarc(0, 0, bore, 0, TAU, true); sh.holes.push(h); }
-    return sh;
-  };
-  const ext = (sh, a, b) => { const g = new THREE.ExtrudeGeometry(sh, {depth: b - a, bevelEnabled: false}); g.translate(0, 0, a); return g; };
+  const prism = (outer, holes, a, b, material) => G.solids.piece({kind: "prism", outer, holes, z0: a, z1: b}, material);
   const t = Math.min(S.t, z1 - z0), c0 = lipAtStart ? z0 + t : z0, c1 = lipAtStart ? z1 : z1 - t;
-  const c = new THREE.Mesh(ext(holed(core), c0, c1), mat);
+  const c = prism(core, holeOf(bore), c0, c1, mat);
   grp.add(c);
-  grp.add(new THREE.Mesh(ext(holed(outer, core.slice().reverse()), c0, c1), mats.shell));
-  grp.add(new THREE.Mesh(ext(holed(outer), lipAtStart ? z0 : z1 - t, lipAtStart ? z0 + t : z1), mats.shell));
+  grp.add(prism(outer, [core], c0, c1, mats.shell));
+  grp.add(prism(outer, holeOf(bore), lipAtStart ? z0 : z1 - t, lipAtStart ? z0 + t : z1, mats.shell));
   grp.material = mat; grp.userData.core = c;
   return grp;
 }
 function ringMesh(z, m, z0, z1, mat, x) {
-  const rout = m * z / 2 + (1.25 + (x || 0)) * m + D.t, shape = new THREE.Shape();
-  shape.absarc(0, 0, rout, 0, TAU, false);
-  shape.holes.push(new THREE.Path(outline(z, m, true, x)));
-  const g = new THREE.ExtrudeGeometry(shape, {depth: z1 - z0, bevelEnabled: false, curveSegments: 96});
-  g.translate(0, 0, z0);
-  const mesh = new THREE.Mesh(g, mat);
-  const tab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.6, z1 - z0 + 0.4), mats.mark);
-  tab.position.set(rout + 0.6, 0, (z0 + z1) / 2); mesh.add(tab);
+  const rout = m * z / 2 + (1.25 + (x || 0)) * m + D.t;
+  const mesh = G.solids.piece({kind: "prism", outer: G.solids.circle(rout), holes: [outlinePts(z, m, true, x)], z0, z1}, mat);
+  mesh.add(G.solids.piece({kind: "box", size: [2.2, 1.6, z1 - z0 + 0.4], at: [rout + 0.6, 0, (z0 + z1) / 2]}, mats.mark));
   return mesh;
 }
 /* housed layout pieces: lib/solids.js */
 const {tube, sector, block, holedTube, holedBlock, lathe, land} = G.solids;
 /* screw at radius r, angle t: shank z0..z1, pan head on top */
 function screw(t, r, sc, z0, z1) {
+  /* (CAD pieces like the parts, so they show with them; bought, so never exported) */
   const grp = new THREE.Group(), x = r * Math.cos(t), y = r * Math.sin(t);
-  const sh = new THREE.Mesh(new THREE.CylinderGeometry(sc.d / 2, sc.d / 2, z1 - z0, 16), mats.screw);
-  sh.rotation.x = Math.PI / 2; sh.position.set(x, y, (z0 + z1) / 2);
-  const hd = new THREE.Mesh(new THREE.CylinderGeometry(sc.dk / 2, sc.dk / 2, sc.k, 24), mats.screw);
-  hd.rotation.x = Math.PI / 2; hd.position.set(x, y, z1 + sc.k / 2);
+  const sh = G.solids.piece({kind: "rod", r: sc.d / 2, z0, z1}, mats.screw), hd = G.solids.piece({kind: "rod", r: sc.dk / 2, z0: z1, z1: z1 + sc.k}, mats.screw);
+  sh.position.set(x, y, 0); hd.position.set(x, y, 0);
   grp.add(sh, hd); return grp;
 }
 function ringTeeth(z, m, z0, z1, mat, x, rout, rot) {
-  const shape = new THREE.Shape(); shape.absarc(0, 0, rout, 0, TAU, false);
-  shape.holes.push(new THREE.Path(outline(z, m, true, x)));
-  const g = new THREE.ExtrudeGeometry(shape, {depth: z1 - z0, bevelEnabled: false, curveSegments: 96});
-  g.translate(0, 0, z0); const mesh = new THREE.Mesh(g, mat); mesh.rotation.z = rot || 0; return mesh;
+  const mesh = G.solids.piece({kind: "prism", outer: G.solids.circle(rout), holes: [outlinePts(z, m, true, x)], z0, z1}, mat);
+  mesh.rotation.z = rot || 0; return mesh;
 }
 /* ring 1, one-piece ring 2 with its output holes, sleeve, ear screws and the sun 1 hub, as split_ring_parts.py */
 function buildHoused(H, z1, z2, z3) {
@@ -480,6 +464,8 @@ function showBoxes() {
 }
 function build() {
   for (const k in parts) { const o = parts[k]; scene.remove(o); o.traverse(c => { if (c.geometry) c.geometry.dispose(); }); }
+  /* (pieces made for an older build and never drawn are dropped) */
+  G.cadView.drop();
   parts = {};
   if (!D) return;
   const GAP = D.gap, z1 = D.h, z2 = D.h + GAP, z3 = 2 * D.h + GAP;
@@ -488,12 +474,12 @@ function build() {
   const F = D.fit, SP = F.sun;
   const sunSolidTop = SP ? SP.sun1Hole.z0 : z1, SF = D.shaft, shaftTop = SF ? Math.min(SF.depth, sunSolidTop - 0.3) : 0;
   if (SF && shaftTop > 0) {
-    /* input shaft hole from the bottom face, solid above it; the shaft is drawn as bought */
+    /* input shaft hole from the bottom face, solid above it; the shaft itself, exported
+     * too (input_shaft: printed or turned) */
     parts.s1 = gearMesh(D.S1, D.m1, 0, shaftTop, mats.sun, X.s1, HA.s1, G.splitShaft.hole(SF, SF.fit));
     parts.s1.add(gearMesh(D.S1, D.m1, shaftTop - 0.01, sunSolidTop, mats.sun, X.s1, HA.s1, 0));
-    const sh = new THREE.Shape(SF.outline.map(([px, py]) => new THREE.Vector2(px, py))), len = Math.max(10, 2 * D.h);
-    const g = new THREE.ExtrudeGeometry(sh, {depth: len, bevelEnabled: false}); g.translate(0, 0, shaftTop - len);
-    parts.s1.add(new THREE.Mesh(g, mats.screw));
+    const len = Math.max(10, 2 * D.h);
+    parts.s1.add(G.solids.piece({kind: "prism", outer: SF.outline, holes: [], z0: shaftTop - len, z1: shaftTop}, mats.shaft));
   } else parts.s1 = gearMesh(D.S1, D.m1, 0, sunSolidTop, mats.sun, X.s1, HA.s1, 0);
   if (SP) parts.s1.add(gearMesh(D.S1, D.m1, SP.sun1Hole.z0 - 0.01, z1, mats.sun, X.s1, HA.s1, SP.sun1Hole.r));
   if (D.HZ) buildHoused(D.HZ, z1, z2, z3);
@@ -506,8 +492,7 @@ function build() {
     /* sun 2 holder: pin from the bottom of sun 1's hole, through sun 2, flush with the top
      * of a cap 0.5 mm over sun 2. The cap touches sun 2 only on a beveled land round the pin */
     const grp = new THREE.Group(), pn = SP.pin, cp = SP.cap;
-    const pm = new THREE.Mesh(new THREE.CylinderGeometry(pn.r, pn.r, pn.z1 - pn.z0, 24), mats.axle);
-    pm.rotation.x = Math.PI / 2; pm.position.z = (pn.z0 + pn.z1) / 2; grp.add(pm);
+    grp.add(G.solids.piece({kind: "rod", r: pn.r, z0: pn.z0, z1: pn.z1}, mats.axle));
     grp.add(lathe([[cp.r, cp.z0], [cp.rOut, cp.z0], [cp.rOut, cp.z1], [cp.r, cp.z1]], mats.carrier));
     if (SP.land) grp.add(land(SP.land.r, SP.land.rl, SP.land.up, SP.land.z, mats.carrier));
     parts.sp = grp;
@@ -525,29 +510,22 @@ function build() {
     a.userData.base = a.material.color.getHex(); b.userData.base = b.material.color.getHex();
     grp.add(a, b);
     if (axR > 0) {
-      const sh = new THREE.Shape(); sh.absarc(0, 0, axR, 0, TAU, false);
-      if (hole > 0) { const h = new THREE.Path(); h.absarc(0, 0, hole, 0, TAU, true); sh.holes.push(h); }
-      const tube = new THREE.ExtrudeGeometry(sh, {depth: GAP + 0.02, bevelEnabled: false, curveSegments: 40});
-      tube.translate(0, 0, -(GAP + 0.02) / 2);
-      const ax = new THREE.Mesh(tube, mats.axle); ax.userData.planetBody = true;
+      const ax = G.solids.piece({kind: "prism", outer: G.solids.circle(axR), holes: holeOf(hole), z0: -(GAP + 0.02) / 2, z1: (GAP + 0.02) / 2}, mats.axle);
+      ax.userData.planetBody = true;
       ax.position.z = z1 + GAP / 2; grp.add(ax);
     }
     if (D.needle) {
       /* needle bearings: a plain tube (cup + needles) from the pin out to the hole, one
        * centred in each stage's face; bought parts, like the screws */
-      const ns = new THREE.Shape(); ns.absarc(0, 0, bore, 0, TAU, false);
-      const nh = new THREE.Path(); nh.absarc(0, 0, D.rb, 0, TAU, true); ns.holes.push(nh);
       const C = Math.min(D.needle.C, D.h), bg = new THREE.Group();
       for (const zc of [z1 / 2, z2 + D.h / 2]) {
-        const m = new THREE.Mesh(new THREE.ExtrudeGeometry(ns, {depth: C, bevelEnabled: false, curveSegments: 40}), mats.bearing);
+        const m = G.solids.piece({kind: "prism", outer: G.solids.circle(bore), holes: [G.solids.circle(D.rb)], z0: 0, z1: C}, mats.bearing);
         m.position.z = zc - C / 2; m.userData.z0 = m.position.z; bg.add(m);
       }
       grp.add(bg); grp.userData.bearings = bg;
     } else if (lined) {
       /* metal lining: a tube from the pin bore out to the hole in the plastic */
-      const ls = new THREE.Shape(); ls.absarc(0, 0, bore, 0, TAU, false);
-      const lh = new THREE.Path(); lh.absarc(0, 0, D.rb, 0, TAU, true); ls.holes.push(lh);
-      grp.add(new THREE.Mesh(new THREE.ExtrudeGeometry(ls, {depth: z3, bevelEnabled: false, curveSegments: 40}), mats.axle));
+      grp.add(G.solids.piece({kind: "prism", outer: G.solids.circle(bore), holes: holeOf(D.rb), z0: 0, z1: z3}, mats.axle));
     }
     scene.add(grp); parts["planet" + i] = grp;
     return {grp, a, b};
@@ -556,31 +534,30 @@ function build() {
     /* mid: free plate in the gap, a bearing hole on each joined planet's axle.
      * pin: a plate under stage 1 and one over stage 2, holding a pin through each planet */
     const pin = D.carrier === "pin" ? D.pin : 0;
-    const c = SR.carrierPlate(D.S1, D.P1, D.S2, D.P2, D.m1, D.sh, pin), sh = new THREE.Shape();
-    sh.absarc(0, 0, c.rOut, 0, TAU, false);
-    if (c.rIn > 0) { const h = new THREE.Path(); h.absarc(0, 0, c.rIn, 0, TAU, true); sh.holes.push(h); }
+    const c = SR.carrierPlate(D.S1, D.P1, D.S2, D.P2, D.m1, D.sh, pin);
     /* mid: a bearing hole on each axle. pin: a press hole for each pin */
     const holes = pin ? F.carrier.holes : D.phis.map(f => ({x: D.centerDistance * Math.cos(f), y: D.centerDistance * Math.sin(f), r: c.hole}));
-    for (const o of holes) { const h = new THREE.Path(); h.absarc(o.x, o.y, o.r, 0, TAU, true); sh.holes.push(h); }
-    const g = new THREE.ExtrudeGeometry(sh, {depth: c.t, bevelEnabled: false, curveSegments: 64});
+    const plate = () => G.solids.piece({kind: "prism", outer: G.solids.circle(c.rOut), holes: holeOf(c.rIn).concat(holes.map(o => G.solids.circle(o.r, o.x, o.y))), z0: 0, z1: c.t}, mats.carrier);
     const grp = new THREE.Group();
-    if (!pin) { const mesh = new THREE.Mesh(g, mats.carrier); mesh.position.z = z1 + c.z; grp.add(mesh); }
+    if (!pin) { const mesh = plate(); mesh.position.z = z1 + c.z; grp.add(mesh); }
     else {
-      const lo = new THREE.Mesh(g, mats.carrier), hi = new THREE.Mesh(g.clone(), mats.carrier);
+      const lo = plate(), hi = plate();
       lo.position.z = -c.z - c.t; hi.position.z = z3 + c.z; grp.add(lo, hi);
       /* The plates touch the planets only on a beveled land round each pin: on the
        * lining's end when lined, else just past the bore (or the needle cup's hole) */
       /* pins run through both plates, flush with their outer faces */
       const LD = F.carrier.land;
       for (const q of F.carrier.pins) {
-        const pm = new THREE.Mesh(new THREE.CylinderGeometry(q.r, q.r, q.z1 - q.z0, 24), mats.axle);
-        pm.rotation.x = Math.PI / 2; pm.position.set(q.x, q.y, (q.z0 + q.z1) / 2); grp.add(pm);
+        const pm = G.solids.piece({kind: "rod", r: q.r, z0: q.z0, z1: q.z1}, mats.axle);
+        pm.position.set(q.x, q.y, 0); grp.add(pm);
         if (LD) { lo.add(land(LD.r, LD.rl, LD.up, c.t, mats.carrier, q.x, q.y)); hi.add(land(LD.r, LD.rl, -LD.up, 0, mats.carrier, q.x, q.y)); }
       }
     }
     parts.c = grp;
   }
   for (const k of ["s1", "r1", "r2", "s2", "c", "sp", "sl", "esc", "oin"]) if (parts[k]) scene.add(parts[k]);
+  /* the CAD pieces, fast, in a worker: each mesh gets its shape when they're built */
+  if (renderer) G.cadView.flush(JOBS, "3D model").catch(e => showPageError("3D parts did not build: " + ((e && e.message) || e) + ".", ""));
   const R = D.m2 * D.R2 / 2 + 1.25 * D.m2 + D.t, R1o = D.m1 * D.R1 / 2 + 1.25 * D.m1 + D.t, big = D.HZ ? D.HZ.layout.earTipRadius : Math.max(R, R1o);
   showBoxes();
   if (!camera) return;
@@ -1545,21 +1522,25 @@ function stlFolder(file) {
   if (/_pin(_|$)|_lining$/.test(file)) return "metal";
   if (/^planet_\d+_sleeve_/.test(file)) return sleeve && sleeve.cast ? "cast" : "printed";
   if (/^carrier_plate|^sun_2_cap/.test(file)) return $("cmat").value ? "metal" : gearFolder;
+  /* the input shaft: printed flat side down when that's ticked, else turned in metal */
+  if (file === "input_shaft") return $("shprint").checked ? gearFolder : "metal";
   return gearFolder;
 }
 /* the parts to export, each with its meshes (still in the scene) */
-function stlList() {
+function stlList(built) {
   if (!D) throw new Error("No design to export.");
   if (!driveOk(drive())) throw new Error("Fix the drive first: " + (driveErr(drive()) || "no valid drive") + ".");
   if (!scene) throw new Error("The 3D library did not load, so there are no part shapes to export.");
-  if (!renderer || !parts.s1) build();
+  if (!built && (!renderer || !parts.s1)) build();
   const list = [], name = id => ($(id) && $(id).value) || "";
   const gear = name("gmat") || "gear material", carrier = name("cmat") || gear, pin = name("pmat") || "pin metal";
   const isBought = c => c.material === mats.screw || c.material === mats.bearing;
   const meshes = (objs, keepIt) => { const out = []; for (const o of objs) if (o) o.traverse(c => { if (c.isMesh && !isBought(c) && keepIt(c)) out.push(c); }); return out; };
   const add = (file, material, objs, keepIt) => { const m = meshes(objs, keepIt || (() => true)); if (m.length) list.push({file, folder: stlFolder(file), material, meshes: m}); };
   const notAxle = c => c.material !== mats.axle, axle = c => c.material === mats.axle;
-  add("sun_1", gear, [parts.s1]);
+  const shaft = c => c.material === mats.shaft;
+  add("sun_1", gear, [parts.s1], c => !shaft(c));
+  add("input_shaft", $("shprint").checked ? gear : "Steel", [parts.s1], shaft);
   add("ring_1", gear, [parts.r1]);
   add("ring_2", gear, [parts.r2]);
   if (parts.sl) {
@@ -1591,11 +1572,8 @@ function atRest(fn) {
   theta = 0; $("expl").value = "0"; update(); scene.updateMatrixWorld(true);
   try { return fn(); } finally { theta = keep.theta; $("expl").value = keep.expl; update(); }
 }
-function stlParts() {
-  const list = stlList();
-  atRest(() => G.designerKit.partsToStl(list, G.stl.check));   /* each part to a checked binary STL (lib/designer_kit.js) */
-  return list;
-}
+/* the parts to export at rest, each with its meshes (no files: exportStl makes those) */
+function stlParts() { stlList(); return atRest(() => stlList(true)); }
 /* what the assembly guide needs (split_ring/split_ring_assembly.js), from the design and
  * the STL list; radii in mm from the drawn outlines */
 function assemblyData(list) {
@@ -1644,29 +1622,41 @@ function designData() {
   return {title: D ? [D.S1, D.P1, D.S2, D.P2].join("-") : "", exported: new Date().toISOString(), ratio: $("bigratio").textContent, fields,
           checks: $("checks").innerHTML, strength: $("strength").innerHTML, errors, saved: savedState()};
 }
-/* the zip in steps with the green bar (lib/jobs.js): the page stays live between parts */
+/* the zip: every part built in CAD, slow (its pieces joined into one solid, with its STEP),
+ * in a worker, then in steps with the green bar (lib/jobs.js), the page live between parts.
+ * Returns a promise of the list, or of null when it failed (the red bar says why) */
 function exportStl() {
-  const err = $("stlerr"), msg = $("stlmsg");
+  const err = $("stlerr"), msg = $("stlmsg"), CV = G.cadView;
   err.hidden = true; msg.textContent = "";
-  const failed = e => { err.hidden = false; err.textContent = "STL export failed: " + (e.message || e); return null; };
+  const failed = e => { err.hidden = false; err.textContent = "STL export failed: " + ((e && e.message) || e); return null; };
   /* (what would stop it, at once, before the bar shows) */
-  try { if (!G.stl) throw new Error("lib/stl.js did not load. Reload the page."); stlList(); } catch (e) { return failed(e); }
+  let atRestParts;
+  try {
+    if (!G.stl) throw new Error("lib/stl.js did not load. Reload the page.");
+    stlList();
+    if (!window.fflate) throw new Error("The zip library (fflate) did not load. Reload the page.");
+    if (!(THREE.STLExporter && THREE.STLLoader)) throw new Error("three.js's STL exporter did not load. Reload the page.");
+    atRestParts = atRest(() => { const list = stlList(true); return {list, pieces: CV.exportPieces(list)}; });
+  } catch (e) { return Promise.resolve(failed(e)); }
   const title = [D.S1, D.P1, D.S2, D.P2].join("-");
-  return JOBS.run("export", "STL files", () => G.designerKit.zipSteps(stlList(), G.stl.check, atRest, (text, list) => {
-    const more = {}, guide = G.splitAssembly ? G.splitAssembly.guide(assemblyData(list)) : null;
-    if (guide) more["assembly.html"] = text(guide.html);
-    if (G.splitReport) { const design = G.splitReport.report(designData()); more["design/design.json"] = text(design.json); more["design/design.html"] = text(design.html); }
-    return more;
-  }), ({list, zip}) => {
-    G.designerKit.download(zip, "split_ring_" + title + ".zip");
-    const bad = list.filter(p => !p.check.closed || p.check.volume <= 0);
-    msg.textContent = list.length + " parts, " + (bad.length ? bad.length + " open" : "all closed");
-    if (bad.length) {
-      err.hidden = false;
-      err.textContent = "Not closed solids: " + bad.map(p => p.file + " (" + p.check.open + " open edges, " + p.check.flipped + " flipped)").join(", ") + ". A slicer may repair them; check before printing.";
-    }
-    return list;
-  }, failed);
+  return new Promise(resolve => {
+    const fail = e => resolve(failed(e));
+    CV.exportBuild(JOBS, atRestParts.pieces).then(built => JOBS.run("export", "STL and STEP files", () => G.designerKit.zipSteps(CV.exportList(atRestParts.list, built), G.stl.check, fn => fn(), (text, list) => {
+      const more = CV.stepFiles(list, text), guide = G.splitAssembly ? G.splitAssembly.guide(assemblyData(list)) : null;
+      if (guide) more["assembly.html"] = text(guide.html);
+      if (G.splitReport) { const design = G.splitReport.report(designData()); more["design/design.json"] = text(design.json); more["design/design.html"] = text(design.html); }
+      return more;
+    }), ({list, zip}) => {
+      G.designerKit.download(zip, "split_ring_" + title + ".zip");
+      const bad = list.filter(p => !p.check.closed || p.check.volume <= 0 || p.solids !== 1);
+      msg.textContent = list.length + " parts, " + (bad.length ? bad.length + " not one closed solid" : "all closed") + ", STL and STEP";
+      if (bad.length) {
+        err.hidden = false;
+        err.textContent = "Not one closed solid: " + bad.map(p => p.file + " (" + p.solids + " solids, " + p.check.open + " open edges)").join(", ") + ". A slicer may repair them; check before printing.";
+      }
+      resolve(list);
+    }, fail), fail);
+  });
 }
 $("stl").addEventListener("click", exportStl);
 const api = window.splitRing = {stlParts, stlFolder, exportStl, designData, assembly: () => G.splitAssembly.guide(assemblyData(stlParts())), motion: () => motionOf(STR), optimize: () => { OPT = {max: true}; refresh(); return FRONT; }, pickFront, front: () => FRONT, pose: th => { theta = th; renderChecks(); return {w: pose(th), a: analyse()}; }, design: () => D, search, strength: () => STR, refresh,

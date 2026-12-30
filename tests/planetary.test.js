@@ -9,6 +9,7 @@ const PH = require("../planetary/planetary_housing.js");
 const MA = require("../lib/materials.js");
 const GS = require("../lib/gear_strength.js");
 const {load} = require("./page_shim.js");
+const {loadCad} = require("./cad_shim.js");
 
 const petg = MA.resolve("PETG (Ultimaker)");
 const base = Object.assign({S: 12, P: 12, N: 3, m: 1.5, b: 8, t: 3, drive: PL.HOUSED_DRIVE, Tout: 2, rpm: 200, mu: 0.04, gearMat: petg, target: 1.5,
@@ -104,16 +105,20 @@ test("the page mounts from the landing page's planetary script list and sizes th
   assert.equal(api.strength().params.S + "-" + api.strength().params.P, res[0].S + "-" + res[0].P);
 });
 
-test("STL files: every part a closed solid, planets three-fold alike, bought screws left out", () => {
-  const {ctx} = load(path.join(__dirname, "..", "index.html"), null, null, {markup: "planetaryMarkup", page: "planetaryPage", libraries: true});
-  const list = ctx.planetaryPage.stlParts(), files = list.map(p => p.file);
-  for (const f of ["sun", "planet_1", "planet_2", "planet_3", "ring", "base", "carrier_plate_bottom", "carrier_plate_top", "carrier_pin_1"]) assert.ok(files.includes(f), f);
-  for (const p of list) assert.ok(p.check.closed && p.check.volume > 0, p.file);
+test("STL and STEP files: every part one closed solid, planets three-fold alike, bought screws left out", async () => {
+  const cad = await loadCad();
+  const {ctx} = load(path.join(__dirname, "..", "index.html"), null, null, {markup: "planetaryMarkup", page: "planetaryPage", libraries: true, cad});
+  const files = ctx.planetaryPage.stlParts().map(p => p.file);
+  for (const f of ["sun", "input_shaft", "planet_1", "planet_2", "planet_3", "ring", "base", "carrier_plate_bottom", "carrier_plate_top", "carrier_pin_1"]) assert.ok(files.includes(f), f);
+  assert.ok(!files.some(f => /screw/.test(f)));
+  const out = await ctx.planetaryPage.exportStl(), list = out.list;
+  for (const p of list) {
+    assert.ok(p.check.closed && p.check.volume > 0 && p.solids === 1, p.file);
+    assert.match(Buffer.from(out.files[p.folder + "/" + p.file + ".step"].subarray(0, 64)).toString(), /^ISO-10303-21;/, p.file);
+  }
   const vol = f => list.find(p => p.file === f).check.volume;
   assert.ok(Math.abs(vol("planet_1") - vol("planet_3")) < 1e-6 * vol("planet_1"));
-  assert.ok(!files.some(f => /screw/.test(f)));
-  const out = ctx.planetaryPage.exportStl();
-  assert.ok(out && out.files["parts.csv"] && out.files["assembly.html"] && out.files["design/design.json"]);
+  assert.ok(out.files["parts.csv"] && out.files["assembly.html"] && out.files["design/design.json"]);
   const design = JSON.parse(Buffer.from(out.files["design/design.json"]).toString());
   assert.equal(design.format, "gbox_web planetary design");
 });

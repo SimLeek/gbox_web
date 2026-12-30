@@ -38,12 +38,12 @@
   rings that stand for the dome, flare and rim, half their thickness out; between rings a
   straight stretch can sag a fraction of a mm into a flare's round edge.
 
-- **Solids in a CAD kernel, before STEP export:** the parts are built with three.js, a
-  general 3D library, as touching closed meshes (a round hole is flats, a cut shaft is
-  several shells). Replace that geometry building with OpenCascade in the browser (a real
-  CAD kernel: true cylinders, booleans, one solid per part). That should also fix the odd
-  look of the holes, and it makes STEP export simple. STEP export waits on this change. The joint already builds its parts this way
-  (`lib/kernel.js`, manifold-3d), so it moves call for call.
+- **Solids in a CAD kernel, with STEP export:** done for every page (replicad on
+  OpenCascade): each part is one solid, holes are true circles, and the zip has a STEP
+  beside each STL. [cad.md](cad.md) says how the parts are built, which steps are slow and
+  how they're split between the view and the export, and how they compare with the old
+  three.js parts (the checks below, done with `perf/cad_check.js` and
+  `perf/cad_check_pages.js`).
   - **Checking the conversion:** for each model and each function that builds one, compare
     the new part with today's three.js part in JavaScript, from the same code that builds
     them, so both sit in the same coordinates. The main check: exact booleans with

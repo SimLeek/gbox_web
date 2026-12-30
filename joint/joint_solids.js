@@ -1,6 +1,8 @@
-/* Joint only: the oval joint's parts as exact solids (lib/kernel.js, manifold-3d),
- * from what joint_calc.js design() returns. Each part is built from primitives joined and
- * cut (CSG), ready to move to OpenCascade later:
+/* Joint only: the oval joint's parts as mesh solids (lib/kernel.js, manifold-3d), from what
+ * joint_calc.js design() returns. The page builds them in CAD (joint_cad.js, the same parts
+ * exact, with STEP); this build stays for the tests, which check clearances with it, and as
+ * the reference the CAD parts are checked against (perf/cad_check.js). Each part is built
+ * from primitives joined and cut (CSG):
  *   head:   the oval tube with its half-ellipsoid dome (one profile turned round z, then
  *           squeezed in y to the oval), less the tube's bore above the dome (none when the
  *           wall fills it) and the anchors' holes cut into its side;
@@ -16,7 +18,7 @@
  * have their corners on the true surface (flats a hair inside); hollows and holes are grown
  * so their flats lie on or outside it (corners at r / cos(pi / n), or the semi-axes grown
  * by FACET_TOL), so nothing is ever undersize.
- * No DOM; the page turns the meshes into three.js meshes. */
+ * No DOM. */
 "use strict";
 (function (root) {
 const FA = typeof module !== "undefined" ? require("../lib/facets.js") : root.gbox.facets;
@@ -78,7 +80,13 @@ function build(w, S) {
       m = k(ring.transform(place));
       [-h.R, h.R].forEach((dz, i) => {
         const L = h.stubs ? h.stubs[i] : 1.5;
-        const leg = h.wide > 0 ? k(k(Manifold.cube(V(L, h.wide, h.d), true)).translate(V(u0 - 0.5 + L / 2, h.v, h.z + dz))) : k(k(k(Manifold.cylinder(L, R, R, n)).rotate(V(0, 90, 0))).translate(V(u0 - 0.5, h.v, h.z + dz)));
+        let leg;
+        /* (a sleeve strap's leg: its end follows the sleeve's wall across it, joint_calc.js strapEnds) */
+        if (h.ends) {
+          const prof = [V(0, -h.wide / 2)].concat(h.ends[i].map(([v, l]) => V(l, v)), [V(0, h.wide / 2)]);
+          leg = k(k(Manifold.extrude(k(new CrossSection([prof])), h.d)).translate(V(u0 - 0.5, h.v, h.z + dz - h.d / 2)));
+        } else if (h.wide > 0) leg = k(k(Manifold.cube(V(L, h.wide, h.d), true)).translate(V(u0 - 0.5 + L / 2, h.v, h.z + dz)));
+        else leg = k(k(k(Manifold.cylinder(L, R, R, n)).rotate(V(0, 90, 0))).translate(V(u0 - 0.5, h.v, h.z + dz)));
         m = k(Manifold.union([m, leg]));
       });
       if (h.tilt) m = k(k(m.rotate(V(0, 0, h.tilt * DEG))).translate(V(h.pivot, 0, 0)));
@@ -138,14 +146,8 @@ function build(w, S) {
     sleeve = k(new Manifold(new w.Mesh({numProp: 3, vertProperties: Float32Array.from(sm.positions), triVerts: Uint32Array.from(sm.triangles)})));
     /* a strap clamp: the sleeve's own strap through the U, printed in place with it */
     const straps = S.ties.flatMap(cl => [cl.head, cl.base]).filter(an => an.strap).map(an => hole(an, an.strap));
-    if (straps.length) {
-      /* (trimmed to the sleeve's outside: inside the solid its outer surface bounds, its inner
-       * surface pulled in toward the axis so the gap under the sleeve counts too) */
-      const n3 = sm.positions.length / 6, fill = Float32Array.from(sm.positions);
-      for (let i = 0; i < n3; i++) { fill[3 * i] *= 0.3; fill[3 * i + 1] *= 0.3; }
-      const within = k(new Manifold(new w.Mesh({numProp: 3, vertProperties: fill, triVerts: Uint32Array.from(sm.triangles)})));
-      sleeve = k(Manifold.union([sleeve].concat(straps.map(st => k(Manifold.intersection([st, within]))))));
-    }
+    /* (its legs end inside the sleeve's wall, joint_calc.js toWall: joined as they are) */
+    if (straps.length) sleeve = k(Manifold.union([sleeve].concat(straps)));
     /* a screw's clear hole through the sleeve at each screw clamp, square to the side */
     const holes = [];
     for (const cl of S.ties) for (const an of [cl.head, cl.base]) {

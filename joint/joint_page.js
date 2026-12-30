@@ -8,7 +8,7 @@
  * STLExporter, STLLoader), fflate and the lib/ and joint/ scripts loaded first. */
 (function (root) {
 function mount(page) {
-const G = window.gbox, UN = G.units, MA = G.materials, SL = G.sleeve, SC = G.screws, J = G.joint, JS = G.jointSolids, KN = G.kernel, K = G.designerKit;
+const G = window.gbox, UN = G.units, MA = G.materials, SL = G.sleeve, SC = G.screws, J = G.joint, JD = G.jointCad, CAD = G.cad, K = G.designerKit;
 const $ = id => page.getElementById(id);
 const showPageError = text => { const bar = $("pageerr"); bar.hidden = false; bar.textContent = "Page error: " + text + ". The numbers below may be stale."; };
 if (typeof window.addEventListener === "function") window.addEventListener("error", e => showPageError(e.message || String(e.error)));
@@ -382,7 +382,7 @@ function initModel() {
   scene = new THREE.Scene();
   const mk = (c, extra) => new THREE.MeshStandardMaterial(Object.assign({color: c, metalness: 0.2, roughness: 0.6}, extra || {}));
   mats = {head: mk(COLOR.head), socket: mk(COLOR.socket, {transparent: true}), cap: mk(COLOR.cap, {transparent: true}), line: mk(COLOR.lines), tie: mk(COLOR.ties),
-          sleeve: mk(COLOR.ties, {transparent: true, opacity: 0.75, side: THREE.DoubleSide})};
+          sleeve: mk(COLOR.ties, {transparent: true, side: THREE.DoubleSide})};
 }
 function initScene() {
   const view = $("view");
@@ -410,29 +410,25 @@ const geometryOf = mesh => {
   geo.computeVertexNormals();
   return geo;
 };
-/* builds the parts with the kernel (async: it loads on first use); the newest call wins.
- * With workers, in one (the kernel loads there too) with the green bar */
+/* builds the parts in CAD (joint_cad.js, fast: straps beside the sleeve; async: it loads on
+ * first use); the newest call wins. With workers, in one (the CAD loads there too) with the green bar */
 function build() {
   if (!S || !THREE_OK) return built;
   const mine = ++buildNo, design = S;
-  if (JOBS.workers()) {
-    built = new Promise(resolve => JOBS.run("parts", "3D model", {path: "jointSolids.buildLoaded", args: [design]}, P => {
-      if (mine !== buildNo) return resolve(null);
-      lastBuild = {S: design, P};
-      if (scene) place(design, P);
-      bar("stlerr", []);
-      return resolve(lastBuild);
-    }));
-    return built;
-  }
-  built = KN.load().then(w => {
+  const got = P => {
     if (mine !== buildNo) return null;
-    const P = JS.build(w, design);
     lastBuild = {S: design, P};
     if (scene) place(design, P);
     bar("stlerr", []);
     return lastBuild;
-  }).catch(e => { if (mine === buildNo) bar("stlerr", ["3D parts did not build: " + (e.message || e) + "."]); return null; });
+  };
+  const failed = e => { if (mine === buildNo) bar("stlerr", ["3D parts did not build: " + ((e && e.message) || e) + "."]); return null; };
+  if (JOBS.workers()) {
+    built = new Promise(resolve => JOBS.run("parts", "3D model", {path: "jointCad.buildLoaded", args: [design, {mode: "fast"}]}, P => resolve(got(P)), e => resolve(failed(e))));
+    return built;
+  }
+  /* (after the load: a newer call since skips this one's build) */
+  built = CAD.load().then(cad => (mine === buildNo ? got(JD.build(cad, design, {mode: "fast"})) : null)).catch(failed);
   return built;
 }
 function place(design, P) {
@@ -451,14 +447,14 @@ function place(design, P) {
   parts.lineRods = design.sleeve ? Array.from({length: design.lines.length}, () => Array.from({length: 64}, () => { const m = rod(Math.max(0.5, design.p.lineDia), mats.line); parts.lines.add(m); return m; }))
     : rods(design.lines.length, Math.max(0.5, design.p.lineDia), mats.line, parts.lines);
   parts.tieRods = design.sleeve ? [] : rods(design.ties.length, design.p.cordDia, mats.tie, parts.ties);
-  /* a sleeve: one mesh, its points moved each frame as the joint turns; the STL copy (with
-   * its screw holes) stays out of the scene */
-  parts.sleeve = null; parts.sleeveStl = null;
-  if (design.sleeve) {
-    const m = J.sleeveMesh(design, {R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0]}, SLEEVE_COLS);
-    parts.sleeve = new THREE.Mesh(geometryOf({positions: Float32Array.from(m.positions), triangles: Uint32Array.from(m.triangles)}), mats.sleeve);
+  /* a sleeve: the CAD sleeve at rest (its straps beside it), its points moved each frame as
+   * the joint turns (joint_calc.js sleeveBender), not rebuilt */
+  parts.sleeve = null; parts.bender = null;
+  if (design.sleeve && P.sleeve) {
+    const geo = geometryOf({positions: Float32Array.from(P.sleeve.positions), triangles: P.sleeve.triangles});
+    parts.sleeve = new THREE.Mesh(geo, mats.sleeve);
+    parts.bender = J.sleeveBender(design, P.sleeve.positions, SLEEVE_COLS);
     parts.ties.add(parts.sleeve);
-    if (P.sleeve) parts.sleeveStl = new THREE.Mesh(geometryOf(P.sleeve), mats.tie);
   }
   for (const [k] of GROUPS) scene.add(parts[k]);
   const span = Math.max(design.geo.zTop - design.geo.zBot, 2 * design.geo.Ao);
@@ -488,14 +484,14 @@ function update() {
   const D = lastBuild.S, T = currentPose(), g = D.geo, ex = +($("expl").value || 0) * (g.zTop - g.zBot) * 0.6, fade = 1 - +($("fade").value || 0);
   const Tl = {R: T.R, t: [T.t[0], T.t[1], T.t[2] + ex]};
   parts.head.matrix.copy(matrixOf(Tl.R, Tl.t)); parts.head.matrixWorldNeedsUpdate = true;
-  mats.socket.opacity = fade; mats.cap.opacity = Math.min(1, fade + 0.3);
+  mats.socket.opacity = fade; mats.cap.opacity = Math.min(1, fade + 0.3); mats.sleeve.opacity = fade;
   parts.cap.position.z = ex / 2;
   const lay = (set, path) => set.forEach((m, k) => { m.visible = k + 1 < path.length; if (m.visible) stretchRod(m, path[k], path[k + 1]); });
   D.lines.forEach((l, i) => lay(parts.lineRods[i], D.lineRoute(Tl, l)));
   if (!D.sleeve) D.ties.forEach((t, j) => lay(parts.tieRods[j], D.tieRoute(Tl, t)));
-  else if (parts.sleeve) {
-    const m = J.sleeveMesh(D, Tl, SLEEVE_COLS), at = parts.sleeve.geometry.attributes.position;
-    at.array.set(m.positions); at.needsUpdate = true; parts.sleeve.geometry.computeVertexNormals();
+  else if (parts.bender) {
+    const at = parts.sleeve.geometry.attributes.position;
+    parts.bender.move(Tl, at.array); at.needsUpdate = true; parts.sleeve.geometry.computeVertexNormals();
   }
   const fl = +$("vflex").value || 0, sd = +$("vside").value || 0, al = Math.atan2(sd, fl), out = Math.hypot(fl, sd) * J.DEG > J.rangeAt(D.p, al) + 1e-9;
   $("hud").textContent = "Flex " + fx(fl) + " deg, side " + fx(sd) + " deg, lift " + fx(T.lift || 0) + " mm" + (out ? ", past the range" : "");
@@ -514,37 +510,30 @@ function loop(t) {
   requestAnimationFrame(loop);
 }
 
-/* ---------- STL zip ---------- */
-/* the parts to export, each with its meshes (still in the scene) */
-function stlList() {
-  if (!S) throw new Error("STL files need a valid design.");
+/* ---------- STL and STEP zip ----------
+ * Every part built again in CAD, slow (the straps joined into the sleeve: one solid for a
+ * slicer), at rest, meshed within the files' tolerance, each with its STEP. A pose other than
+ * rest isn't exported: a bent sleeve is a mesh only (docs/cad.md) */
+function exportCheck() {
+  if (!S) throw new Error("STL and STEP files need a valid design.");
   if (JOBS.busy("size")) throw new Error("The design is still sizing. Try again when the green bar is done.");
-  if (!lastBuild || lastBuild.S !== S) throw new Error("The 3D parts are still building. Try again in a moment.");
-  if (!scene) throw new Error("The 3D library did not load, so there are no part shapes to export.");
-  const made = MA.MATERIALS[S.p.mat] && MA.MATERIALS[S.p.mat].cnc ? "metal" : S.p.make.method === "cnc" ? "milled_plastic" : "printed";
-  const list = [], meshes = o => { const out = []; o.traverse(c => { if (c.isMesh) out.push(c); }); return out; };
-  list.push({file: "head", folder: made, material: S.p.mat, meshes: meshes(parts.head)});
-  list.push({file: "socket", folder: made, material: S.p.mat, meshes: meshes(parts.socket)});
-  if (S.cap && lastBuild.P.cap) list.push({file: "cap", folder: S.cap.made, material: S.cap.name, meshes: meshes(parts.cap)});
-  if (S.sleeve && parts.sleeveStl) list.push({file: "sleeve", folder: SL.resolveSleeve(S.p.tieMat).cast ? "cast" : "printed", material: S.p.tieMat, meshes: [parts.sleeveStl]});
-  return list;
+  if (!THREE_OK) throw new Error("The 3D library did not load, so the files can't be written.");
 }
-/* fn with the view at rest (angle 0, not pulled apart), as the STL files are made */
-function atRest(fn) {
-  const keep = {f: $("vflex").value, s: $("vside").value, e: $("expl").value};
-  $("vflex").value = "0"; $("vside").value = "0"; $("expl").value = "0"; update(); scene.updateMatrixWorld(true);
-  try { return fn(); } finally { $("vflex").value = keep.f; $("vside").value = keep.s; $("expl").value = keep.e; update(); }
+/* the parts to export from a slow build P, each with its mesh (three.js, for its STL exporter) and STEP text */
+function exportList(design, P) {
+  const made = MA.MATERIALS[design.p.mat] && MA.MATERIALS[design.p.mat].cnc ? "metal" : design.p.make.method === "cnc" ? "milled_plastic" : "printed";
+  const one = (file, folder, material) => ({file, folder, material, step: P.step[file], meshes: [new THREE.Mesh(geometryOf(P[file]))]});
+  const list = [one("head", made, design.p.mat), one("socket", made, design.p.mat)];
+  if (design.cap && P.cap) list.push(one("cap", design.cap.made, design.cap.name));
+  if (design.sleeve && P.sleeve) list.push(one("sleeve", SL.resolveSleeve(design.p.tieMat).cast ? "cast" : "printed", design.p.tieMat));
+  return list;
 }
 function stlParts() {
-  const list = stlList();
-  atRest(() => K.partsToStl(list, G.stl.check));
-  return list;
+  exportCheck();
+  if (!lastExport || lastExport.S !== S) throw new Error("Export the files first: stlParts gives the last export's parts.");
+  return lastExport.list;
 }
-/* the zip, a step per part (the green bar moves and the page stays live between them) */
-const stlSteps = () => K.zipSteps(stlList(), G.stl.check, atRest, text => {
-  const design = G.report.report(designData());
-  return {"assembly.html": text(assemblyHtml()), "design/design.json": text(design.json), "design/design.html": text(design.html)};
-});
+let lastExport = null;
 function designData() {
   const fields = [];
   for (const fs of page.querySelectorAll ? Array.from(page.querySelectorAll("fieldset")) : []) {
@@ -588,19 +577,34 @@ function assemblyHtml() {
   return "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Joint assembly</title></head><body><h1>Oval joint assembly</h1><ol>" +
     steps.map(s => "<li>" + s + "</li>").join("") + "</ol></body></html>\n";
 }
+/* the zip: the slow build in a worker (or here, without workers), then a step per part (the
+ * green bar moves and the page stays live between them). Returns a promise of {list, files},
+ * or of null when it failed (the red bar says why) */
 function exportStl() {
   const err = $("stlerr"), msg = $("stlmsg");
   err.hidden = true; msg.textContent = "";
-  const failed = e => { err.hidden = false; err.textContent = "STL export failed: " + (e.message || e); return null; };
+  const failed = e => { err.hidden = false; err.textContent = "Export failed: " + ((e && e.message) || e); return null; };
   /* (what would stop it, at once, before the bar shows) */
-  try { stlList(); } catch (e) { return failed(e); }
-  return JOBS.run("export", "STL files", stlSteps, ({list, files, zip}) => {
-    const bad = list.filter(p => !p.check.closed || p.check.volume <= 0);
-    K.download(zip, "joint_oval_" + fx(S.p.width) + "x" + fx(S.p.depth) + ".zip");
-    msg.textContent = list.length + " parts, " + (bad.length ? bad.length + " open" : "all closed");
-    if (bad.length) { err.hidden = false; err.textContent = "Not closed solids: " + bad.map(p => p.file).join(", ") + ". A slicer may repair them; check before printing."; }
-    return {list, files};
-  }, failed);
+  try { exportCheck(); } catch (e) { return Promise.resolve(failed(e)); }
+  const design = S;
+  return new Promise(resolve => {
+    const fail = e => resolve(failed(e));
+    const zip = P => JOBS.run("export", "STL and STEP files", () => K.zipSteps(exportList(design, P), G.stl.check, fn => fn(), text => {
+      const report = G.report.report(designData()), files = {"assembly.html": text(assemblyHtml()), "design/design.json": text(report.json), "design/design.html": text(report.html)};
+      for (const part of exportList(design, P)) files[part.folder + "/" + part.file + ".step"] = text(part.step);
+      return files;
+    }), ({list, files, zip: bytes}) => {
+      const bad = list.filter(p => !p.check.closed || p.check.volume <= 0);
+      K.download(bytes, "joint_oval_" + fx(design.p.width) + "x" + fx(design.p.depth) + ".zip");
+      msg.textContent = list.length + " parts, " + (bad.length ? bad.length + " open" : "all closed") + ", STL and STEP";
+      if (bad.length) { err.hidden = false; err.textContent = "Not closed solids: " + bad.map(p => p.file).join(", ") + ". A slicer may repair them; check before printing."; }
+      lastExport = {S: design, list};
+      resolve({list, files});
+    }, fail);
+    const opts = {mode: "slow", step: true};
+    if (JOBS.workers()) JOBS.run("export", "Joining parts for export", {path: "jointCad.buildLoaded", args: [design, opts]}, zip, fail);
+    else JD.buildLoaded(design, opts).then(zip, fail);
+  });
 }
 
 /* ---------- save, restore, refresh ---------- */
@@ -649,7 +653,8 @@ function restore() {
 function showDesign(design) {
   try { if (design) sizeDesign(design); else S = null; } catch (e) { S = null; showPageError(String(e.message || e)); }
   renderLists(); renderChecks(); renderStrength();
-  return build();
+  /* (the parts only for a view that draws them: export builds its own; built() asks for them) */
+  return renderer ? build() : built;
 }
 /* any change: what was still running is out of date, so it stops; the inputs save at once
  * and the sizing runs in a worker (in node, at once) */
@@ -725,7 +730,7 @@ try {
 }
 if (THREE_OK && !scene) initModel();
 refresh();
-const api = window.jointPage = {refresh, fixLines, fixTies, strength: () => S, built: () => built, stlParts, exportStl, designData, assemblyHtml, setLock,
+const api = window.jointPage = {refresh, fixLines, fixTies, strength: () => S, built: () => (lastBuild && lastBuild.S === S ? built : build()), stlParts, exportStl, designData, assemblyHtml, setLock,
   lists: () => ({lines: LINES, ties: TIES}), setLists: (lines, ties) => { if (lines) LINES = lines.map(l => withLocks(l, LINE_F, newLine)); if (ties) TIES = ties.map(t => withLocks(t, TIE_F, newTie)); drawLists(); return refresh(); }};
 return api;
 }

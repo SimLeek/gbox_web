@@ -135,16 +135,16 @@ test("page: the sleeved planets' cores pass for print, CNC and print then CNC, s
       const g = D.sleeve.grow[st], own = (st === 1 ? ["s1", "r1"] : ["r2", "s2"]).filter(k => SLV.meshes[k]).map(k => SLV.meshes[k].d0);
       assert.ok(g > 0 && Math.abs(g - Math.max(...own)) < 1e-12, make + " " + sideOn + " P" + st + ": grows by its larger squeeze, " + g + " mm");
       const outer = ctx.sleeveOuter(z, m, x, ha, g), core = ctx.coreOf(z, m, x, ha, outer, D.sleeve.t, g);
-      const s = shell(outer.map(p => [p.x, p.y]), core.map(p => [p.x, p.y]), z), d = D.sleeve.t;
+      const s = shell(outer, core, z), d = D.sleeve.t;
       assert.ok(s.thin > d - 5e-4 && s.thick < d + 5e-4, make + " " + sideOn + " P" + st + ": shell " + s.thin.toFixed(4) + ".." + s.thick.toFixed(4) + " mm, want " + d);
       /* near the pitch circle each flank stands the squeeze plus the drawn backlash's half
        * (normal) out past the rigid tooth, which the mates are cut to */
       const rigid = ctx.outline(z, m, false, x, ha).map(p => [p.x, p.y]), rp = m * z / 2, want = g + 0.1 * m / 2 * Math.cos(20 * DEG);
-      const near = outer.filter(p => Math.abs(Math.hypot(p.x, p.y) - rp) < 0.15 * m && Math.abs(Math.atan2(p.y, p.x)) < 1.5 * 2 * Math.PI / z);
+      const near = outer.filter(([px, py]) => Math.abs(Math.hypot(px, py) - rp) < 0.15 * m && Math.abs(Math.atan2(py, px)) < 1.5 * 2 * Math.PI / z);
       assert.ok(near.length > 2, "flank points near the pitch circle");
-      for (const p of near) {
-        assert.ok(!inside(rigid, p.x, p.y), "outside the rigid tooth");
-        assert.ok(Math.abs(nearest(rigid, p.x, p.y) - want) < 3e-3, make + " " + sideOn + " P" + st + ": flank out " + nearest(rigid, p.x, p.y).toFixed(4) + " mm, want " + want.toFixed(4));
+      for (const [px, py] of near) {
+        assert.ok(!inside(rigid, px, py), "outside the rigid tooth");
+        assert.ok(Math.abs(nearest(rigid, px, py) - want) < 3e-3, make + " " + sideOn + " P" + st + ": flank out " + nearest(rigid, px, py).toFixed(4) + " mm, want " + want.toFixed(4));
       }
     }
   }
